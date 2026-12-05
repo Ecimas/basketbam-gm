@@ -21,3 +21,20 @@ export { takeOverTeam, releaseToAi } from './league.js';
 export { efficiency } from './stats.js';
 export { createWorld, addTier, playWorldDay, playWorldSeason, applyPromotionRelegation, divisionName, DEFAULT_WORLD_CONFIG } from './world.js';
 export type { World, WorldConfig, Division, Movement, WorldSeasonReport } from './world.js';
+export {
+  STAFF_ROLES,
+  DEFAULT_TRAINING,
+  staffSkill,
+  progressionMods,
+  injuryMods,
+  chemistryOf,
+  chemistryEdge,
+  updateChemistry,
+  stableMinutesShare,
+  generateStaff,
+  staffFromRetiredPlayer,
+  developStaff,
+  staffFairSalary,
+  staffOffseason,
+} from './staff.js';
+export type { StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods } from './staff.js';

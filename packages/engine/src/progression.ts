@@ -2,6 +2,7 @@ import { Rng, clamp } from './rng.js';
 import type { Player } from './types.js';
 import { ATTRIBUTE_KEYS } from './types.js';
 import { clampAttr, computeOvr } from './ratings.js';
+import { NEUTRAL_MODS, focusKeys, type ProgressionMods } from './staff.js';
 
 const PHYSICAL = new Set(['speed', 'jumping', 'stamina', 'dunk']);
 
@@ -14,11 +15,11 @@ export const OFFSEASON_SHARE = 0.8;
  * potential (faster with minutes and work ethic), players peak around 27-30,
  * then decline, athleticism first.
  */
-export function developPlayer(p: Player, rng: Rng, minutesPlayed: number, academyBoost = 0, fraction = 1, ageUp = true): void {
+export function developPlayer(p: Player, rng: Rng, minutesPlayed: number, academyBoost = 0, fraction = 1, ageUp = true, mods: ProgressionMods = NEUTRAL_MODS): void {
   const age = p.age;
   const gap = Math.max(0, p.pot - p.ovr);
   // Minutes, work ethic and academy quality speed up growth but do not raise the ceiling.
-  const growthMult = clamp(0.8 + Math.min(0.3, minutesPlayed / 2500) + (p.traits.workEthic - 0.5) * 0.4 + academyBoost, 0.6, 1.4);
+  const growthMult = clamp(0.8 + Math.min(0.3, minutesPlayed / 2500) + (p.traits.workEthic - 0.5) * 0.4 + academyBoost + mods.growth, 0.6, 1.4);
   let delta: number;
   if (age <= 21) delta = gap * 0.2 * growthMult + rng.normal(0, 1.5);
   else if (age <= 24) delta = gap * 0.25 * growthMult + rng.normal(0, 1.4);
@@ -32,16 +33,20 @@ export function developPlayer(p: Player, rng: Rng, minutesPlayed: number, academ
   if (p.ovr + delta > p.pot + 1) delta = Math.max(Math.min(delta, 0), p.pot + 1 - p.ovr);
 
   const target = p.ovr + delta;
+  // Training focus: extra work on one group, a little less on the rest (same total).
+  const focus = mods.focusStrength !== 0 ? new Set<string>(focusKeys(mods.focus)) : null;
+  const focusShift = focus && focus.size > 0 ? mods.focusStrength * fraction : 0;
   for (const k of ATTRIBUTE_KEYS) {
     let d = delta + rng.normal(0, 1.4 * Math.sqrt(fraction));
     if (PHYSICAL.has(k)) {
-      if (age >= 29) d -= (0.8 + (age - 29) * 0.35) * fraction;
+      if (age >= 29) d -= (0.8 + (age - 29) * 0.35) * fraction * mods.physicalDecline;
       if (age <= 22) d += 0.4 * fraction;
     } else if ((k === 'offIq' || k === 'defIq') && age >= 26) {
       d += 0.8 * fraction; // experience
     } else if ((k === 'three' || k === 'mid' || k === 'ft') && age >= 29) {
       d += 0.5 * fraction; // shooting holds up longer than athleticism
     }
+    if (focusShift !== 0 && focus) d += focus.has(k) ? focusShift : -focusShift * (focus.size / (ATTRIBUTE_KEYS.length - focus.size));
     p.attrs[k] = clampAttr(p.attrs[k] + d / 1.05);
   }
   p.ovr = computeOvr(p.attrs, p.position, p.heightCm, p.wingspanCm);

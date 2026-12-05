@@ -4,6 +4,7 @@ import { POSITIONS } from '../types.js';
 import { RULES } from '../constants.js';
 import { emptyStats } from '../stats.js';
 import { finishing, heightRating, offensiveRating, positionDistance } from '../ratings.js';
+import { NEUTRAL_CHEMISTRY, chemistryEdge } from '../staff.js';
 
 /*
  * Match simulation, one possession at a time.
@@ -31,6 +32,8 @@ export interface MatchTeamInput {
   /** Healthy players in rotation order (0-4 starters). */
   players: Player[];
   tactics: Tactics;
+  /** Team chemistry 0..100 (50 = neutral). */
+  chemistry?: number;
 }
 
 export type MatchEventType =
@@ -252,7 +255,9 @@ export function playerCondition(m: LiveMatch, side: 0 | 1): { id: string; energy
 
 function initMatch(a: MatchTeamInput, b: MatchTeamInput, rng: Rng, rngState: RngState, opts: MatchOptions): LiveMatch {
   const sides: [LiveSide, LiveSide] = [makeSide(a), makeSide(b)];
-  for (const s of sides) s.form = rng.normal(0, 0.022);
+  sides.forEach((s, i) => {
+    s.form = rng.normal(0, 0.022) + chemistryEdge((i === 0 ? a : b).chemistry ?? NEUTRAL_CHEMISTRY);
+  });
   const first: 0 | 1 = rng.chance(0.5) ? 0 : 1;
   return {
     sides,

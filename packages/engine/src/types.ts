@@ -175,6 +175,8 @@ export interface TeamFinances {
   baseFans: number;
 }
 
+import type { StaffMember, TeamTraining } from './staff.js';
+
 export interface Team {
   id: string;
   city: string;
@@ -189,6 +191,12 @@ export interface Team {
   /** Player ids in rotation order: 0-4 starters, 5-9 main bench, rest deep bench. */
   rotation: string[];
   finances: TeamFinances;
+  /** Staff member ids (league.staff). Missing = neutral staff (Phase 0). */
+  staff?: string[];
+  /** Training settings. Missing = normal load, balanced, facility 5. */
+  training?: TeamTraining;
+  /** Team chemistry 0..100. Missing = 50 (neutral). */
+  chemistry?: number;
 }
 
 export interface ScheduledGame {
@@ -320,6 +328,8 @@ export interface League {
   history: SeasonSummary[];
   rng: RngState;
   nextId: number;
+  /** All staff people (employed and in the hiring pool). Optional in Phase 0. */
+  staff?: Record<string, StaffMember>;
   /** Only on a merged market view across divisions: which division a club plays in. */
   divisionOf?: (teamId: string) => string;
 }

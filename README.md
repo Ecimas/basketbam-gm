@@ -63,6 +63,22 @@ const result = finishMatch(m);
 - A game has about 140-170 possessions. A 25-minute live broadcast is about one step every 9-10 seconds.
 - `simulateMatch()` uses the same code for AI-only games, with identical results to the old one-shot sim.
 
+## Staff, training and chemistry (hooks)
+
+`src/staff.ts` holds the data model and formulas; everything is optional, so a club with no staff or
+training settings gets neutral values and the same results as before.
+
+- Staff roles: head coach, offence/defence/shooting/big-men assistants, fitness coach, medic, academy head,
+  youth coach, scout. Skill 1-100, hidden potential, reputation, salary, contract. Young staff improve
+  (`developStaff`); retired players can become staff (`staffFromRetiredPlayer`).
+- Training: load (light/normal/hard), focus per team or player (physical, shooting, playmaking, defence,
+  rebounding), facility level 1-10.
+- `progressionMods`: head coach / academy head + the matching assistant / youth coach + load + facilities
+  speed up growth (not the ceiling); fitness coach slows physical decline; a focus shifts points to one group.
+- `injuryMods`: hard load raises injury chance, fitness coach lowers it, medics shorten injuries.
+- Chemistry 0-100 (`team.chemistry`): moves with roster stability and the head coach; worth about ±2 %
+  shooting in a match at the extremes.
+
 ## Design rules
 
 - Original design. Ideas from the genre are fine; code, formulas, names, data and art from other games are not copied.

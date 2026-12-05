@@ -1,0 +1,276 @@
+import { Rng, clamp } from './rng.js';
+import type { AttributeKey, League, Player, Team } from './types.js';
+import { ATTRIBUTE_GROUPS } from './types.js';
+import { FIRST_NAMES, LAST_NAMES } from './names.js';
+
+/*
+ * Staff, training and team chemistry.
+ *
+ * Phase 0 keeps everything optional: a club without staff, training settings
+ * or chemistry gets neutral values (skill 50, normal load, facility level 5,
+ * chemistry 50), so results stay the same as before. The game server fills
+ * these in when the staff market and training screens exist.
+ */
+
+export type StaffRole =
+  | 'headCoach'
+  | 'assistantOffense'
+  | 'assistantDefense'
+  | 'shootingCoach'
+  | 'bigMenCoach'
+  | 'fitnessCoach'
+  | 'medic'
+  | 'academyHead'
+  | 'youthCoach'
+  | 'scout';
+
+export const STAFF_ROLES: readonly StaffRole[] = [
+  'headCoach',
+  'assistantOffense',
+  'assistantDefense',
+  'shootingCoach',
+  'bigMenCoach',
+  'fitnessCoach',
+  'medic',
+  'academyHead',
+  'youthCoach',
+  'scout',
+];
+
+export interface StaffMember {
+  id: string;
+  firstName: string;
+  lastName: string;
+  age: number;
+  role: StaffRole;
+  /** 1..100, the one number that matters for the role. */
+  skill: number;
+  /** HIDDEN ceiling the skill grows towards while young. */
+  potential: number;
+  /** 0..100, how well known; drives wage demands and who accepts offers. */
+  reputation: number;
+  salary: number;
+  contractYears: number;
+  teamId: string | null;
+  /** Set when a retired player became staff. */
+  formerPlayerId?: string;
+}
+
+export type TrainingLoad = 'light' | 'normal' | 'hard';
+export type TrainingFocus = 'balanced' | 'physical' | 'shooting' | 'playmaking' | 'defense' | 'rebounding';
+
+export interface TeamTraining {
+  load: TrainingLoad;
+  focus: TrainingFocus;
+  /** 1..10 training centre; 5 is an ordinary gym. */
+  facilityLevel: number;
+  /** Per-player focus that overrides the team focus. */
+  playerFocus?: Record<string, TrainingFocus>;
+}
+
+export const DEFAULT_TRAINING: TeamTraining = { load: 'normal', focus: 'balanced', facilityLevel: 5 };
+export const NEUTRAL_SKILL = 50;
+export const NEUTRAL_CHEMISTRY = 50;
+
+/** Which assistant coach develops which attribute group. */
+const GROUP_COACH: Record<Exclude<TrainingFocus, 'balanced'>, StaffRole> = {
+  physical: 'fitnessCoach',
+  shooting: 'shootingCoach',
+  playmaking: 'assistantOffense',
+  defense: 'assistantDefense',
+  rebounding: 'bigMenCoach',
+};
+
+export interface ProgressionMods {
+  /** Added to the growth multiplier of young players (0 = neutral). */
+  growth: number;
+  /** Multiplies age decline of physical attributes (1 = neutral). */
+  physicalDecline: number;
+  /** Extra yearly attribute points for the focus group, taken evenly from the others. */
+  focus: TrainingFocus;
+  focusStrength: number;
+}
+
+export const NEUTRAL_MODS: ProgressionMods = { growth: 0, physicalDecline: 1, focus: 'balanced', focusStrength: 0 };
+
+export interface InjuryMods {
+  /** Multiplies the chance of an injury. */
+  chance: number;
+  /** Multiplies the length of an injury. */
+  length: number;
+}
+
+/** Best skill on the club's staff for a role, or neutral 50 if nobody holds it. */
+export function staffSkill(league: League, team: Team | undefined, role: StaffRole): number {
+  if (!team?.staff || !league.staff) return NEUTRAL_SKILL;
+  let best = -1;
+  for (const id of team.staff) {
+    const s = league.staff[id];
+    if (s && s.role === role && s.skill > best) best = s.skill;
+  }
+  return best < 0 ? NEUTRAL_SKILL : best;
+}
+
+export function trainingOf(team: Team | undefined): TeamTraining {
+  return team?.training ?? DEFAULT_TRAINING;
+}
+
+/** Development modifiers for one player from staff, load, focus and facilities. */
+export function progressionMods(league: League, team: Team | undefined, p: Player): ProgressionMods {
+  if (!team || (!team.staff && !team.training)) return NEUTRAL_MODS;
+  const t = trainingOf(team);
+  const academy = p.status === 'academy';
+  const focus = t.playerFocus?.[p.id] ?? t.focus;
+  const lead = academy ? staffSkill(league, team, 'academyHead') : staffSkill(league, team, 'headCoach');
+  const group = academy ? staffSkill(league, team, 'youthCoach') : focus === 'balanced' ? NEUTRAL_SKILL : staffSkill(league, team, GROUP_COACH[focus]);
+  const loadGrowth = t.load === 'hard' ? 0.08 : t.load === 'light' ? -0.08 : 0;
+  const growth = (lead - 50) * 0.002 + (group - 50) * 0.003 + loadGrowth + (t.facilityLevel - 5) * 0.015;
+  const fitness = staffSkill(league, team, 'fitnessCoach');
+  return {
+    growth: clamp(growth, -0.3, 0.35),
+    physicalDecline: clamp(1 - (fitness - 50) * 0.004, 0.8, 1.2),
+    focus,
+    focusStrength: focus === 'balanced' ? 0 : 0.6 + (group - 50) * 0.01,
+  };
+}
+
+/** Injury risk from training load, fitness coach and medics. */
+export function injuryMods(league: League, team: Team | undefined): InjuryMods {
+  if (!team || (!team.staff && !team.training)) return { chance: 1, length: 1 };
+  const t = trainingOf(team);
+  const load = t.load === 'hard' ? 1.3 : t.load === 'light' ? 0.8 : 1;
+  const fitness = staffSkill(league, team, 'fitnessCoach');
+  const medic = staffSkill(league, team, 'medic');
+  return {
+    chance: clamp(load * (1 - (fitness - 50) * 0.005), 0.5, 1.8),
+    length: clamp(1 - (medic - 50) * 0.008, 0.6, 1.4),
+  };
+}
+
+/** Attribute keys of a training focus group (empty for balanced). */
+export function focusKeys(focus: TrainingFocus): readonly AttributeKey[] {
+  return focus === 'balanced' ? [] : (ATTRIBUTE_GROUPS[focus] ?? []);
+}
+
+/** 0..100 chemistry, or neutral if the club has none yet. */
+export function chemistryOf(team: Team | undefined): number {
+  return team?.chemistry ?? NEUTRAL_CHEMISTRY;
+}
+
+/**
+ * Chemistry moves towards a target set by roster stability (share of
+ * minutes from players who were at the club last season) and the head coach.
+ * Call once per weekly step; returns the new value.
+ */
+export function updateChemistry(league: League, team: Team, stableShare: number): number {
+  const coach = staffSkill(league, team, 'headCoach');
+  const target = clamp(30 + stableShare * 50 + (coach - 50) * 0.3, 0, 100);
+  const cur = chemistryOf(team);
+  team.chemistry = Math.round((cur + (target - cur) * 0.25) * 10) / 10;
+  return team.chemistry;
+}
+
+/** Shooting edge in a match from chemistry: about ±2 % at the extremes. */
+export function chemistryEdge(chemistry: number): number {
+  return (chemistry - NEUTRAL_CHEMISTRY) * 0.0004;
+}
+
+// ---------------------------------------------------------------------------
+// Staff people
+// ---------------------------------------------------------------------------
+
+export function staffFairSalary(skill: number, reputation: number): number {
+  return Math.round((25_000 * Math.pow(1.045, skill - 40) * (0.85 + reputation / 330)) / 1000) * 1000;
+}
+
+/** A new staff member for the hiring pool. quality is 0..1. */
+export function generateStaff(league: Pick<League, 'nextId'>, rng: Rng, role: StaffRole, quality = 0.5): StaffMember {
+  const age = rng.int(30, 62);
+  const skill = Math.round(clamp(rng.normal(30 + quality * 45, 9), 10, 95));
+  const potential = Math.round(clamp(age < 45 ? skill + Math.abs(rng.normal(6, 6)) : skill, skill, 99));
+  const reputation = Math.round(clamp(skill * 0.7 + (age - 30) * 0.6 + rng.normal(0, 8), 0, 100));
+  return {
+    id: `s${league.nextId++}`,
+    firstName: rng.pick(FIRST_NAMES),
+    lastName: rng.pick(LAST_NAMES),
+    age,
+    role,
+    skill,
+    potential,
+    reputation,
+    salary: staffFairSalary(skill, reputation),
+    contractYears: 0,
+    teamId: null,
+  };
+}
+
+/** Best role for a retired player and the starting skill there. */
+export function staffFromRetiredPlayer(league: Pick<League, 'nextId'>, p: Player, role?: StaffRole): StaffMember {
+  const a = p.attrs;
+  const iq = (a.offIq + a.defIq) / 2;
+  const options: [StaffRole, number][] = [
+    ['headCoach', iq * 0.6 + p.traits.leadership * 30],
+    ['assistantOffense', (a.offIq + a.passing) / 2 * 0.75],
+    ['assistantDefense', (a.defIq + a.perimDef) / 2 * 0.75],
+    ['shootingCoach', (a.three + a.mid + a.ft) / 3 * 0.75],
+    ['bigMenCoach', (a.inside + a.rebound + a.intDef) / 3 * 0.75],
+    ['youthCoach', iq * 0.5 + p.traits.workEthic * 25],
+  ];
+  const pick = role ? (options.find((o) => o[0] === role) ?? [role, iq * 0.5]) : options.reduce((b, o) => (o[1] > b[1] ? o : b));
+  const skill = Math.round(clamp(pick[1], 15, 75));
+  return {
+    id: `s${league.nextId++}`,
+    firstName: p.firstName,
+    lastName: p.lastName,
+    age: p.age,
+    role: pick[0],
+    skill,
+    // Former players start low and can grow a lot: they learn the job.
+    potential: Math.round(clamp(skill + 10 + p.traits.workEthic * 20, skill, 95)),
+    reputation: Math.round(clamp(p.popularity * 0.8, 0, 100)),
+    salary: staffFairSalary(skill, p.popularity),
+    contractYears: 0,
+    teamId: null,
+    formerPlayerId: p.id,
+  };
+}
+
+/** One year for a staff member: young staff learn, old staff slip. */
+export function developStaff(s: StaffMember, rng: Rng): void {
+  let d: number;
+  if (s.age < 45) d = (s.potential - s.skill) * 0.25 + rng.normal(0.5, 1.5);
+  else if (s.age < 60) d = rng.normal(0, 1);
+  else d = rng.normal(-1.2, 1.2);
+  s.skill = Math.round(clamp(s.skill + d, 1, Math.max(s.potential, s.skill)));
+  s.age += 1;
+}
+
+/** Share of this season's minutes played by players who were at the club last season too. */
+export function stableMinutesShare(league: League, team: Team): number {
+  let total = 0;
+  let stable = 0;
+  for (const id of team.rotation) {
+    const p = league.players[id];
+    if (!p || p.teamId !== team.id) continue;
+    total += p.stats.min;
+    const last = p.history[p.history.length - 1];
+    if (last && last.teamId === team.id) stable += p.stats.min;
+  }
+  return total > 0 ? stable / total : 0.5;
+}
+
+/** Off-season for staff: everyone ages and develops, contracts run down. */
+export function staffOffseason(league: League, rng: Rng): void {
+  if (!league.staff) return;
+  for (const s of Object.values(league.staff)) {
+    developStaff(s, rng);
+    if (s.teamId && s.contractYears > 0) {
+      s.contractYears -= 1;
+      if (s.contractYears === 0) {
+        const team = league.teams.find((t) => t.id === s.teamId);
+        if (team?.staff) team.staff = team.staff.filter((id) => id !== s.id);
+        s.teamId = null;
+      }
+    }
+  }
+}

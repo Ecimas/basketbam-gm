@@ -25,7 +25,14 @@ import {
   playWorldSeason,
   sortedStandings,
   type League,
+  generateStaff,
+  staffFromRetiredPlayer,
+  developStaff,
+  progressionMods,
+  injuryMods,
+  type StaffRole,
 } from '../src/index.js';
+import { developPlayer } from '../src/progression.js';
 import { endSeason } from '../src/season/season.js';
 
 const smallLeague = (seed = 3): League => generateLeague({ seed });
@@ -356,4 +363,109 @@ describe('shared market across divisions', () => {
       }
     }
   }, 60_000);
+});
+
+describe('staff, training and chemistry', () => {
+  const withStaff = (lg: League, skill: number, roles: StaffRole[]) => {
+    const team = lg.teams[0]!;
+    lg.staff = lg.staff ?? {};
+    team.staff = [];
+    const rng = Rng.fromSeed(skill);
+    for (const role of roles) {
+      const s = generateStaff(lg, rng, role);
+      s.skill = skill;
+      s.teamId = team.id;
+      lg.staff[s.id] = s;
+      team.staff.push(s.id);
+    }
+    return team;
+  };
+
+  it('no staff and no training settings means neutral modifiers', () => {
+    const lg = smallLeague(4);
+    const t = lg.teams[0]!;
+    const p = lg.players[t.rotation[0]!]!;
+    expect(progressionMods(lg, t, p)).toEqual({ growth: 0, physicalDecline: 1, focus: 'balanced', focusStrength: 0 });
+    expect(injuryMods(lg, t)).toEqual({ chance: 1, length: 1 });
+  });
+
+  it('good coaches, hard training and a better gym grow young players faster', () => {
+    const grow = (skill: number, load: 'light' | 'hard', facility: number) => {
+      const lg = smallLeague(6);
+      const team = withStaff(lg, skill, ['headCoach', 'shootingCoach', 'fitnessCoach']);
+      team.training = { load, focus: 'shooting', facilityLevel: facility };
+      const rng = Rng.fromSeed(77);
+      let gain = 0;
+      let n = 0;
+      for (const p of Object.values(lg.players)) {
+        if (p.age > 22 || p.status !== 'roster') continue;
+        const before = p.ovr;
+        p.teamId = team.id;
+        developPlayer(p, rng, 1200, 0, 1, true, progressionMods(lg, team, p));
+        gain += p.ovr - before;
+        n++;
+      }
+      return gain / n;
+    };
+    expect(grow(85, 'hard', 9)).toBeGreaterThan(grow(20, 'light', 2) + 0.5);
+  });
+
+  it('a training focus moves that attribute group more than the rest', () => {
+    const lg = smallLeague(6);
+    const team = withStaff(lg, 70, ['shootingCoach']);
+    team.training = { load: 'normal', focus: 'shooting', facilityLevel: 5 };
+    const rng = Rng.fromSeed(3);
+    let shooting = 0;
+    let defense = 0;
+    for (const p of Object.values(lg.players).filter((x) => x.status === 'roster').slice(0, 80)) {
+      const b = { ...p.attrs };
+      developPlayer(p, rng, 1500, 0, 1, true, progressionMods(lg, team, p));
+      shooting += (p.attrs.three - b.three + p.attrs.mid - b.mid) / 2;
+      defense += (p.attrs.perimDef - b.perimDef + p.attrs.intDef - b.intDef) / 2;
+    }
+    expect(shooting).toBeGreaterThan(defense + 40);
+  });
+
+  it('hard training raises injury risk; fitness coach and medics lower it', () => {
+    const lg = smallLeague(6);
+    const bad = withStaff(lg, 20, ['fitnessCoach', 'medic']);
+    bad.training = { load: 'hard', focus: 'balanced', facilityLevel: 5 };
+    const risky = injuryMods(lg, bad);
+    const lg2 = smallLeague(6);
+    const good = withStaff(lg2, 85, ['fitnessCoach', 'medic']);
+    good.training = { load: 'light', focus: 'balanced', facilityLevel: 5 };
+    const safe = injuryMods(lg2, good);
+    expect(risky.chance).toBeGreaterThan(1.3);
+    expect(safe.chance).toBeLessThan(0.7);
+    expect(safe.length).toBeLessThan(risky.length);
+  });
+
+  it('better chemistry wins more of the same matchup', () => {
+    const lg = smallLeague(5);
+    const t = lg.teams[3]!;
+    const players = t.rotation.map((id) => lg.players[id]!);
+    const rng = Rng.fromSeed(12);
+    let wins = 0;
+    const games = 600;
+    for (let g = 0; g < games; g++) {
+      const r = simulateMatch({ team: t, players, tactics: t.tactics, chemistry: 95 }, { team: t, players, tactics: t.tactics, chemistry: 5 }, rng, { home: null });
+      if (r.score[0] > r.score[1]) wins++;
+    }
+    expect(wins / games).toBeGreaterThan(0.54);
+  });
+
+  it('a retired player can become staff and learn the job', () => {
+    const lg = smallLeague(6);
+    const p = Object.values(lg.players).find((x) => x.status === 'roster')!;
+    p.age = 36;
+    const s = staffFromRetiredPlayer(lg, p);
+    expect(s.formerPlayerId).toBe(p.id);
+    expect(s.skill).toBeGreaterThanOrEqual(15);
+    expect(s.potential).toBeGreaterThan(s.skill);
+    const rng = Rng.fromSeed(1);
+    const start = s.skill;
+    for (let y = 0; y < 5; y++) developStaff(s, rng);
+    expect(s.skill).toBeGreaterThan(start);
+    expect(s.age).toBe(41);
+  });
 });

@@ -4,6 +4,7 @@ import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/s
 import { addStats, emptyStats } from '../stats.js';
 import { homeGameRevenue, settleSeasonFinances, updateMood } from '../finance.js';
 import { WEEKLY_SHARE, developPlayer, injuryChance, injuryLength } from '../progression.js';
+import { chemistryOf, injuryMods, progressionMods, stableMinutesShare, updateChemistry } from '../staff.js';
 import { autoRotation, autoTactics, rosterOf } from '../ai/rotation.js';
 import { runAiTransferWindow } from '../ai/market.js';
 import { runAiTrades } from '../ai/trades.js';
@@ -30,7 +31,7 @@ function matchInput(league: League, team: Team): MatchTeamInput {
     .filter((p): p is Player => p !== undefined && p.teamId === team.id && p.status === 'roster' && p.injuryGames === 0);
   // Safety: a human rotation may be stale; append missing healthy players.
   for (const p of rosterOf(league, team.id)) if (p.injuryGames === 0 && !players.includes(p)) players.push(p);
-  return { team, players, tactics: team.tactics };
+  return { team, players, tactics: team.tactics, chemistry: chemistryOf(team) };
 }
 
 export interface PlayedGame {
@@ -53,7 +54,10 @@ export function playGame(league: League, game: ScheduledGame, rng: Rng, log = fa
       const p = league.players[pid];
       if (!p) continue;
       if (!game.playoff) addStats(p.stats, line);
-      if (line.min > 0 && rng.chance(injuryChance(line.min, p.age, p.traits.injuryProne))) p.injuryGames = injuryLength(rng);
+      if (line.min > 0) {
+        const im = injuryMods(league, side === 0 ? home : away);
+        if (rng.chance(injuryChance(line.min, p.age, p.traits.injuryProne) * im.chance)) p.injuryGames = Math.max(1, Math.round(injuryLength(rng) * im.length));
+      }
     }
     void side;
   }
@@ -117,8 +121,11 @@ export function midSeasonMarket(league: League, rng: Rng): void {
 export function weeklyDevelopment(league: League, rng: Rng): void {
   for (const p of Object.values(league.players)) {
     if (p.status === 'retired') continue;
-    developPlayer(p, rng, p.stats.min * 2, 0, WEEKLY_SHARE, false);
+    const team = p.teamId ? league.teams.find((t) => t.id === p.teamId) : undefined;
+    developPlayer(p, rng, p.stats.min * 2, 0, WEEKLY_SHARE, false, progressionMods(league, team, p));
   }
+  // Chemistry only for clubs that use it (Phase 0 leaves it unset = neutral).
+  for (const t of league.teams) if (t.chemistry !== undefined) updateChemistry(league, t, stableMinutesShare(league, t));
 }
 
 export function startPlayoffs(league: League): void {
