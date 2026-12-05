@@ -2,7 +2,7 @@ export * from './types.js';
 export * from './constants.js';
 export { Rng, hash01, clamp } from './rng.js';
 export { generateLeague, generatePlayer, generateYouth } from './generator.js';
-export { computeOvr, positionDistance } from './ratings.js';
+export { computeOvr, positionDistance, OVR_WEIGHTS } from './ratings.js';
 export { simulateMatch, createLiveMatch, stepMatch, queueCommand, finishMatch, onCourtIds, playerCondition, TIMEOUTS_PER_GAME } from './match/simulate.js';
 export type { MatchResult, MatchEvent, MatchEventType, MatchTeamInput, MatchOptions, MatchCommand, LiveMatch, LiveSide, StepResult, SideControl } from './match/simulate.js';
 export { playRound, playPlayoffDay, playToSeasonEnd, endSeason, setGameObserver } from './season/season.js';
@@ -17,7 +17,8 @@ export { listPlayer, placeBid, acceptBid, resolveAiListings, MarketError } from 
 export { aiAcceptsTrade, executeTrade } from './ai/trades.js';
 export { autoRotation, autoTactics, rosterOf, academyOf, isSentDown, orderLineup } from './ai/rotation.js';
 export { teamStrength } from './ai/evaluate.js';
-export { scoutedPotential } from './scouting.js';
+export { scoutedPotential, scoutRange, scoutAccuracy, scoutedTraits, traitThreshold, TRAIT_KEYS, NEUTRAL_SCOUT } from './scouting.js';
+export type { TraitLevel } from './scouting.js';
 export { payroll, wageBudget, sponsorOffers, academyUpkeep, addExpense, addRevenue } from './finance.js';
 export { academyUpgradeCost } from './ai/academy.js';
 export { takeOverTeam, releaseToAi } from './league.js';
@@ -55,9 +56,33 @@ export {
   staffFromRetiredPlayer,
   developStaff,
   staffFairSalary,
+  staffMember,
+  licenceOf,
+  licenceCap,
+  licenceReady,
+  specialtyOf,
+  effectiveSkill,
+  gainStaffXp,
+  tickLicenceCourse,
+  LICENCE_NAMES,
+  LICENCE_CAP,
+  LICENCE_COURSE,
+  LICENCE_READY_GAP,
+  XP_PER_POINT,
+  SPECIALTY_FOCUS,
+  mentorOf,
+  mentorBonus,
+  grumbling,
+  trainingStep,
+  MENTOR_MIN_AGE,
+  MENTEE_MAX_AGE,
+  HARD_STREAK_LIMIT,
+  RETRAIN_STEP,
+  CAMP_LEVELS,
+  CAMP_LAST_ROUND,
   staffOffseason,
 } from './staff.js';
-export type { StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';
+export type { CoachSpecialty, StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';
 export { playerLoadOf } from './staff.js';
 export { balanceVenues } from './season/schedule.js';
 export { fitnessOf, startEnergy, fitnessCost, recoveryRate, fatigueInjuryFactor, injuryRisk, recoverTeams } from './condition.js';

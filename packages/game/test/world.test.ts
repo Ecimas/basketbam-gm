@@ -184,6 +184,155 @@ describe('training details', () => {
   }, 60_000);
 });
 
+describe('playoffs in every division', () => {
+  it('old worlds switch at the start of a new season; the playoff champion goes up', () => {
+    const g = GameWorld.create(9, 2);
+    const [a] = g.freeClubs().filter((c) => c.division.tier === 1);
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    g.playDay();
+    // Pretend this world was made before: playoffs only in the top league, the table winner goes up.
+    const w = g.world;
+    delete g.save.allPlayoffs;
+    w.config.playoffsOnlyInTop = true;
+    w.config.promotionBy = 'table';
+    for (const d of w.divisions) if (d.tier > 0) d.league.config.playoffTeams = 0;
+    // The running season keeps its rules.
+    let r = g.playDay();
+    expect(g.save.allPlayoffs).toBeUndefined();
+    while (!r.seasonEnded) r = g.playDay();
+    expect(w.divisions.filter((d) => d.tier > 0).every((d) => d.league.playoffs.length === 0)).toBe(true);
+    // Next season: every group has playoffs and all finish on the same day.
+    r = g.playDay();
+    expect(g.save.allPlayoffs).toBe(true);
+    const c = g.session(a!.id);
+    // (Her club may have gone up into the top league, where nobody is promoted.)
+    expect(c.overview().upByPlayoffs).toBe(c.overview().division.tier > 0);
+    expect(c.standings().rows.filter((x) => x.zone === 'playoff')).toHaveLength(8);
+    const lastDay = new Map<string, number>();
+    let champs: string[] = [];
+    while (!r.seasonEnded) {
+      for (const d of w.divisions) if (d.league.phase !== 'offseason') lastDay.set(d.league.id, g.save.day);
+      champs = w.divisions.filter((d) => d.tier > 0).map((d) => {
+        const fin = Math.max(-1, ...d.league.playoffs.map((s) => s.round));
+        return d.league.playoffs.find((s) => s.round === fin && s.winnerId)?.winnerId ?? '';
+      });
+      // Once my club is out, the overview explains the wait.
+      const o = c.overview();
+      if (!o.nextGame && o.phase !== 'regular') expect(o.seasonWait).not.toBeNull();
+      r = g.playDay();
+    }
+    expect(champs.filter(Boolean)).toHaveLength(2);
+    const moved = w.movements.filter((m) => m.season === w.season - 1 && m.kind === 'promoted').map((m) => m.teamId);
+    expect(moved.sort()).toEqual(champs.sort());
+    // All groups finish within a few days of each other (series can end 2:0 or 2:1).
+    expect(Math.max(...lastDay.values()) - Math.min(...lastDay.values())).toBeLessThanOrEqual(3);
+  }, 120_000);
+});
+
+describe('scouts and coach advice', () => {
+  it('advice can be applied; the card shows the scout report; queries change nothing', () => {
+    const g = GameWorld.create(13, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    const before = JSON.stringify(g.save);
+    const tr = c.training();
+    expect(tr.players.every((p) => p.advice.reasons.length > 0)).toBe(true);
+    const card = c.player(tr.players[0]!.id)!;
+    expect(card.advice).not.toBeNull();
+    expect(card.scouting.skill).toBe(50);
+    expect(card.scouting.traits).toHaveLength(6); // own players: an average scout is enough
+    expect(JSON.stringify(g.save)).toBe(before);
+    // Apply for everyone: afterwards everybody follows the advice.
+    const todo = tr.players.filter((p) => !p.advice.followed).length;
+    const r = c.applyAdvice('all');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(Number(r.message)).toBe(todo);
+    expect(c.training().players.every((p) => p.advice.followed)).toBe(true);
+    // Someone else's player: traits need a better scout; hiring a top scout narrows the range.
+    const other = g.world.divisions[0]!.league.teams.find((t) => t.id !== a!.id)!;
+    const young = Object.values(g.world.divisions.flatMap((d) => Object.values(d.league.players))).find((p) => p.teamId === other.id && p.age < 24)!;
+    const plain = c.player(young.id)!;
+    expect(plain.scouting.traits).toEqual([]);
+    const mk = c.staffMarket('scout')!;
+    const best = [...mk.candidates].sort((x, y) => y.skill - x.skill)[0]!;
+    expect(c.hireStaff(best.id).ok).toBe(true);
+    const sharp = c.player(young.id)!;
+    expect(sharp.scouting.skill).toBe(best.skill);
+    if (best.skill > 50) expect(sharp.scouting.potRange).toBeLessThanOrEqual(plain.scouting.potRange);
+  }, 60_000);
+});
+
+describe('coach licences and experience', () => {
+  it('experience on game days, licence course raises the limit', () => {
+    const g = GameWorld.create(17, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    const cand = c.staffMarket('headCoach')!.candidates[0]!;
+    expect(c.hireStaff(cand.id).ok).toBe(true);
+    const lg = g.world.divisions.find((d) => d.league.teams.some((t) => t.id === a!.id))!.league;
+    const s = lg.staff![cand.id]!;
+    expect(s.licence).toBeDefined();
+    expect(c.staffMarket('headCoach')!.current!.specialty).not.toBeNull();
+    // Put him right under his limit with a C licence.
+    s.licence = 0;
+    s.skill = 58;
+    s.potential = 80;
+    g.save.managers[a!.id]!.myOffers = [];
+    const dto = c.staffMarket('headCoach')!.current!;
+    expect(dto.nextLicence?.ready).toBe(true);
+    expect(c.staffLicence(s.id).ok).toBe(true);
+    expect(c.staffLicence(s.id).ok).toBe(false); // already on a course
+    for (let i = 0; i < 3; i++) g.playDay();
+    expect(s.courseDaysLeft).toBe(0);
+    expect(s.licence).toBe(1);
+    expect(c.staffMarket('headCoach')!.current!.licenceCap).toBe(72);
+    // Experience: 15 game days give a point.
+    const before = s.skill;
+    for (let i = 0; i < 15; i++) g.playDay();
+    expect(s.skill).toBe(before + 1);
+    // Ordinary course stops at the licence limit.
+    s.skill = 72;
+    expect(c.staffCourse(s.id)).toEqual({ ok: false, reason: 'licenceCap' });
+  }, 120_000);
+});
+
+describe('mentors, positions, camp and grumbling', () => {
+  it('works through training steps', () => {
+    const g = GameWorld.create(21, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    let tr = c.training();
+    expect(tr.camp.open).toBe(true);
+    expect(c.trainingCamp(1).ok).toBe(true);
+    expect(c.trainingCamp(2).ok).toBe(false);
+    expect(c.training().camp.done).toBe(1);
+    const lg = g.world.divisions.find((d) => d.league.teams.some((t) => t.id === a!.id))!.league;
+    const roster = tr.players;
+    // Make sure there is a young player and a veteran.
+    const kid = lg.players[roster[roster.length - 1]!.id]!;
+    const vet = lg.players[roster[0]!.id]!;
+    kid.age = 20;
+    vet.age = 32;
+    expect(c.setMentor(kid.id, vet.id).ok).toBe(true);
+    expect(c.setMentor(vet.id, kid.id)).toEqual({ ok: false, reason: 'mentorAge' });
+    // Retrain the veteran one position over, and push a third player hard.
+    const POS = ['PG', 'SG', 'SF', 'PF', 'C'];
+    const to = POS[POS.indexOf(vet.position) === 4 ? 3 : POS.indexOf(vet.position) + 1]!;
+    expect(c.retrainPosition(vet.id, to).ok).toBe(true);
+    const worker = roster[1]!.id;
+    expect(c.setPlayerTraining(worker, 'hard', 'team').ok).toBe(true);
+    for (let i = 0; i < 12; i++) g.playDay(); // 4 training steps
+    tr = c.training();
+    expect(tr.players.find((p) => p.id === kid.id)!.mentor?.id).toBe(vet.id);
+    expect(lg.players[vet.id]!.position).toBe(to);
+    expect(tr.players.find((p) => p.id === worker)!.grumbling).toBe(true);
+    expect(g.save.managers[a!.id]!.news.some((n) => n.kind === 'retrained')).toBe(true);
+  }, 120_000);
+});
+
 describe('second team (academy games)', () => {
   it('academy plays on game days, a first-team player can be sent down and called back', () => {
     const g = GameWorld.create(9, 2);

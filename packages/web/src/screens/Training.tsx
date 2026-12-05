@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, Sheet, TopBar } from '../ui/components';
-import type { ActionResult, StaffDto, StaffNote, TrainingDto } from '../game/dto';
+import type { ActionResult, StaffDto, StaffNote, TrainingAdvice, TrainingDto } from '../game/dto';
 
 const LOADS = ['light', 'normal', 'hard'] as const;
 const FOCUSES = ['balanced', 'physical', 'shooting', 'playmaking', 'defense', 'rebounding'] as const;
@@ -102,6 +102,24 @@ function TeamTab({ tr }: { tr: TrainingDto }) {
         </div>
       </div>
 
+      {(tr.camp.open || tr.camp.done) && (
+        <Card title={t('camp.title')}>
+          {tr.camp.done ? (
+            <div className="small">{t('camp.done', { name: t(`camp.l${tr.camp.done}` as Key) })}</div>
+          ) : (
+            <>
+              <div className="small muted" style={{ marginBottom: 6 }}>{t('camp.hint', { n: tr.camp.lastRound })}</div>
+              {tr.camp.options.map((o) => (
+                <button key={o.level} className="btn" style={{ width: '100%', marginTop: 6, textAlign: 'left', display: 'block', height: 'auto', padding: '8px 12px' }} onClick={() => run(() => api.trainingCamp(o.level), t('camp.started'))}>
+                  <strong>{t(`camp.l${o.level}` as Key)}</strong> · {money(o.cost)}
+                  <div className="small muted">{t('camp.effect', { chem: o.chemistry, growth: o.growth })}</div>
+                </button>
+              ))}
+            </>
+          )}
+        </Card>
+      )}
+
       <Card title={t('tr.load')}>
         <div className="seg">
           {LOADS.map((l) => (
@@ -155,12 +173,59 @@ function TeamTab({ tr }: { tr: TrainingDto }) {
   );
 }
 
+export function adviceReason(r: TrainingAdvice['reasons'][number], t: (k: Key, p?: Record<string, string | number>) => string): string {
+  const params: Record<string, string | number> = { ...r.params };
+  if (typeof r.params.group === 'string') params.group = t(`tr.focus.${r.params.group}` as Key);
+  if (typeof r.params.attr === 'string' && r.params.attr) params.attr = t(`attr.${r.params.attr}` as Key);
+  if (typeof r.params.role === 'string') params.role = t(`role.${r.params.role}` as Key);
+  return t(`adv.${r.key}` as Key, params);
+}
+
+/** The coaches' suggestion for one player, with a button to follow it. */
+export function AdviceBox({ playerId, a }: { playerId: string; a: TrainingAdvice }) {
+  const { t } = useI18n();
+  const { api } = useApp();
+  const run = useRun();
+  return (
+    <div className="panel">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <div>
+          <div className="small muted">{t('adv.title')}</div>
+          <strong>{t(`tr.load.${a.load}` as Key)} · {t(`tr.focus.${a.focus}` as Key)}</strong>
+        </div>
+        {a.followed ? (
+          <span className="small muted">{t('adv.followed')}</span>
+        ) : (
+          <button className="btn" style={{ width: 'auto', padding: '6px 14px' }} onClick={() => run(() => api.applyAdvice(playerId), t('adv.applied'))}>
+            {t('adv.apply')}
+          </button>
+        )}
+      </div>
+      <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+        {a.reasons.map((r, i) => <li key={i}>{adviceReason(r, t)}</li>)}
+      </ul>
+    </div>
+  );
+}
+
 function PlayersTab({ tr }: { tr: TrainingDto }) {
   const { t } = useI18n();
-  const { open } = useApp();
+  const { open, api } = useApp();
+  const run = useRun();
+  const todo = tr.players.filter((p) => !p.advice.followed).length;
   return (
     <Card className="full" tight>
       <div className="small muted" style={{ marginBottom: 4 }}>{t('tr.playersHint')}</div>
+      {todo > 0 ? (
+        <button className="btn" style={{ marginBottom: 8 }} onClick={() => run(async () => {
+          const r = await api.applyAdvice('all');
+          return r;
+        }, t('adv.appliedAll', { n: todo }))}>
+          {t('adv.applyAll', { n: todo })}
+        </button>
+      ) : (
+        <div className="small muted" style={{ marginBottom: 8 }}>{t('adv.allFollowed')}</div>
+      )}
       {tr.players.map((p) => (
         <button key={p.id} className="row" onClick={() => open({ kind: 'playerTraining', playerId: p.id })}>
           <div className="ovr">
@@ -175,6 +240,10 @@ function PlayersTab({ tr }: { tr: TrainingDto }) {
               {p.topAttrs.length > 0 && <> · {p.topAttrs.map((a) => `${t(`attr.${a.key}` as Key)} ${a.delta > 0 ? '+' : ''}${a.delta}`).join(', ')}</>}
             </div>
             {p.injuryGames > 0 && <Pill tone="bad">{t('ro.injured', { n: p.injuryGames })}</Pill>}
+            {p.grumbling && <Pill tone="bad">{t('mor.grumbling')}</Pill>}
+            {p.retrain && <Pill tone="info">{t('rt.pill', { pos: p.retrain.to, n: p.retrain.progress })}</Pill>}
+            {p.mentor && <Pill tone="good">{t('mt.pill', { name: p.mentor.name })}</Pill>}
+            {!p.advice.followed && <Pill tone="info">{t('adv.badge')}: {t(`tr.load.${p.advice.load}` as Key)} · {t(`tr.focus.${p.advice.focus}` as Key)}</Pill>}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
             <span className="small" style={{ fontWeight: 600 }}>{p.fitness} %</span>
@@ -211,6 +280,13 @@ function StaffTab({ tr }: { tr: TrainingDto }) {
                 <div className="small muted">{t(`role.${role}` as Key)}</div>
                 <div className="name">{s ? s.name : <span className="muted">{t('tr.empty')}</span>}</div>
                 {s && <div className="small muted">{t('tr.staffLine', { skill: s.skill, salary: money(s.salary), years: s.contractYears })}</div>}
+                {s && (
+                  <div className="small muted">
+                    {t('lic.line', { licence: s.licence, cap: s.licenceCap })}
+                    {s.specialty && <> · {t(`spec.${s.specialty}` as Key)}</>}
+                    {s.courseDaysLeft > 0 && <> · <strong>{t('lic.onCourse', { n: s.courseDaysLeft }).split('.')[0]}</strong></>}
+                  </div>
+                )}
               </div>
               {s && <SkillBar v={s.skill} />}
               <span className="chev">›</span>
@@ -235,6 +311,8 @@ export function PlayerTrainingSheet({ playerId }: { playerId: string }) {
   const { api, close, open } = useApp();
   const run = useRun();
   const p = useData((a) => a.player(playerId), [playerId]);
+  const tr = useData((a) => a.training(), [playerId]);
+  const tp = tr?.players.find((x) => x.id === playerId);
   const c = p?.condition;
   return (
     <Sheet onClose={close} label={p?.name ?? t('tr.title')}>
@@ -259,6 +337,7 @@ export function PlayerTrainingSheet({ playerId }: { playerId: string }) {
               <strong style={{ color: c.injuryRisk >= 0.04 ? '#dc2626' : undefined }}>{pct(c.injuryRisk)}</strong>
             </div>
           </div>
+          {p.advice && <AdviceBox playerId={p.id} a={p.advice} />}
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('tr.ownLoad')}</div>
             <div className="chips" style={{ flexWrap: 'wrap' }}>
@@ -286,6 +365,9 @@ export function PlayerTrainingSheet({ playerId }: { playerId: string }) {
               })}
             </div>
           </div>
+          {tp && tr && (
+            <MentorAndPosition p={tp} tr={tr} position={p.position} age={p.age} />
+          )}
           <div>
             <div style={{ fontSize: 13, fontWeight: 600 }}>{t('tr.changes')}</div>
             {c.seasonAttrs.length === 0 ? (
@@ -309,6 +391,58 @@ export function PlayerTrainingSheet({ playerId }: { playerId: string }) {
   );
 }
 
+const POS = ['PG', 'SG', 'SF', 'PF', 'C'] as const;
+
+function MentorAndPosition({ p, tr, position, age }: { p: TrainingDto['players'][number]; tr: TrainingDto; position: string; age: number }) {
+  const { t } = useI18n();
+  const { api } = useApp();
+  const run = useRun();
+  const young = age <= tr.mentorAges.mentee;
+  const vets = tr.players.filter((x) => x.age >= tr.mentorAges.mentor && x.id !== p.id);
+  const i = POS.indexOf(position as (typeof POS)[number]);
+  const targets = POS.filter((x, j) => x !== position && Math.abs(j - i) <= 2);
+  return (
+    <>
+      {p.grumbling && <div className="panel small">{t('mor.hint')}</div>}
+      {young && (
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('mt.title')}</div>
+          {vets.length === 0 ? (
+            <div className="small muted">{t('mt.noVets', { n: tr.mentorAges.mentor })}</div>
+          ) : (
+            <div className="chips" style={{ flexWrap: 'wrap' }}>
+              <button className="chip" aria-pressed={!p.mentor} onClick={() => run(() => api.setMentor(p.id, 'none'))}>{t('mt.none')}</button>
+              {vets.map((v) => (
+                <button key={v.id} className="chip" aria-pressed={p.mentor?.id === v.id} onClick={() => run(() => api.setMentor(p.id, v.id), t('mt.set'))}>
+                  {v.name}{v.mentee && v.mentee.id !== p.id ? ` (${t('mt.busy')})` : ''}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="small muted" style={{ marginTop: 4 }}>{t('mt.hint')}</div>
+        </div>
+      )}
+      {p.mentee && <div className="small">{t('mt.isMentor', { name: p.mentee.name })}</div>}
+      <div>
+        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('rt.title')}</div>
+        <div className="chips" style={{ flexWrap: 'wrap' }}>
+          <button className="chip" aria-pressed={!p.retrain} onClick={() => run(() => api.retrainPosition(p.id, 'none'))}>{t('rt.none', { pos: position })}</button>
+          {targets.map((x) => (
+            <button key={x} className="chip" aria-pressed={p.retrain?.to === x} onClick={() => run(() => api.retrainPosition(p.id, x), t('rt.started', { pos: x }))}>{x}</button>
+          ))}
+        </div>
+        {p.retrain && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+            <span className="small">{t('rt.progress', { pos: p.retrain.to, n: p.retrain.progress })}</span>
+            <SkillBar v={p.retrain.progress} />
+          </div>
+        )}
+        <div className="small muted" style={{ marginTop: 4 }}>{t('rt.hint')}</div>
+      </div>
+    </>
+  );
+}
+
 function StaffLine({ s, action }: { s: StaffDto; action?: React.ReactNode }) {
   const { t, money } = useI18n();
   return (
@@ -320,6 +454,10 @@ function StaffLine({ s, action }: { s: StaffDto; action?: React.ReactNode }) {
       <div className="grow">
         <div className="name">{s.name}</div>
         <div className="small muted">{t('tr.candLine', { age: s.age, rep: s.reputation, salary: money(s.salary) })}</div>
+        <div className="small muted">
+          {t('lic.line', { licence: s.licence, cap: s.licenceCap })}
+          {s.specialty && <> · {t(`spec.${s.specialty}` as Key)}</>}
+        </div>
       </div>
       {action}
     </div>
@@ -365,6 +503,39 @@ export function StaffSheet({ role }: { role: string }) {
                 <div className="small muted" style={{ marginTop: 8 }}>{t('tr.courseDone')}</div>
               )}
               <div className="small muted" style={{ marginTop: 4 }}>{t('tr.courseHint')}</div>
+              <div className="panel" style={{ marginTop: 10 }}>
+                <div style={{ fontWeight: 600 }}>{t('lic.title')}</div>
+                <div className="kv">
+                  <span>{t('lic.line', { licence: m.current.licence, cap: m.current.licenceCap })}</span>
+                  <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <span className="small">{t('lic.xp', { xp: m.current.xp, need: m.current.xpNeed })}</span>
+                    <SkillBar v={Math.round((m.current.xp / m.current.xpNeed) * 100)} />
+                  </span>
+                </div>
+                <div className="small muted">{t('lic.xpHint', { need: m.current.xpNeed })}</div>
+                {m.current.specialty && (
+                  <div className="kv">
+                    <span>{t('spec.title')}: <strong>{t(`spec.${m.current.specialty}` as Key)}</strong></span>
+                  </div>
+                )}
+                {m.current.specialty && <div className="small muted">{t(`spec.hint.${m.current.specialty}` as Key)}</div>}
+                {m.current.courseDaysLeft > 0 ? (
+                  <div className="small" style={{ marginTop: 8 }}>{t('lic.onCourse', { n: m.current.courseDaysLeft })}</div>
+                ) : !m.current.nextLicence ? (
+                  <div className="small muted" style={{ marginTop: 8 }}>{t('lic.max')}</div>
+                ) : m.current.nextLicence.ready ? (
+                  <>
+                    <button className="btn primary" style={{ width: '100%', marginTop: 8 }} onClick={() => run(() => api.staffLicence(m.current!.id), t('lic.started'))}>
+                      {t('lic.next', { name: m.current.nextLicence.name, cost: money(m.current.nextLicence.cost), days: m.current.nextLicence.days })}
+                    </button>
+                    <div className="small muted" style={{ marginTop: 4 }}>{t('lic.nextHint', { name: m.current.nextLicence.name, cap: m.current.nextLicence.cap })}</div>
+                  </>
+                ) : (
+                  <div className="small muted" style={{ marginTop: 8 }}>
+                    {t('lic.notReady', { name: m.current.nextLicence.name, need: m.current.nextLicence.needSkill })} {t('lic.nextHint', { name: m.current.nextLicence.name, cap: m.current.nextLicence.cap })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
           <div>

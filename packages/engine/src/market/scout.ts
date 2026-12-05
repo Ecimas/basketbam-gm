@@ -1,3 +1,4 @@
+import { scoutAccuracy } from '../scouting.js';
 /**
  * Transfer scouting: the club's scout looks for players who would help the
  * team, follows them over time and writes a report with reasons, a hidden
@@ -100,7 +101,7 @@ export function teamNeeds(league: League, team: Team): TeamNeeds {
 
 /** How much of the base error is left with a scout of this skill: 1.6 (worst) .. 1 (average, 50) .. 0.4 (best). */
 export function scoutSkillFactor(skill: number): number {
-  return ((100 - clamp(skill, 0, 100)) / 50) * 0.6 + 0.4;
+  return scoutAccuracy(skill);
 }
 
 /** Following a player shrinks the error: 1 on the first look, down to 0.35 after ~10 game days. */

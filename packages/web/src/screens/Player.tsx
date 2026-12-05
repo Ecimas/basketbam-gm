@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, TopBar, ValueDelta } from '../ui/components';
-import { Delta, FitnessBar } from './Training';
+import { AdviceBox, Delta, FitnessBar } from './Training';
 import { SLOTS } from '../ui/RosterLine';
 import { PlayerReportView } from '../ui/PlayerReport';
 
@@ -305,6 +305,18 @@ export function PlayerScreen({ id }: { id: string }) {
           <PlayerReportView p={p} />
         </Card>
 
+        {p.status !== 'retired' && (
+          <Card title={t('scr.title')}>
+            <div className="small muted">{p.scouting.scout ? t('scr.by', { name: p.scouting.scout, skill: p.scouting.skill }) : t('scr.none')}</div>
+            <div className="kv">
+              <span>{t('sc.pot')}</span>
+              <strong>POT {pot} · {p.scouting.potRange > 0 ? t('sc.potPm', { n: p.scouting.potRange }) : t('sc.potExact')}</strong>
+            </div>
+            {p.scouting.traits.length === 0 && <div className="small muted">{t('sc.needSkill', { n: p.scouting.needSkill })}</div>}
+            <div className="small muted" style={{ marginTop: 6 }}>{t('sc.hint')}</div>
+          </Card>
+        )}
+
         {/* Where he can play. */}
         <Card title={t('pl.positions')}>
           <div className="posfit">
@@ -367,6 +379,7 @@ export function PlayerScreen({ id }: { id: string }) {
               <span>{t('tr.thisSeasonLong')}</span>
               <strong><Delta d={p.condition.seasonOvrDelta} size={15} /> OVR</strong>
             </div>
+            {p.advice && <div style={{ marginTop: 8 }}><AdviceBox playerId={p.id} a={p.advice} /></div>}
           </Card>
         )}
 
