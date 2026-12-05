@@ -228,6 +228,7 @@ export interface TeamFinances {
 
 import type { StaffMember, TeamTraining } from './staff.js';
 import type { GamePlan } from './opponent.js';
+import type { DepthChart } from './depth.js';
 
 export interface Team {
   id: string;
@@ -255,6 +256,8 @@ export interface Team {
   captainId?: string;
   /** A person's game plan for one opponent (AI clubs get an automatic plan every game). */
   gamePlan?: GamePlan;
+  /** A person's depth chart (who plays where, minutes, sub habits). Missing = the coach decides. */
+  depth?: DepthChart;
 }
 
 export interface TrainingLogEntry {

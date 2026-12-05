@@ -10,6 +10,7 @@ import { chemistryOf, injuryMods, progressionMods, stableMinutesShare, trainingS
 import { academyOf, autoRotation, autoTactics, isSentDown, rosterOf } from '../ai/rotation.js';
 import { playYouthRound, trialists, youthMinutes } from './youth.js';
 import { planForGame } from '../opponent.js';
+import { depthOf, depthPlayers } from '../depth.js';
 import { runAiTransferWindow } from '../ai/market.js';
 import { runAiTrades } from '../ai/trades.js';
 import { fillMinimumRosters, runFreeAgency } from '../ai/freeAgency.js';
@@ -37,11 +38,20 @@ function matchInput(league: League, team: Team, opp: Team): { input: MatchTeamIn
     autoRotation(league, team);
     autoCaptain(league, team);
   }
+  // People's clubs play to their depth chart (the coach's own when they have not set one).
+  const depth = team.controller === 'human' ? depthOf(league, team) : undefined;
   const players = team.rotation
     .map((id) => league.players[id])
     .filter((p): p is Player => p !== undefined && p.teamId === team.id && p.status === 'roster' && p.injuryGames === 0 && !isSentDown(team, p));
   // Safety: a human rotation may be stale; append missing healthy players.
   for (const p of rosterOf(league, team.id)) if (p.injuryGames === 0 && !isSentDown(team, p) && !players.includes(p)) players.push(p);
+  // Depth chart players are registered first.
+  if (depth) {
+    const first = depthPlayers(depth.chart);
+    const rank = (p: Player) => (first.includes(p.id) ? first.indexOf(p.id) : 100);
+    const before = new Map(players.map((p, i) => [p.id, i]));
+    players.sort((a, b) => Math.min(rank(a), 100) - Math.min(rank(b), 100) || (before.get(a.id) ?? 0) - (before.get(b.id) ?? 0));
+  }
   // Only the game squad is registered; the rest watch from the stands.
   players.length = Math.min(players.length, RULES.gameSquad);
   // Short squad: the coach calls up players from the second team and the academy
@@ -68,7 +78,7 @@ function matchInput(league: League, team: Team, opp: Team): { input: MatchTeamIn
   const captainId = players.some((p) => p.id === team.captainId) ? team.captainId : undefined;
   const edges = playerEdges(team, players);
   const { plan, tactics } = planForGame(league, team, opp);
-  return { input: { team, players, tactics, chemistry: chemistryOf(team), plan, ...(captainId ? { captainId } : {}), ...(edges ? { edges } : {}) }, extra };
+  return { input: { team, players, tactics, chemistry: chemistryOf(team), plan, ...(captainId ? { captainId } : {}), ...(edges ? { edges } : {}), ...(depth ? { depth } : {}) }, extra };
 }
 
 export interface PlayedGame {

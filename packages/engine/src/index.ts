@@ -16,6 +16,8 @@ export { salaryDemand, preferredYears } from './market/contracts.js';
 export { listPlayer, placeBid, acceptBid, resolveAiListings, MarketError } from './market/transfers.js';
 export { aiAcceptsTrade, executeTrade } from './ai/trades.js';
 export { autoRotation, autoTactics, rosterOf, academyOf, isSentDown, orderLineup } from './ai/rotation.js';
+export { autoDepth, cleanDepth, depthOf, depthPlayers, depthProblem, rotationFromDepth, syncDepthStarters, DEPTH_PER_POSITION, DEPTH_FATIGUE, DEPTH_FOULS, TEAM_MINUTES, GAME_MINUTES } from './depth.js';
+export type { DepthChart, DepthFatigue, DepthFouls } from './depth.js';
 export { teamStrength } from './ai/evaluate.js';
 export { scoutedPotential, scoutRange, scoutAccuracy, scoutedTraits, traitThreshold, TRAIT_KEYS, NEUTRAL_SCOUT } from './scouting.js';
 export type { TraitLevel } from './scouting.js';

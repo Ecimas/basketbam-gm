@@ -5,6 +5,7 @@ import { Card, Loading, PlayerLine, TopBar } from '../ui/components';
 import type { RosterRow } from '../game/dto';
 import { RosterLine, SLOTS, slotDistance } from '../ui/RosterLine';
 import { Court } from '../ui/Court';
+import { DepthSummary } from './Depth';
 
 /** Pick the captain: he plays with a small edge that rises and falls with his morale, and feels the pressure. */
 function CaptainCard({ players, captainId }: { players: RosterRow[]; captainId: string | null }) {
@@ -197,6 +198,7 @@ export function RosterScreen() {
             <p className="small muted" style={{ margin: '6px 0' }}>{t('ro.posColors')}</p>
           </details>
         </Card>
+        <DepthSummary r={r} />
         {section(t('ro.starters'), r.rotation.slice(0, 5), 0)}
         {section(t('ro.bench'), r.rotation.slice(5, SQUAD), 5, t('ro.benchHint', { n: SQUAD }))}
         {section(t('ro.deep'), r.rotation.slice(SQUAD), SQUAD, t('ro.deepHint', { n: SQUAD }))}
