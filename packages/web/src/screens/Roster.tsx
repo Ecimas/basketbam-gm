@@ -96,7 +96,7 @@ export function RosterScreen() {
 
   return (
     <>
-      <TopBar team={r.team} title={t('tab.roster')} sub={t('ro.count', { n: r.rotation.length, min: r.rosterMin, max: r.rosterMax })} />
+      <TopBar team={r.team} title={t('tab.roster')} sub={t('ro.count', { n: r.rotation.length + r.secondTeam.length, min: r.rosterMin, max: r.rosterMax })} />
       <main className="content">
         <div className="btngrid full">
           <button className="btn" onClick={() => open({ kind: 'tactics' })}>
@@ -147,13 +147,21 @@ export function RosterScreen() {
         {section(t('ro.starters'), r.rotation.slice(0, 5), 0)}
         {section(t('ro.bench'), r.rotation.slice(5, SQUAD), 5, t('ro.benchHint', { n: SQUAD }))}
         {section(t('ro.deep'), r.rotation.slice(SQUAD), SQUAD, t('ro.deepHint', { n: SQUAD }))}
-        {r.academy.length > 0 && (
-          <Card title={t('ro.academy')} tight>
-            {r.academy.map((p) => (
+        {r.secondTeam.length > 0 && (
+          <Card title={t('ro.secondTeam')} tight>
+            <p className="small muted" style={{ margin: '0 0 4px' }}>{t('ro.secondTeamHint')}</p>
+            {r.secondTeam.map((p) => (
               <PlayerLine key={p.id} p={p} onClick={() => open({ kind: 'player', id: p.id })} />
             ))}
           </Card>
         )}
+        <Card title={t('ro.academy')} tight action={<button className="btn" onClick={() => open({ kind: 'page', page: 'youth' })}>{t('ro.youthOpen')}</button>}>
+          {r.academy.length === 0 ? (
+            <p className="small muted" style={{ marginTop: 0 }}>{t('yt.empty')}</p>
+          ) : (
+            r.academy.map((p) => <PlayerLine key={p.id} p={p} onClick={() => open({ kind: 'player', id: p.id })} />)
+          )}
+        </Card>
         <p className="small muted full" style={{ margin: 0 }}>{t('ro.legend')}</p>
       </main>
     </>

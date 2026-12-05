@@ -63,9 +63,24 @@ export function PlayerScreen({ id }: { id: string }) {
           })}>
             {t('ro.promote')}
           </button>
-        ) : (
+        ) : p.sentDown ? null : (
           <button className="btn primary" style={{ gridColumn: 'span 2' }} onClick={() => open({ kind: 'starter', playerId: p.id })}>
             {p.rotationSpot !== null && p.rotationSpot < 5 ? t('pl.changeSpot') : t('pl.toStarters')}
+          </button>
+        )}
+        {p.sendDown && (
+          <button
+            className="btn"
+            style={{ gridColumn: 'span 2' }}
+            onClick={() =>
+              act(async () => {
+                const r = await api.setSecondTeam(p.id, !p.sentDown);
+                if (!r.ok) toast(t(`reason.${r.reason}` as Key));
+                else toast(p.sentDown ? t('yt.recalled', { player: p.name }) : t('yt.sent', { player: p.name }));
+              })
+            }
+          >
+            {p.sentDown ? t('yt.recallLong') : t('yt.send')}
           </button>
         )}
         {p.status !== 'academy' && !p.borrowed && (
@@ -98,7 +113,7 @@ export function PlayerScreen({ id }: { id: string }) {
   const spot = p.rotationSpot;
   const slot = spot !== null && spot < 5 ? SLOTS[spot]! : null;
   const roleText =
-    p.status === 'academy' ? t('ro.academy') : spot === null ? null : spot < 5 ? t('pl.spotStarter', { slot: slot! }) : spot < 12 ? t('ro.bench') : t('ro.deep');
+    p.status === 'academy' ? t('ro.academy') : p.sentDown ? t('ro.secondTeam') : spot === null ? null : spot < 5 ? t('pl.spotStarter', { slot: slot! }) : spot < 12 ? t('ro.bench') : t('ro.deep');
   const bestPos = SLOTS.reduce((a, b) => (p.positionOvr[b] > p.positionOvr[a] ? b : a), p.position);
   const s = p.stats;
   const statCells: [string, string][] = [
@@ -227,6 +242,30 @@ export function PlayerScreen({ id }: { id: string }) {
             </>
           )}
         </Card>
+
+        {(p.youth || (p.isMine && (p.status === 'academy' || p.sentDown))) && (
+          <Card title={t('yt.cardTitle')} action={p.isMine ? <button className="btn" onClick={() => open({ kind: 'page', page: 'youth' })}>{t('yt.open')}</button> : undefined}>
+            {p.youth ? (
+              <div className="pl-stats">
+                {([
+                  [t('st.gp'), String(p.youth.gp)],
+                  [t('st.min'), num(p.youth.min, 1)],
+                  [t('st.pts'), num(p.youth.pts, 1)],
+                  [t('st.reb'), num(p.youth.reb, 1)],
+                  [t('st.ast'), num(p.youth.ast, 1)],
+                  [t('st.eff'), num(p.youth.eff, 1)],
+                ] as [string, string][]).map(([k, v]) => (
+                  <div key={k}>
+                    <b className="num">{v}</b>
+                    <span>{k}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="small muted" style={{ margin: 0 }}>{t('yt.noGames')}</p>
+            )}
+          </Card>
+        )}
 
         <Card title={t('rp.title')}>
           <PlayerReportView p={p} />

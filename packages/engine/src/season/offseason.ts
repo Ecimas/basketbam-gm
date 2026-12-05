@@ -17,6 +17,7 @@ import { createSchedule } from './schedule.js';
 import { initStandings } from './standings.js';
 import { rngOf } from './season.js';
 import { emptyStats } from '../stats.js';
+import { youthMinutes } from './youth.js';
 import { clamp } from '../rng.js';
 
 export interface OffseasonReport {
@@ -85,7 +86,7 @@ export function offseasonBeforeMarket(league: League): OffseasonReport {
     if (p.status === 'retired') continue;
     const team = p.teamId ? league.teams.find((t) => t.id === p.teamId) : undefined;
     const academyBoost = p.status === 'academy' ? (team?.finances.academyLevel ?? 0) * 0.025 : 0;
-    developPlayer(p, rng, p.stats.min, academyBoost, OFFSEASON_SHARE, true, progressionMods(league, team, p));
+    developPlayer(p, rng, p.stats.min + youthMinutes(p), academyBoost, OFFSEASON_SHARE, true, progressionMods(league, team, p));
     p.popularity = clamp(Math.round(p.popularity * 0.7 + Math.max(0, p.ovr - 45) * 1.2 + p.stats.pts / 40), 0, 100);
   }
 
@@ -185,6 +186,8 @@ export function offseasonAfterMarket(league: League, report: OffseasonReport): v
   }
   for (const p of Object.values(league.players)) {
     p.stats = emptyStats();
+    p.youthStats = undefined;
+    p.youthEff = undefined;
     p.injuryGames = 0;
     p.fitness = undefined;
   }

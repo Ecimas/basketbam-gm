@@ -8,13 +8,14 @@ export type { MatchResult, MatchEvent, MatchEventType, MatchTeamInput, MatchOpti
 export { playRound, playPlayoffDay, playToSeasonEnd, endSeason, setGameObserver } from './season/season.js';
 export type { GameObserver, PlayedGame } from './season/season.js';
 export { runOffseason } from './season/offseason.js';
+export { YOUTH, youthSquad, youthTable, youthMinutes } from './season/youth.js';
 export type { OffseasonReport } from './season/offseason.js';
 export { sortedStandings, winPct } from './season/standings.js';
 export { computeMarketValue, fairSalary, refreshMarketValues } from './market/value.js';
 export { salaryDemand, preferredYears } from './market/contracts.js';
 export { listPlayer, placeBid, acceptBid, resolveAiListings, MarketError } from './market/transfers.js';
 export { aiAcceptsTrade, executeTrade } from './ai/trades.js';
-export { autoRotation, autoTactics, rosterOf, academyOf } from './ai/rotation.js';
+export { autoRotation, autoTactics, rosterOf, academyOf, isSentDown, orderLineup } from './ai/rotation.js';
 export { teamStrength } from './ai/evaluate.js';
 export { scoutedPotential } from './scouting.js';
 export { payroll, wageBudget, sponsorOffers, academyUpkeep, addExpense, addRevenue } from './finance.js';
