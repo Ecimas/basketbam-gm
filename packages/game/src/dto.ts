@@ -220,4 +220,6 @@ export interface ServerInfo {
   nextDayAt: string | null;
   /** People managing a club in this world. */
   managers: number;
+  /** Testing: anyone may play the next game day now. */
+  playNow?: boolean;
 }
