@@ -10,11 +10,24 @@ export function phaseLine(o: Pick<Overview, 'phase' | 'round' | 'totalRounds'>, 
   return t('ov.dayOf', { day: Math.min(o.round + 1, o.totalRounds), total: o.totalRounds });
 }
 
+/** "today 20:00", "tomorrow 12:00" or "Mon 12:00" in the person's own time zone. */
+function whenText(iso: string, lang: 'lt' | 'en'): string {
+  const d = new Date(iso);
+  const locale = lang === 'lt' ? 'lt-LT' : 'en-GB';
+  const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(d) - day(new Date())) / 86_400_000);
+  if (diff === 0) return `${lang === 'lt' ? 'šiandien' : 'today'} ${time}`;
+  if (diff === 1) return `${lang === 'lt' ? 'rytoj' : 'tomorrow'} ${time}`;
+  return `${d.toLocaleDateString(locale, { weekday: 'short' })} ${time}`;
+}
+
 export function OverviewScreen() {
   const i = useI18n();
   const { t, money, num, division } = i;
-  const { api, act, toast, goTab, open } = useApp();
+  const { api, act, toast, goTab, open, online } = useApp();
   const o = useData((a) => a.overview());
+  const info = useData((a) => a.serverInfo());
   if (!o) return <Loading />;
 
   const playDay = () =>
@@ -67,27 +80,60 @@ export function OverviewScreen() {
           ) : (
             <p style={{ marginTop: 0 }}>{o.phase === 'offseason' || o.phase === 'playoffs' ? t('ov.seasonOver') : t('ov.noGame')}</p>
           )}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <button className="btn light" onClick={() => goTab('roster')}>
-              {t('ov.prepare')}
-            </button>
-            <button className="btn primary" onClick={playDay}>
-              {t('ov.playDay')}
-            </button>
-          </div>
-          <div className="small" style={{ opacity: 0.7, marginTop: 8 }}>
-            {t('ov.playDayHint')}
-          </div>
+          {online ? (
+            <>
+              <button className="btn light" style={{ width: '100%' }} onClick={() => goTab('roster')}>
+                {t('ov.prepare')}
+              </button>
+              {info?.nextDayAt && (
+                <div className="num" style={{ fontSize: 18, fontWeight: 700, marginTop: 10 }}>
+                  {t('ov.nextDay', { time: whenText(info.nextDayAt, i.lang) })}
+                </div>
+              )}
+              <div className="small" style={{ opacity: 0.7, marginTop: 4 }}>
+                {t('ov.nextDayHint')}
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <button className="btn light" onClick={() => goTab('roster')}>
+                  {t('ov.prepare')}
+                </button>
+                <button className="btn primary" onClick={playDay}>
+                  {t('ov.playDay')}
+                </button>
+              </div>
+              <div className="small" style={{ opacity: 0.7, marginTop: 8 }}>
+                {t('ov.playDayHint')}
+              </div>
+            </>
+          )}
         </section>
 
         <Card title={t('ov.decisions')} tight>
-          {o.decisions.length === 0 && <p className="muted small" style={{ marginTop: 0 }}>{t('ov.noDecisions')}</p>}
+          {o.decisions.length === 0 && (
+            <p className="muted small" style={{ marginTop: 0 }}>
+              {t('ov.noDecisions')}
+            </p>
+          )}
           {o.decisions.map((d) => (
-            <DecisionRow key={d.id} d={d} onOpen={() => (d.kind === 'expiring' ? open({ kind: 'extend', playerId: d.playerId }) : open({ kind: 'player', id: d.playerId }))} />
+            <DecisionRow
+              key={d.id}
+              d={d}
+              onOpen={() => (d.kind === 'expiring' ? open({ kind: 'extend', playerId: d.playerId }) : open({ kind: 'player', id: d.playerId }))}
+            />
           ))}
         </Card>
 
-        <Card title={division(o.division.tier, o.division.index)} action={<button className="linkbtn" onClick={() => goTab('league')}>{t('ov.table')}</button>}>
+        <Card
+          title={division(o.division.tier, o.division.index)}
+          action={
+            <button className="linkbtn" onClick={() => goTab('league')}>
+              {t('ov.table')}
+            </button>
+          }
+        >
           <table className="tbl">
             <tbody>
               {o.standings.map((r) => (

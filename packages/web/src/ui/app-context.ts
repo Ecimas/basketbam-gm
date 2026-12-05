@@ -9,6 +9,11 @@ export type Overlay =
 
 export interface AppCtx {
   api: GameApi;
+  /** Playing on the shared server (true) or offline in this browser (false). */
+  online: boolean;
+  /** Signed-in account (online only). */
+  account: string | null;
+  signOut: () => void;
   version: number;
   refresh: () => void;
   toast: (msg: string) => void;
