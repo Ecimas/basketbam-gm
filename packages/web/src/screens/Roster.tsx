@@ -4,6 +4,7 @@ import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, PlayerLine, TopBar } from '../ui/components';
 import type { RosterRow } from '../game/dto';
 import { RosterLine, SLOTS, slotDistance } from '../ui/RosterLine';
+import { Court } from '../ui/Court';
 
 export function RosterScreen() {
   const { t } = useI18n();
@@ -15,17 +16,28 @@ export function RosterScreen() {
 
   const ids = r.rotation.map((p) => p.id);
   const tap = (p: RosterRow) => {
-    if (!reorder) return open({ kind: 'player', id: p.id });
-    if (!picked) return setPicked(p.id);
+    if (!picked) return reorder ? setPicked(p.id) : open({ kind: 'player', id: p.id });
     if (picked === p.id) return setPicked(null);
-    const a = ids.indexOf(picked);
-    const b = ids.indexOf(p.id);
+    swap(picked, p.id);
+  };
+
+  const swap = (x: string, y: string) => {
+    const a = ids.indexOf(x);
+    const b = ids.indexOf(y);
+    if (a < 0 || b < 0) return;
     const next = [...ids];
-    next[a] = p.id;
-    next[b] = picked;
+    next[a] = y;
+    next[b] = x;
     setPicked(null);
     void act(() => api.setRotation(next));
   };
+
+  const tapCourt = (p: RosterRow) => {
+    if (!picked) return setPicked(p.id);
+    if (picked === p.id) return setPicked(null);
+    swap(picked, p.id);
+  };
+  const pickedRow = picked ? r.rotation.find((p) => p.id === picked) : undefined;
 
   const move = (id: string, dir: -1 | 1) => {
     const a = ids.indexOf(id);
@@ -102,6 +114,33 @@ export function RosterScreen() {
           </button>
         </div>
         {reorder && <p className="small muted full" style={{ margin: 0 }}>{t('ro.reorderHint')}</p>}
+        <Card title={t('ro.court')} className="full">
+          <Court starters={r.rotation} picked={picked} onTap={tapCourt} />
+          {pickedRow ? (
+            <div className="pickbar">
+              <div className="small">{t('ro.pickedHint', { player: pickedRow.name })}</div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                <button className="btn" style={{ flex: 1 }} onClick={() => open({ kind: 'player', id: pickedRow.id })}>
+                  {t('ro.openPlayer')}
+                </button>
+                <button className="btn" style={{ flex: 1 }} onClick={() => setPicked(null)}>
+                  {t('ro.cancel')}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="small muted" style={{ margin: '8px 0 0' }}>{t('ro.courtHint')}</p>
+          )}
+          <details className="posinfo">
+            <summary>{t('ro.posWhat')}</summary>
+            {SLOTS.map((s) => (
+              <p key={s} className="small" style={{ margin: '6px 0' }}>
+                <b>{t(`ro.posName.${s}`)} ({s})</b> – {t(`ro.posInfo.${s}`)}
+              </p>
+            ))}
+            <p className="small muted" style={{ margin: '6px 0' }}>{t('ro.posColors')}</p>
+          </details>
+        </Card>
         {section(t('ro.starters'), r.rotation.slice(0, 5), 0)}
         {section(t('ro.bench'), r.rotation.slice(5, 10), 5)}
         {section(t('ro.deep'), r.rotation.slice(10), 10, t('ro.deepHint'))}

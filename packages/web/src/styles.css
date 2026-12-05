@@ -244,3 +244,24 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .kv.newslink { width: 100%; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; font: inherit; color: var(--ink); cursor: pointer; align-items: center; }
 .kv.newslink span:first-child { color: var(--ink); }
 .rl .age { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
+
+/* Half court with the starting five. */
+.court { position: relative; width: 100%; max-width: 420px; margin: 0 auto; aspect-ratio: 100 / 94; background: #f6e7cf; border-radius: 10px; }
+.court svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.court .ln { fill: none; stroke: #b98a55; stroke-width: .7; vector-effect: non-scaling-stroke; }
+.court .paint { fill: #f0d3ad; stroke: #b98a55; stroke-width: .7; vector-effect: non-scaling-stroke; }
+.court .board { stroke: #6b4f2e; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.court .hoop { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.tok { position: absolute; transform: translate(-50%, -28px); display: flex; flex-direction: column; align-items: center; background: none; border: 0; padding: 0; cursor: pointer; width: 96px; }
+.tok .dot { width: 52px; height: 52px; border-radius: 50%; background: var(--blue); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.25); line-height: 1; }
+.tok .dot b { font-family: var(--num); font-size: 21px; }
+.tok .dot i { font-style: normal; font-size: 10px; font-weight: 700; opacity: .85; }
+.tok .nm { margin-top: 3px; font-weight: 700; font-size: 13px; color: var(--ink); background: rgba(255,255,255,.85); border-radius: 6px; padding: 0 5px; max-width: 96px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tok .role { font-size: 10.5px; color: #5b4630; white-space: nowrap; background: rgba(246,231,207,.85); border-radius: 4px; padding: 0 3px; }
+.tok.warn .dot { border-color: #f59e0b; }
+.tok.bad .dot, .tok.hurt .dot { border-color: #dc2626; }
+.tok.hurt .dot { background: #9ca3af; }
+.tok.on .dot { background: var(--accent); transform: scale(1.1); }
+.pickbar { margin-top: 10px; padding: 10px; border-radius: 10px; background: var(--accent-soft); }
+.posinfo { margin-top: 8px; }
+.posinfo summary { color: var(--accent); font-weight: 600; font-size: 13px; cursor: pointer; padding: 6px 0; }
