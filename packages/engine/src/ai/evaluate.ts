@@ -56,9 +56,9 @@ export function playerUtility(team: Team, p: Player): number {
 }
 
 /** Change in team strength if `incoming` join and `outgoing` leave. */
-export function strengthGain(league: League, team: Team, incoming: Player[], outgoing: Player[]): number {
+export function strengthGain(league: League, team: Team, incoming: Player[], outgoing: Player[], roster?: Player[]): number {
   const out = new Set(outgoing.map((p) => p.id));
-  const current = rosterOf(league, team.id);
+  const current = roster ?? rosterOf(league, team.id);
   const after = [...current.filter((p) => !out.has(p.id)), ...incoming];
   return rosterStrength(after) - rosterStrength(current);
 }
@@ -67,11 +67,45 @@ export function strengthGain(league: League, team: Team, incoming: Player[], out
  * Combined gain used for deals: immediate strength gain plus the long-term
  * utility difference (weighted by how much the club cares about the future).
  */
-export function dealGain(league: League, team: Team, incoming: Player[], outgoing: Player[]): number {
-  const now = strengthGain(league, team, incoming, outgoing);
+export function dealGain(league: League, team: Team, incoming: Player[], outgoing: Player[], roster?: Player[]): number {
+  const now = strengthGain(league, team, incoming, outgoing, roster);
   const futureIn = incoming.reduce((s, p) => s + Math.max(0, playerUtility(team, p) - 45), 0);
   const futureOut = outgoing.reduce((s, p) => s + Math.max(0, playerUtility(team, p) - 45), 0);
   const futureW = team.strategy === 'rebuild' ? 0.12 : team.strategy === 'balanced' ? 0.06 : 0.02;
   const nowW = team.strategy === 'contend' ? 1.3 : team.strategy === 'balanced' ? 1 : 0.6;
   return now * nowW + (futureIn - futureOut) * futureW;
+}
+
+/**
+ * Clubs that are already clearly the strongest in their division stop chasing
+ * upgrades (they only fill gaps). Keeps AI clubs from snowballing into
+ * dynasties; human clubs are free to do what they like. Computed once per
+ * market phase. In a shared market `league` is the merged view, so each club
+ * is compared with the clubs of its own division via `divisionOf`.
+ */
+export function satiatedTeams(league: League, divisionOf?: (teamId: string) => string): Set<string> {
+  const idx = rosterIndex(league);
+  const byDivision = new Map<string, { team: Team; s: number }[]>();
+  for (const t of league.teams) {
+    const key = divisionOf ? divisionOf(t.id) : '';
+    const list = byDivision.get(key) ?? [];
+    list.push({ team: t, s: rosterStrength(idx.get(t.id) ?? []) });
+    byDivision.set(key, list);
+  }
+  const out = new Set<string>();
+  for (const list of byDivision.values()) {
+    list.sort((a, b) => b.s - a.s);
+    const [first, , third] = list;
+    if (first && third && first.team.controller === 'ai' && first.s - third.s > 2.5) out.add(first.team.id);
+  }
+  return out;
+}
+
+/** Rosters of all clubs in one pass (the hot AI loops use this instead of scanning all players each time). */
+export function rosterIndex(league: League): Map<string, Player[]> {
+  const idx = new Map<string, Player[]>(league.teams.map((t) => [t.id, []]));
+  for (const p of Object.values(league.players)) {
+    if (p.status === 'roster' && p.teamId) idx.get(p.teamId)?.push(p);
+  }
+  return idx;
 }

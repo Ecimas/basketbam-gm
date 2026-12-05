@@ -55,6 +55,8 @@ interface OnCourt {
 
 interface Side {
   input: MatchTeamInput;
+  /** "Form of the day": small random shooting boost or slump for the whole team. */
+  form: number;
   roster: OnCourt[];
   slots: OnCourt[]; // 5 players on court, slot i ~ POSITIONS[i]
   teamFoulsPeriod: number;
@@ -69,6 +71,7 @@ const SUB_IN_ENERGY = 0.93;
 
 export function simulateMatch(a: MatchTeamInput, b: MatchTeamInput, rng: Rng, opts: MatchOptions = {}): MatchResult {
   const sides: [Side, Side] = [makeSide(a), makeSide(b)];
+  for (const s of sides) s.form = rng.normal(0, 0.022);
   const home = opts.home === undefined ? 0 : opts.home;
   const score: [number, number] = [0, 0];
   const periods: [number, number][] = [];
@@ -138,7 +141,7 @@ function makeSide(input: MatchTeamInput): Side {
   const roster = input.players.map((p, i) => ({ p, stats: emptyStats(), energy: 1, fouls: 0, rotIndex: i }));
   const slots = roster.slice(0, 5);
   for (const s of slots) s.stats.gs = 1;
-  return { input, roster, slots, teamFoulsPeriod: 0 };
+  return { input, roster, slots, teamFoulsPeriod: 0, form: 0 };
 }
 
 function tick(s: Side, seconds: number): void {
@@ -301,6 +304,7 @@ function runPossession(
     if (clutch) p += (shooter.p.traits.composure - 0.5) * 0.05;
     if (assisted) p += 0.025;
     if (isHome) p += 0.02;
+    p += off.form;
     p = clamp(p, 0.12, 0.82);
 
     const value = type === 'three' ? 3 : 2;

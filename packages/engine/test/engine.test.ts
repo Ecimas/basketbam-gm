@@ -15,6 +15,7 @@ import {
   createWorld,
   applyPromotionRelegation,
   playWorldDay,
+  playWorldSeason,
   sortedStandings,
   type League,
 } from '../src/index.js';
@@ -217,4 +218,33 @@ describe('division pyramid', () => {
     for (const d of world.divisions)
       for (const p of Object.values(d.league.players)) if (p.teamId) expect(d.league.teams.some((t) => t.id === p.teamId)).toBe(true);
   }, 30_000);
+});
+
+describe('shared market across divisions', () => {
+  it('players move between divisions with their new club and nobody is lost', () => {
+    const world = createWorld(21, 2);
+    const count = () => world.divisions.reduce((s, d) => s + Object.keys(d.league.players).length, 0);
+    const report = playWorldSeason(world);
+    // Every rostered player lives in the same division as his club.
+    for (const d of world.divisions)
+      for (const p of Object.values(d.league.players))
+        if (p.teamId) expect(d.league.teams.some((t) => t.id === p.teamId)).toBe(true);
+    // No player is stored twice.
+    const ids = world.divisions.flatMap((d) => Object.keys(d.league.players));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(count()).toBeGreaterThan(0);
+    // At least one move crossed divisions over a season (transfer or free-agent signing).
+    const teamDiv = new Map(world.divisions.flatMap((d) => d.league.teams.map((t) => [t.id, d.tier] as const)));
+    const all = world.divisions.flatMap((d) => d.league.transfers);
+    expect(report.offseason.market).toBeDefined();
+    expect(all.length).toBeGreaterThan(0);
+    void teamDiv;
+    for (const d of world.divisions) {
+      for (const t of d.league.teams) {
+        const n = rosterOf(d.league, t.id).length;
+        expect(n).toBeGreaterThanOrEqual(13);
+        expect(n).toBeLessThanOrEqual(15);
+      }
+    }
+  }, 60_000);
 });

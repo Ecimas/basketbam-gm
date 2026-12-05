@@ -3,9 +3,11 @@ import type { League, LeagueConfig, Player } from './types.js';
 import { DEFAULT_LEAGUE_CONFIG } from './constants.js';
 import { generateLeague } from './generator.js';
 import { cityNames } from './names.js';
-import { endSeason, playPlayoffDay, playRound } from './season/season.js';
-import { runOffseason, type OffseasonReport } from './season/offseason.js';
+import { endSeason, midSeasonMarket, playPlayoffDay, playRound } from './season/season.js';
+import { offseasonAfterMarket, offseasonBeforeMarket, offseasonMarket, emptyOffseasonReport, type OffseasonReport } from './season/offseason.js';
 import { sortedStandings } from './season/standings.js';
+import { updateStrategies } from './ai/strategy.js';
+import { fillMinimumRosters } from './ai/freeAgency.js';
 
 /**
  * A world is a pyramid of divisions. Tier 0 is the top league with one group;
@@ -28,16 +30,19 @@ export interface WorldConfig {
   talentPerTier: number;
   /** Lower divisions decide everything by the table (no playoffs). */
   playoffsOnlyInTop: boolean;
+  /** One transfer market and free-agent pool for all divisions (otherwise each division has its own). */
+  sharedMarket: boolean;
   group: Omit<LeagueConfig, 'tvMoney'>;
 }
 
 export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   relegated: 2,
   promotionBy: 'table',
-  tvTop: 650_000,
+  tvTop: 1_100_000,
   tvTierFactor: 0.7,
   talentPerTier: 4,
   playoffsOnlyInTop: true,
+  sharedMarket: true,
   group: { ...DEFAULT_LEAGUE_CONFIG },
 };
 
@@ -105,6 +110,7 @@ export function addTier(world: World): Division[] {
       config: {
         ...world.config.group,
         playoffTeams: tier > 0 && world.config.playoffsOnlyInTop ? 0 : world.config.group.playoffTeams,
+        marketScope: world.config.sharedMarket ? 'world' : 'division',
         tvMoney: Math.round(world.config.tvTop * world.config.tvTierFactor ** tier),
       },
     });
@@ -123,17 +129,70 @@ export function division(world: World, tier: number, index: number): Division | 
 /** Play one game day in every division (all divisions share the same calendar). */
 export function playWorldDay(world: World): boolean {
   let any = false;
+  let windowDue = false;
   for (const d of world.divisions) {
     const lg = d.league;
     if (lg.phase === 'regular') {
+      const round = lg.round;
       playRound(lg);
+      if (round === lg.config.midSeasonWindowRound) windowDue = true;
       any = true;
     } else if (lg.phase === 'playoffs') {
       playPlayoffDay(lg);
       any = true;
     }
   }
+  if (windowDue && world.config.sharedMarket) {
+    withMarketView(world, (view) => midSeasonMarket(view, new Rng(world.rng)));
+  }
   return any;
+}
+
+/**
+ * A temporary league that contains every division's clubs, players,
+ * standings and sales history (the same objects, not copies), so the normal
+ * market code runs across the whole pyramid. Afterwards every player is put
+ * back into the division of his (possibly new) club.
+ */
+export function withMarketView<T>(world: World, fn: (view: League) => T): T {
+  const leagues = world.divisions.map((d) => d.league);
+  const base = leagues[0] as League;
+  const origin = new Map<string, League>();
+  const players: League['players'] = {};
+  for (const lg of leagues) for (const p of Object.values(lg.players)) {
+    players[p.id] = p;
+    origin.set(p.id, lg);
+  }
+  const divisionOfTeam = new Map(leagues.flatMap((lg) => lg.teams.map((t) => [t.id, lg.id] as const)));
+  const transfersBefore = leagues.reduce((s, lg) => s + lg.transfers.length, 0);
+  const view: League = {
+    ...base,
+    id: world.id,
+    teams: leagues.flatMap((lg) => lg.teams),
+    players,
+    standings: Object.assign({}, ...leagues.map((lg) => lg.standings)),
+    transfers: leagues.flatMap((lg) => lg.transfers).sort((a, b) => a.season - b.season || a.round - b.round),
+    listings: [],
+    rng: world.rng,
+    nextId: base.nextId,
+    divisionOf: (teamId: string) => divisionOfTeam.get(teamId) ?? '',
+  };
+  const result = fn(view);
+
+  // Put every player into the right division.
+  const leagueOfTeam = new Map<string, League>();
+  for (const lg of leagues) for (const t of lg.teams) leagueOfTeam.set(t.id, lg);
+  for (const p of Object.values(view.players)) {
+    const target = (p.teamId && leagueOfTeam.get(p.teamId)) || origin.get(p.id) || base;
+    const from = origin.get(p.id);
+    if (from && from !== target) delete from.players[p.id];
+    target.players[p.id] = p;
+  }
+  // New sales go to the buyer's division (for its history and comparable-sales values).
+  const newRecords = view.transfers.slice(transfersBefore);
+  for (const r of newRecords) (leagueOfTeam.get(r.toTeamId) ?? base).transfers.push(r);
+  base.nextId = Math.max(base.nextId, view.nextId);
+  return result;
 }
 
 /** Move a club with its whole squad, academy and finances to another division. */
@@ -214,7 +273,22 @@ export function playWorldSeason(world: World): WorldSeasonReport {
   for (const d of world.divisions) if (d.league.phase !== 'offseason') endSeason(d.league);
   const movements = applyPromotionRelegation(world);
   const offseason: Record<string, OffseasonReport> = {};
-  for (const d of world.divisions) offseason[d.name] = runOffseason(d.league);
+  for (const d of world.divisions) {
+    offseason[d.name] = offseasonBeforeMarket(d.league);
+    // Strategy is judged within the club's own division.
+    updateStrategies(d.league);
+  }
+  if (world.config.sharedMarket) {
+    const shared = emptyOffseasonReport();
+    withMarketView(world, (view) => {
+      offseasonMarket(view, shared, { updateStrategy: false });
+      fillMinimumRosters(view);
+    });
+    offseason.market = shared;
+  } else {
+    for (const d of world.divisions) offseasonMarket(d.league, offseason[d.name] as OffseasonReport);
+  }
+  for (const d of world.divisions) offseasonAfterMarket(d.league, offseason[d.name] as OffseasonReport);
   world.season += 1;
   return { season: world.season - 1, movements, offseason };
 }

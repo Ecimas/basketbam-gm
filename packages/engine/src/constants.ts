@@ -9,7 +9,9 @@ export const DEFAULT_LEAGUE_CONFIG: LeagueConfig = {
   playoffWinsNeeded: 2,
   midSeasonWindowRound: 14,
   progressionEveryRounds: 14,
-  tvMoney: 650_000,
+  talentOffset: 0,
+  marketScope: 'division',
+  tvMoney: 1_100_000,
 };
 
 export const RULES = {
@@ -34,7 +36,8 @@ export const ECONOMY = {
    */
   wageBudgetShare: 0.7,
   staffCost: 220_000,
-  academyUpkeepPerLevel: 22_000,
+  /** Academy upkeep grows with the square of its level: level 5 costs 300k a season, level 10 costs 1.2M. */
+  academyUpkeepBase: 12_000,
   arenaUpkeepPerSeat: 18,
   foodSpendPerFan: 6,
   merchPerFan: 3.2,

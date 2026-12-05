@@ -18,7 +18,7 @@ TypeScript package with no UI and no database. The server and the browser client
 | Market | `src/market/*` | Automatic market value (level, upside, age, form, contract, comparable sales), listings with bids, personal terms, minimum price between human clubs |
 | AI clubs | `src/ai/*` | Rule-based (no LLM): strategy (contend / balanced / rebuild), rotation and tactics, selling and bidding, trades, free agency, academy promotions and investment. AI never reads hidden potential; it uses a scouting estimate with error, like people do |
 | Finances | `src/finance.ts` | Tickets, food, merchandise, TV, sponsors with bonus goals, fans and mood, wage budget rule (wages at most 70 % of last season's revenue) |
-| Division pyramid | `src/world.ts` | Top league, A lyga (2 groups), B divizionas (4 groups)..., 16 clubs per group, bottom 2 drop, group winners go up, new tiers can be added |
+| Division pyramid | `src/world.ts` | Top league, A lyga (2 groups), B divizionas (4 groups)..., 16 clubs per group, bottom 2 drop, group winners go up, new tiers can be added, playoffs only in the top league, one shared transfer market and free-agent pool for all divisions |
 | Takeover | `src/league.ts` | A person takes over an AI club (new name, colours) and inherits everything |
 
 All balance numbers live in `src/constants.ts` and the `LeagueConfig` / `WorldConfig` objects, so formats can change without code changes.
@@ -32,6 +32,14 @@ npm run typecheck
 npm run sim -- --seasons 20 --leagues 3 --json reports/balance.json   # balance check over many seasons
 npm run sim:world -w @basketbam/engine -- --seasons 5 --tiers 3          # division pyramid
 ```
+
+## Balance notes
+
+`npm run sim` prints league averages per season and fails if they drift out of range. Current state over 3 leagues x 20 seasons:
+about 78 points per team, 48 % FG, 37 % 3P, home teams win 56 %, median OVR stable around 50-52 after the first seasons.
+AI parity levers: revenue spread between big and small cities is limited, fan growth is capped at 1.6x the city's natural size,
+each team has a random "form of the day", and an AI club that is clearly ahead of its division stops buying upgrades.
+A dominant club can still win 8-10 titles in 20 seasons in an AI-only league.
 
 ## Design rules
 

@@ -99,7 +99,7 @@ export function generatePlayer(league: Pick<League, 'nextId' | 'id'>, rng: Rng, 
 }
 
 /** Talent ladder for a 14-man roster, best to worst. */
-const ROSTER_TALENT = [70, 64, 60, 57, 55, 53, 51, 49, 47, 45, 43, 41, 39, 37];
+const ROSTER_TALENT = [69, 63, 59, 56, 54, 52, 50, 48, 47, 46, 45, 44, 43, 42];
 /** Positions that guarantee a playable roster (2-3 per spot). */
 const ROSTER_POSITIONS: Position[] = ['PG', 'SG', 'SF', 'PF', 'C', 'PG', 'SG', 'SF', 'PF', 'C', 'PG', 'SF', 'PF', 'C'];
 
@@ -108,15 +108,15 @@ export function randomAdultAge(rng: Rng): number {
 }
 
 function makeFinances(rng: Rng, marketSize: number): TeamFinances {
-  const fans = Math.round(25_000 + marketSize * 55_000 + rng.normal(0, 3000));
+  const fans = Math.round(32_000 + marketSize * 30_000 + rng.normal(0, 2500));
   return {
     cash: Math.round(500_000 + marketSize * 1_500_000),
     ticketPrice: 14,
-    arenaCapacity: Math.round((3000 + marketSize * 5000) / 100) * 100,
+    arenaCapacity: Math.round((4000 + marketSize * 3000) / 100) * 100,
     fans,
     mood: 55,
-    followers: Math.round(8_000 + marketSize * 40_000),
-    academyLevel: Math.round(clamp(2 + marketSize * 5 + rng.normal(0, 1.5), 1, 10)),
+    followers: Math.round(12_000 + marketSize * 20_000),
+    academyLevel: Math.round(clamp(2 + marketSize * 4 + rng.normal(0, 1.2), 1, 8)),
     sponsors: [],
     seasonRevenue: {},
     seasonExpenses: {},
@@ -140,7 +140,7 @@ export interface GenerateLeagueOptions {
 
 export function generateLeague(opts: GenerateLeagueOptions): League {
   const rng = Rng.fromSeed(opts.seed);
-  const config: LeagueConfig = { ...DEFAULT_LEAGUE_CONFIG, ...opts.config };
+  const config: LeagueConfig = { ...DEFAULT_LEAGUE_CONFIG, ...opts.config, talentOffset: opts.talentOffset ?? opts.config?.talentOffset ?? 0 };
   const teamCount = config.teams;
   if (!opts.cities && teamCount > CITY_NAMES.length) throw new Error(`at most ${CITY_NAMES.length} teams supported`);
   const league: League = {
@@ -164,7 +164,7 @@ export function generateLeague(opts: GenerateLeagueOptions): League {
   };
 
   const cities = opts.cities ?? rng.shuffle([...CITY_NAMES]).slice(0, teamCount);
-  const offset = opts.talentOffset ?? 0;
+  const offset = config.talentOffset;
   const nicknames = rng.shuffle([...TEAM_NICKNAMES]);
   const colors = rng.shuffle([...COLOR_POOL]);
   for (let i = 0; i < teamCount; i++) {
@@ -246,7 +246,7 @@ function estimateStartingRevenue(team: Team, config: LeagueConfig): number {
 /** Academy youngster: low current level, potential driven by academy level. */
 export function generateYouth(league: Pick<League, 'nextId' | 'id'>, rng: Rng, academyLevel: number, age: number): Player {
   const golden = rng.chance(RULES.goldenTalentChance);
-  const potTarget = golden ? rng.range(72, 88) : clamp(rng.normal(34 + academyLevel * 1.6, 8), 25, 80);
+  const potTarget = golden ? rng.range(70, 84) : clamp(rng.normal(34 + academyLevel * 1.6, 8), 25, 80);
   const yearsTo25 = 25 - age;
   // Current level is potential minus expected growth.
   const talent = potTarget - yearsTo25 * 3.2 + rng.normal(0, 3);

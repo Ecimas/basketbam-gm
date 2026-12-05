@@ -3,7 +3,7 @@ import type { League, Player, Team, TransferRecord } from '../types.js';
 import { payroll, wageBudget } from '../finance.js';
 import { RULES } from '../constants.js';
 import { rosterOf } from './rotation.js';
-import { dealGain } from './evaluate.js';
+import { dealGain, satiatedTeams } from './evaluate.js';
 
 export interface TradeProposal {
   fromId: string;
@@ -64,10 +64,12 @@ export function executeTrade(league: League, a: Team, b: Team, aGives: Player[],
 export function runAiTrades(league: League, rng: Rng, attempts = 12): number {
   let done = 0;
   const ai = league.teams.filter((t) => t.controller === 'ai');
+  const satiated = satiatedTeams(league, league.divisionOf);
   for (let i = 0; i < attempts; i++) {
     const a = rng.pick(ai);
     const b = rng.pick(ai);
     if (a === b) continue;
+    if (satiated.has(a.id) || satiated.has(b.id)) continue;
     const ra = rosterOf(league, a.id).sort((x, y) => y.ovr - x.ovr);
     const rb = rosterOf(league, b.id).sort((x, y) => y.ovr - x.ovr);
     let best: { give: Player[]; get: Player[]; score: number } | null = null;

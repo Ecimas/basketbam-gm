@@ -18,6 +18,10 @@ export function addExpense(team: Team, key: string, amount: number): void {
   team.finances.cash -= amount;
 }
 
+export function academyUpkeep(level: number): number {
+  return ECONOMY.academyUpkeepBase * level * level;
+}
+
 export function totalRevenue(team: Team): number {
   return Object.values(team.finances.seasonRevenue).reduce((a, b) => a + b, 0);
 }
@@ -68,7 +72,7 @@ export function sponsorGoalMet(goal: SponsorGoal, rank: number, pct: number, mad
 /** Offers for each sponsor slot; AI picks according to its risk appetite. */
 export function sponsorOffers(team: Team, rng: Rng, slot: SponsorSlot): SponsorDeal[] {
   const f = team.finances;
-  const visibility = 200_000 + f.fans * 4 + f.followers * 3 + f.mood * 2000;
+  const visibility = 450_000 + f.fans * 2.5 + f.followers * 2 + f.mood * 2000;
   const offers: SponsorDeal[] = [];
   const n = rng.int(2, 3);
   for (let i = 0; i < n; i++) {
@@ -138,14 +142,14 @@ export function settleSeasonFinances(league: League, team: Team, rank: number, m
 
   addExpense(team, 'salaries', payroll(league, team.id));
   addExpense(team, 'staff', ECONOMY.staffCost);
-  addExpense(team, 'academy', ECONOMY.academyUpkeepPerLevel * f.academyLevel);
+  addExpense(team, 'academy', academyUpkeep(f.academyLevel));
   addExpense(team, 'arena', ECONOMY.arenaUpkeepPerSeat * f.arenaCapacity);
 
   // Fan base and followers grow with success.
   const growth = (pct - 0.5) * 0.12 + (f.mood - 50) / 800 + (madePlayoffs ? 0.01 : -0.01);
   // Success grows the fan base, but it is anchored to the size of the city (at most 2x its natural size).
   const anchored = f.fans * (1 + growth) + (f.baseFans - f.fans) * 0.2;
-  f.fans = Math.round(clamp(anchored, f.baseFans * 0.5, f.baseFans * 2));
+  f.fans = Math.round(clamp(anchored, f.baseFans * 0.6, f.baseFans * 1.6));
   f.followers = Math.max(1000, Math.round(f.followers * (1 + growth * 1.8 + 0.02)));
   f.lastSeasonRevenue = Math.round(totalRevenue(team));
 }

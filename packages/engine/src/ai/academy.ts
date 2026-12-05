@@ -4,7 +4,7 @@ import { ECONOMY, RULES } from '../constants.js';
 import { generateYouth, signToTeam } from '../generator.js';
 import { scoutedPotential } from '../scouting.js';
 import { academyOf, rosterOf } from './rotation.js';
-import { wageRoom } from '../finance.js';
+import { academyUpkeep, wageRoom } from '../finance.js';
 
 /** New intake of 15-17 year olds; quality depends on the academy level. */
 export function academyIntake(league: League, team: Team, rng: Rng): Player[] {
@@ -53,7 +53,9 @@ export function aiAcademyInvestment(team: Team): void {
   const f = team.finances;
   const cost = academyUpgradeCost(f.academyLevel);
   const appetite = 0.3 + team.personality.youth * 0.7;
-  if (f.academyLevel < 10 && f.cash > cost * 3 && f.cash > f.lastSeasonRevenue * (1.6 - appetite)) {
+  // Only upgrade if the higher running cost stays a modest share of revenue.
+  const upkeepOk = academyUpkeep(f.academyLevel + 1) <= f.lastSeasonRevenue * (0.04 + appetite * 0.06);
+  if (f.academyLevel < 10 && upkeepOk && f.cash > cost * 3 && f.cash > f.lastSeasonRevenue * (1.6 - appetite)) {
     f.cash -= cost;
     f.seasonExpenses.academyUpgrade = (f.seasonExpenses.academyUpgrade ?? 0) + cost;
     f.academyLevel += 1;
