@@ -6,7 +6,43 @@ Fictional players and clubs; AI clubs fill every empty slot and are taken over b
 Packages:
 
 - `packages/engine` – the game engine, pure TypeScript, no UI and no database.
+- `packages/game` – one shared world with many managers (`GameWorld`) and the per-club view
+  (`ClubSession`) that turns engine state into DTOs. Used by both the browser and the server.
+- `packages/server` – the online game server (Node): sign-in check, JSON API, scheduled game days,
+  Postgres/Supabase storage.
 - `packages/web` – the mobile-first browser client (React + Vite), LT and EN.
+
+## Online server (`packages/server`)
+
+```bash
+# terminal 1: server with test sign-in ("dev:<name>" tokens), world in memory
+npm run server:dev
+# terminal 2: client talking to it (log in with any name)
+VITE_API_URL=http://localhost:8787 VITE_AUTH_DEV=1 npm run dev
+# play a game day now instead of waiting for the schedule
+curl -X POST -H "X-Admin-Token: $ADMIN_TOKEN" http://localhost:8787/api/admin/play-day
+```
+
+- One shared world in memory. Every call goes through one queue; every change is written to a
+  journal (`world_actions`) before the answer, and the whole world is saved (gzipped JSON,
+  ~0.4 MB for 112 clubs) after each game day and every 5 minutes. On start: latest snapshot +
+  journal replay.
+- Game days run at fixed local times for everyone (`GAME_TIMES=12:00,20:00`,
+  `GAME_TZ=Europe/Vilnius`); a day missed while the server was down is played on start.
+  People can't play days themselves online.
+- Sign-in: Supabase Auth. The server checks the access token (`SUPABASE_URL` → the project's JWKS,
+  or the legacy `SUPABASE_JWT_SECRET`). `AUTH_DEV=1` is for local testing only.
+- A newcomer picks a free AI club in the lowest tier, names it (names are unique) and inherits it.
+  "Leave club" or 14 days without activity (`INACTIVE_DAYS`) gives the club back to the AI.
+- Offers between two people are not possible yet (only AI clubs and free agents); when two people
+  bid for the same player the earlier offer is answered first.
+- Database: `supabase/migrations/*.sql` (RLS on, no policies: only the server's database connection
+  can read or write). Set `DATABASE_URL`; all settings are listed at the top of `src/main.ts`.
+- API: `POST /api/call {method, args}` with `Authorization: Bearer <token>`; method names are the
+  same as the browser's `GameService`, so the screens work unchanged. `GET /api/info` is public.
+
+Client build for online mode: `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`
+(publishable key). Without `VITE_API_URL` the client stays the offline single-player game.
 
 ## Browser client (`packages/web`)
 
@@ -16,12 +52,12 @@ npm run dev        # http://localhost:5173, open it on a phone in the same netwo
 npm run build      # static files in packages/web/dist (any static host, e.g. GitHub Pages)
 ```
 
-For now there is no server: the whole world (3 tiers, 112 clubs) runs in a Web Worker in the
-browser and is saved in IndexedDB. The person starts each game day with a button.
+Offline mode (no `VITE_API_URL`): the whole world (3 tiers, 112 clubs) runs in a Web Worker in the
+browser and is saved in IndexedDB. The person starts each game day with a button. Online mode:
+sign-in screen, then the same screens talk to the server (`src/game/online.ts`).
 
-- `src/game/service.ts` is the local "server": game actions and queries, returning plain DTOs
-  (`src/game/dto.ts`). The UI only talks to it through `src/game/client.ts`, so the same screens
-  can later talk to a real server (Supabase + scheduled game days) without changes.
+- `src/game/service.ts` is the local game: a `GameWorld` with one manager. The UI only talks to it
+  through `src/game/client.ts` (or `online.ts`), with plain DTOs from `@basketbam/game`.
 - Screens: start (pick a club in the lowest division, name and colour), Overview (next game,
   decisions, table, last results, finances), Roster (starting five, bench, academy, reorder,
   tactics), player card, Market (all players or free agents, filters, offer sheet with fee, wage,

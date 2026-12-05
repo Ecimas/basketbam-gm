@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useI18n, type Lang } from '../i18n';
+import { useI18n, type Key, type Lang } from '../i18n';
 import { useApp } from '../ui/app-context';
 import { TopBar } from '../ui/components';
 import type { StarterClub } from '../game/dto';
@@ -8,7 +8,7 @@ const COLORS = ['#1D4ED8', '#C2410C', '#15803D', '#7C3AED', '#B91C1C', '#0F766E'
 
 export function Welcome({ lang, setLang, onStarted }: { lang: Lang; setLang: (l: Lang) => void; onStarted: () => void }) {
   const { t, money, num, division } = useI18n();
-  const { api, act } = useApp();
+  const { api, act, online, signOut } = useApp();
   const [step, setStep] = useState<'intro' | 'pick' | 'brand'>('intro');
   const [clubs, setClubs] = useState<StarterClub[]>([]);
   const [group, setGroup] = useState(0);
@@ -52,7 +52,12 @@ export function Welcome({ lang, setLang, onStarted }: { lang: Lang; setLang: (l:
               {t('welcome.new')}
             </button>
           </section>
-          <p className="small muted full">{t('welcome.note')}</p>
+          <p className="small muted full">{online ? t('welcome.noteOnline') : t('welcome.note')}</p>
+          {online && (
+            <button className="linkbtn full" onClick={signOut}>
+              {t('more.signOut')}
+            </button>
+          )}
         </main>
       </div>
     );
@@ -86,7 +91,12 @@ export function Welcome({ lang, setLang, onStarted }: { lang: Lang; setLang: (l:
                   onClick={() => {
                     setClub(c);
                     setName(c.name);
-                    setAbbrev(c.name.replace(/[^A-Za-zĄČĘĖĮŠŲŪŽąčęėįšųūž]/g, '').slice(0, 3).toUpperCase());
+                    setAbbrev(
+                      c.name
+                        .replace(/[^A-Za-zĄČĘĖĮŠŲŪŽąčęėįšųūž]/g, '')
+                        .slice(0, 3)
+                        .toUpperCase(),
+                    );
                     setStep('brand');
                   }}
                 >
@@ -139,7 +149,14 @@ export function Welcome({ lang, setLang, onStarted }: { lang: Lang; setLang: (l:
               act(async () => {
                 const r = await api.startGame(club.id, { name, abbrev: abbrev || name.slice(0, 3), color });
                 if (r.ok) onStarted();
-                else setError(r.reason === 'nameShort' ? t('brand.nameShort') : r.reason);
+                else {
+                  setError(r.reason === 'nameShort' ? t('brand.nameShort') : t(`reason.${r.reason}` as Key));
+                  // Someone else took the club meanwhile: refresh the list.
+                  if (r.reason === 'clubTaken') {
+                    setClubs(await api.starterClubs());
+                    setStep('pick');
+                  }
+                }
               })
             }
           >

@@ -1,4 +1,4 @@
-import type { Save, Storage } from './service';
+import type { Save, SaveV1, Storage } from './service';
 
 const DB = 'basketbam-gm';
 const STORE = 'saves';
@@ -31,8 +31,8 @@ function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<
 /** Saves the whole game in the browser (IndexedDB holds a few MB easily). */
 export const indexedDbStorage: Storage = {
   async load() {
-    const v = await run<Save | undefined>('readonly', (s) => s.get(KEY) as IDBRequest<Save | undefined>);
-    return v && v.v === 1 ? v : null;
+    const v = await run<Save | SaveV1 | undefined>('readonly', (s) => s.get(KEY) as IDBRequest<Save | SaveV1 | undefined>);
+    return v && (v.v === 1 || v.v === 2) ? v : null;
   },
   async save(save) {
     await run('readwrite', (s) => s.put(save, KEY));
@@ -43,7 +43,7 @@ export const indexedDbStorage: Storage = {
 };
 
 export function memoryStorage(): Storage {
-  let data: Save | null = null;
+  let data: Save | SaveV1 | null = null;
   return {
     async load() {
       return data ? structuredClone(data) : null;

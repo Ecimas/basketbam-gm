@@ -5,7 +5,7 @@ import { Card, TopBar } from '../ui/components';
 
 export function MoreScreen({ lang, setLang, onReset }: { lang: Lang; setLang: (l: Lang) => void; onReset: () => void }) {
   const { t } = useI18n();
-  const { api, act, toast } = useApp();
+  const { api, act, toast, online, account, signOut } = useApp();
   const [confirm, setConfirm] = useState(false);
 
   const sim = (days: number) =>
@@ -40,29 +40,41 @@ export function MoreScreen({ lang, setLang, onReset }: { lang: Lang; setLang: (l
             ))}
           </div>
         </Card>
-        <Card title={t('more.sim')}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <button className="btn" onClick={() => sim(7)}>
-              {t('more.simWeek')}
+        {online && (
+          <Card title={t('more.account')}>
+            <p className="small muted" style={{ marginTop: 0 }}>
+              {t('more.signedInAs', { who: account ?? '' })}
+            </p>
+            <button className="btn" style={{ width: '100%' }} onClick={signOut}>
+              {t('more.signOut')}
             </button>
-            <button className="btn" onClick={simSeason}>
-              {t('more.simSeason')}
-            </button>
-          </div>
-        </Card>
+          </Card>
+        )}
+        {!online && (
+          <Card title={t('more.sim')}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <button className="btn" onClick={() => sim(7)}>
+                {t('more.simWeek')}
+              </button>
+              <button className="btn" onClick={simSeason}>
+                {t('more.simSeason')}
+              </button>
+            </div>
+          </Card>
+        )}
         <Card title={t('more.about')}>
           <p className="small muted" style={{ margin: 0 }}>
-            {t('more.aboutText')}
+            {online ? t('more.aboutOnline') : t('more.aboutText')}
           </p>
         </Card>
         <Card>
           {!confirm ? (
             <button className="btn danger" style={{ width: '100%' }} onClick={() => setConfirm(true)}>
-              {t('more.reset')}
+              {online ? t('more.leave') : t('more.reset')}
             </button>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div>{t('more.resetConfirm')}</div>
+              <div>{online ? t('more.leaveConfirm') : t('more.resetConfirm')}</div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="btn" style={{ flex: 1 }} onClick={() => setConfirm(false)}>
                   {t('cancel')}
@@ -77,7 +89,7 @@ export function MoreScreen({ lang, setLang, onReset }: { lang: Lang; setLang: (l
                     })
                   }
                 >
-                  {t('more.resetYes')}
+                  {online ? t('more.leaveYes') : t('more.resetYes')}
                 </button>
               </div>
             </div>

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { I18nContext, initialLang, makeI18n, type Key, type Lang } from './i18n';
-import { createGameApi } from './game/client';
+import { createGameApi, type GameApi } from './game/client';
+import { ONLINE, ServerError, createRemoteApi, getAuth, type Account } from './game/online';
 import { AppContext, type AppCtx, type Overlay, type Tab } from './ui/app-context';
 import { Icons } from './ui/icons';
 import { Welcome } from './screens/Welcome';
+import { LoginScreen } from './screens/Login';
 import { OverviewScreen } from './screens/Overview';
 import { RosterScreen } from './screens/Roster';
 import { MarketScreen } from './screens/Market';
@@ -25,7 +27,19 @@ const TABS: { id: Tab; key: Key; icon: keyof typeof Icons }[] = [
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
   const i18n = useMemo(() => makeI18n(lang), [lang]);
-  const api = useMemo(() => createGameApi(), []);
+  // Online: undefined = still checking the sign-in, null = signed out.
+  const [account, setAccount] = useState<Account | null | undefined>(ONLINE ? undefined : null);
+  useEffect(() => {
+    if (!ONLINE) return;
+    const auth = getAuth();
+    const load = () => auth.current().then((acc) => setAccount((prev) => (prev && acc && prev.label === acc.label ? prev : acc)));
+    load();
+    return auth.onChange(load);
+  }, []);
+  const api = useMemo<GameApi | null>(() => {
+    if (!ONLINE) return createGameApi();
+    return account ? createRemoteApi(account, () => void getAuth().signOut()) : null;
+  }, [account]);
   const [hasGame, setHasGame] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [overlays, setOverlays] = useState<Overlay[]>([]);
@@ -41,13 +55,39 @@ export function App() {
   }, [lang]);
 
   useEffect(() => {
-    api.hasSave().then(setHasGame, () => setHasGame(false));
+    setHasGame(null);
+    api?.hasSave().then(setHasGame, () => setHasGame(false));
   }, [api]);
 
   useEffect(() => {
-    if (!hasGame) return;
-    api.overview().then((o) => setBadge(o.decisions.length), () => undefined);
+    if (!hasGame || !api) return;
+    api.overview().then(
+      (o) => setBadge(o.decisions.length),
+      () => undefined,
+    );
   }, [api, hasGame, version]);
+
+  // Online the server plays game days on its own: reload the screens when a new day is in.
+  useEffect(() => {
+    if (!ONLINE || !api || !hasGame) return;
+    let lastDay: number | null = null;
+    const check = () =>
+      api.serverInfo().then(
+        (info) => {
+          if (lastDay !== null && info.day !== lastDay) setVersion((v) => v + 1);
+          lastDay = info.day;
+        },
+        () => undefined,
+      );
+    check();
+    const timer = window.setInterval(check, 60_000);
+    const onVisible = () => document.visibilityState === 'visible' && check();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [api, hasGame]);
 
   // Android back button / browser back closes the top overlay.
   useEffect(() => {
@@ -64,7 +104,10 @@ export function App() {
 
   const ctx: AppCtx = useMemo(
     () => ({
-      api,
+      api: api as GameApi,
+      online: ONLINE,
+      account: account?.label ?? null,
+      signOut: () => void getAuth().signOut(),
       version,
       refresh: () => setVersion((v) => v + 1),
       toast,
@@ -84,19 +127,26 @@ export function App() {
         setBusy(true);
         try {
           return await fn();
+        } catch (e) {
+          // Server and network problems become a short message instead of a dead button.
+          const code = e instanceof ServerError ? e.code : 'network';
+          const key = `reason.${code}` as Key;
+          toast(i18n.t(key) === key ? i18n.t('auth.failed', { msg: code }) : i18n.t(key));
+          return undefined as never;
         } finally {
           setBusy(false);
           setVersion((v) => v + 1);
         }
       },
     }),
-    [api, version, toast, overlays.length],
+    [api, account, version, toast, overlays.length, i18n],
   );
 
   const setLang = (l: Lang) => setLangState(l);
 
   let body;
-  if (hasGame === null) body = <div className="center muted">{i18n.t('loading')}</div>;
+  if (ONLINE && account === null) body = <LoginScreen lang={lang} setLang={setLang} />;
+  else if (hasGame === null || !api) body = <div className="center muted">{i18n.t('loading')}</div>;
   else if (!hasGame)
     body = (
       <Welcome

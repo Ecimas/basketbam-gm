@@ -8,9 +8,11 @@
   "scripts": {
     "dev": "npm run dev -w @basketbam/web",
     "build": "npm run build -w @basketbam/web",
-    "test": "npm run test -w @basketbam/engine && npm run test -w @basketbam/web",
-    "typecheck": "npm run typecheck -w @basketbam/engine && npm run typecheck -w @basketbam/web",
+    "test": "npm run test -w @basketbam/engine && npm run test -w @basketbam/game && npm run test -w @basketbam/server && npm run test -w @basketbam/web",
+    "typecheck": "npm run typecheck --workspaces",
     "sim": "npm run sim -w @basketbam/engine --",
-    "sim:world": "npm run sim:world -w @basketbam/engine --"
+    "sim:world": "npm run sim:world -w @basketbam/engine --",
+    "server": "npm run start -w @basketbam/server",
+    "server:dev": "npm run dev -w @basketbam/server"
   }
 }

@@ -1,0 +1,147 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { SignJWT } from 'jose';
+import type { Overview } from '@basketbam/game';
+import { GameServer } from '../src/game-server';
+import { MemoryStore, SqlStore, type Store } from '../src/store';
+import { createHttpServer } from '../src/http';
+import { makeVerifier } from '../src/auth';
+import { nextGameTime, parseTimes, previousGameTime } from '../src/schedule';
+
+const opts = { worldId: 'test', seed: 7, tiers: 2, inactiveDays: 14 };
+const brand = (name: string) => ({ name, abbrev: name.slice(0, 3), color: '#C2410C' });
+
+async function pgStore(): Promise<{ store: Store; db: PGlite }> {
+  const db = new PGlite();
+  const sql = readFileSync(new URL('../../../supabase/migrations/20261205150000_game_server.sql', import.meta.url), 'utf8');
+  await db.exec(sql);
+  return { store: new SqlStore(db), db };
+}
+
+describe('game server', () => {
+  it('lets two people join one world, act, play days and survive a restart', async () => {
+    const { store, db } = await pgStore();
+    const s = await GameServer.start(store, opts);
+    expect(await s.call('ana', 'hasSave', [])).toBe(false);
+    const free = (await s.call('ana', 'starterClubs', [])) as { id: string }[];
+    expect(free.length).toBe(32);
+
+    expect(await s.call('ana', 'startGame', [free[0]!.id, brand('Vilkai')])).toEqual({ ok: true });
+    // The same club can't be taken twice, and names are unique.
+    expect(await s.call('ben', 'startGame', [free[0]!.id, brand('Ereliai')])).toEqual({ ok: false, reason: 'clubTaken' });
+    expect(await s.call('ben', 'startGame', [free[1]!.id, brand('vilkai')])).toEqual({ ok: false, reason: 'nameTaken' });
+    expect(await s.call('ben', 'startGame', [free[1]!.id, brand('Ereliai')])).toEqual({ ok: true });
+    expect(((await s.call('ana', 'starterClubs', [])) as unknown[]).length).toBe(30);
+    expect(s.info().managers).toBe(2);
+
+    const ov = (await s.call('ana', 'overview', [])) as Overview;
+    expect(ov.team.name).toBe('Vilkai');
+    const benOv = (await s.call('ben', 'overview', [])) as Overview;
+    expect(benOv.team.name).toBe('Ereliai');
+
+    // People cannot start game days themselves online.
+    await expect(s.call('ana', 'playDay', [])).rejects.toThrow('scheduled');
+    // Unknown and private methods are refused.
+    await expect(s.call('ana', 'constructor', [])).rejects.toThrow('unknownMethod');
+
+    // An offer, then two game days.
+    const m = (await s.call('ana', 'market', [{ scope: 'freeAgents', position: 'any', maxAge: 40, maxFee: null, sort: 'ovr' }])) as { rows: { id: string; salaryDemand: number }[] };
+    let offered = false;
+    for (const r of m.rows.slice(0, 5)) {
+      const res = (await s.call('ana', 'submitOffer', [r.id, 0, Math.round(r.salaryDemand * 1.2), 2])) as { ok: boolean };
+      if (res.ok) {
+        offered = true;
+        break;
+      }
+    }
+    await s.call('ben', 'setTactics', [{ pace: 'fast', bogus: 1 }]);
+    await s.playDay();
+    await s.playDay();
+    const after = (await s.call('ana', 'overview', [])) as Overview;
+    expect(after.day).toBe(2);
+    expect(after.lastResults.length).toBe(2);
+    if (offered) expect(after.news.some((n) => n.kind === 'offerAccepted' || n.kind === 'offerRejected')).toBe(true);
+
+    // A later action that is only in the journal (no snapshot yet).
+    await s.call('ana', 'autoLineup', []);
+    await s.call('ben', 'resetGame', []);
+    expect(await s.call('ben', 'hasSave', [])).toBe(false);
+    const rows = await db.query<{ user_id: string }>('select user_id from public.managers');
+    expect(rows.rows.map((r) => r.user_id)).toEqual(['ana']);
+
+    // Restart from the database: snapshot + journal give the same world.
+    const s2 = await GameServer.start(store, opts);
+    expect(JSON.stringify(s2.world.save)).toBe(JSON.stringify(s.world.save));
+    expect(await s2.call('ana', 'hasSave', [])).toBe(true);
+    expect(await s2.call('ben', 'hasSave', [])).toBe(false);
+  }, 120_000);
+
+  it('frees the club of an inactive manager on a game day', async () => {
+    let now = Date.UTC(2026, 11, 1);
+    const s = await GameServer.start(new MemoryStore(), { ...opts, now: () => now });
+    const free = (await s.call('ana', 'starterClubs', [])) as { id: string }[];
+    await s.call('ana', 'startGame', [free[0]!.id, brand('Vilkai')]);
+    now += 10 * 86_400_000;
+    await s.playDay();
+    expect(await s.call('ana', 'hasSave', [])).toBe(true);
+    now += 15 * 86_400_000;
+    await s.playDay();
+    expect(await s.call('ana', 'hasSave', [])).toBe(false);
+  }, 60_000);
+});
+
+describe('http api', () => {
+  it('needs a valid token and answers calls', async () => {
+    const game = await GameServer.start(new MemoryStore(), opts);
+    const server = createHttpServer({ game, verify: makeVerifier({ dev: true }), corsOrigins: ['https://game.example'], adminToken: 'secret' });
+    await new Promise<void>((r) => server.listen(0, r));
+    const port = (server.address() as { port: number }).port;
+    const base = `http://127.0.0.1:${port}`;
+    const call = (token: string | null, method: string, args: unknown[] = []) =>
+      fetch(`${base}/api/call`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'https://game.example', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ method, args }),
+      });
+    try {
+      expect((await call(null, 'hasSave')).status).toBe(401);
+      expect((await call('garbage', 'hasSave')).status).toBe(401);
+      const r = await call('dev:ana', 'hasSave');
+      expect(r.status).toBe(200);
+      expect(r.headers.get('access-control-allow-origin')).toBe('https://game.example');
+      expect(await r.json()).toEqual({ result: false });
+      expect((await call('dev:ana', 'overview')).status).toBe(409);
+      expect((await call('dev:ana', 'playDay')).status).toBe(403);
+      const info = await (await fetch(`${base}/api/info`)).json();
+      expect(info.mode).toBe('online');
+      expect((await fetch(`${base}/api/admin/play-day`, { method: 'POST' })).status).toBe(403);
+      const day = await fetch(`${base}/api/admin/play-day`, { method: 'POST', headers: { 'X-Admin-Token': 'secret' } });
+      expect((await day.json()).day).toBe(1);
+    } finally {
+      server.close();
+    }
+  }, 60_000);
+
+  it('accepts Supabase HS256 tokens and rejects wrong ones', async () => {
+    const secret = 'x'.repeat(40);
+    const verify = makeVerifier({ jwtSecret: secret });
+    const tok = (key: string, aud = 'authenticated') =>
+      new SignJWT({ role: 'authenticated' }).setProtectedHeader({ alg: 'HS256' }).setSubject('user-1').setAudience(aud).setExpirationTime('1h').sign(new TextEncoder().encode(key));
+    expect(await verify(await tok(secret))).toBe('user-1');
+    expect(await verify(await tok('y'.repeat(40)))).toBeNull();
+    expect(await verify(await tok(secret, 'anon'))).toBeNull();
+    expect(await verify('dev:ana')).toBeNull();
+  });
+});
+
+describe('schedule', () => {
+  const times = parseTimes('12:00,20:00');
+  it('finds the next game time in Vilnius time, across summer time', () => {
+    // 5 Dec 2026, 15:00 UTC = 17:00 Vilnius (UTC+2) → 20:00 local = 18:00 UTC.
+    expect(new Date(nextGameTime(Date.UTC(2026, 11, 5, 15), times, 'Europe/Vilnius')).toISOString()).toBe('2026-12-05T18:00:00.000Z');
+    expect(new Date(previousGameTime(Date.UTC(2026, 11, 5, 15), times, 'Europe/Vilnius')).toISOString()).toBe('2026-12-05T10:00:00.000Z');
+    // July (UTC+3): after 20:00 local → next day 12:00 local = 09:00 UTC.
+    expect(new Date(nextGameTime(Date.UTC(2026, 6, 1, 18), times, 'Europe/Vilnius')).toISOString()).toBe('2026-07-02T09:00:00.000Z');
+  });
+});
