@@ -28,7 +28,7 @@ export interface WorldConfig {
   tvTierFactor: number;
   /** Lower tiers start with weaker players (OVR points per tier). */
   talentPerTier: number;
-  /** Lower divisions decide everything by the table (no playoffs). */
+  /** Lower divisions decide everything by the table (no playoffs). Off by default: every group has playoffs. */
   playoffsOnlyInTop: boolean;
   /** One transfer market and free-agent pool for all divisions (otherwise each division has its own). */
   sharedMarket: boolean;
@@ -37,11 +37,11 @@ export interface WorldConfig {
 
 export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   relegated: 2,
-  promotionBy: 'table',
+  promotionBy: 'playoffs',
   tvTop: 1_100_000,
   tvTierFactor: 0.7,
   talentPerTier: 4,
-  playoffsOnlyInTop: true,
+  playoffsOnlyInTop: false,
   sharedMarket: true,
   group: { ...DEFAULT_LEAGUE_CONFIG },
 };

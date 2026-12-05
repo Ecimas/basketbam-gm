@@ -42,8 +42,11 @@ export function OverviewScreen() {
     });
 
   const wagePct = o.wageBudget > 0 ? Math.round((o.payroll / o.wageBudget) * 100) : 0;
-  const zoneHint =
-    o.division.tier === 0
+  const zoneHint = o.upByPlayoffs
+    ? o.canRelegate
+      ? t('ov.zoneHintPo', { p: o.playoffTeams, n: o.relegated })
+      : t('ov.zoneHintPoBottom', { p: o.playoffTeams })
+    : o.division.tier === 0
       ? o.canRelegate
         ? t('ov.zoneHintTop', { n: o.relegated })
         : t('ov.zoneHintTopOnly')
@@ -82,7 +85,23 @@ export function OverviewScreen() {
               </button>
             </>
           ) : (
-            <p style={{ marginTop: 0 }}>{o.phase === 'offseason' || o.phase === 'playoffs' ? t('ov.seasonOver') : t('ov.noGame')}</p>
+            <>
+              <p style={{ marginTop: 0 }}>
+                {o.seasonWait?.kind === 'playoffs'
+                  ? t('ov.waitPlayoffs', { n: o.seasonWait.maxDays })
+                  : o.seasonWait?.kind === 'close'
+                    ? t('ov.waitClose')
+                    : o.phase === 'offseason' || o.phase === 'playoffs'
+                      ? t('ov.seasonOver')
+                      : t('ov.noGame')}
+              </p>
+              {o.seasonWait && <p className="small" style={{ opacity: 0.85, marginTop: 0 }}>{t('ov.offseasonWhat')}</p>}
+              {o.seasonWait?.kind === 'playoffs' && (
+                <button className="btn light" style={{ width: '100%', marginBottom: 8 }} onClick={() => goTab('league')}>
+                  {t('ov.seePlayoffs')}
+                </button>
+              )}
+            </>
           )}
           {online ? (
             <>

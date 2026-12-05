@@ -39,6 +39,10 @@ import {
   rosterOf,
   salaryDemand,
   scoutedPotential,
+  scoutRange,
+  scoutedTraits,
+  traitThreshold,
+  OVR_WEIGHTS,
   sortedStandings,
   teamAdvancedOf,
   playerAdvanced,
@@ -65,6 +69,27 @@ import {
   type RoundTeam,
   playerLoadOf,
   type PlayerLoad,
+  staffSkill,
+  staffMember,
+  licenceOf,
+  licenceCap,
+  licenceReady,
+  specialtyOf,
+  gainStaffXp,
+  tickLicenceCourse,
+  LICENCE_NAMES,
+  LICENCE_CAP,
+  LICENCE_COURSE,
+  LICENCE_READY_GAP,
+  XP_PER_POINT,
+  mentorOf,
+  grumbling,
+  MENTOR_MIN_AGE,
+  MENTEE_MAX_AGE,
+  HARD_STREAK_LIMIT,
+  CAMP_LEVELS,
+  CAMP_LAST_ROUND,
+  positionDistance,
   type PlayedGame,
   type SponsorDeal,
   type StaffMember,
@@ -83,7 +108,6 @@ import {
   sanitizePlan,
   REPORT_AREAS,
   SCOUT_FOLLOW_MAX,
-  staffSkill,
   SCOUT_GROUPS,
   TRAIT_READ_SKILL,
   teamNeeds,
@@ -147,6 +171,7 @@ import type {
   StaffDto,
   TrainingDto,
   StaffMarketDto,
+  TrainingAdvice,
   HumanOfferDto,
   LoanDto,
   HonoursDto,
@@ -262,6 +287,8 @@ export interface WorldSave {
   venuesBalanced?: boolean;
   /** In-season training steps and progress tracking are on (older worlds switch on the next game day). */
   trainingV2?: boolean;
+  /** Playoffs in every division, the playoff champion goes up (switched on at the start of a season). */
+  allPlayoffs?: boolean;
 }
 
 export interface Branding {
@@ -404,6 +431,13 @@ export class GameWorld {
       }
       s.trainingV2 = true;
     }
+    // Worlds made with playoffs only in the top league: every group gets playoffs, from the first day of a new season.
+    if (!s.allPlayoffs && world.divisions.every((d) => d.league.phase === 'regular' && !d.league.schedule.some((g) => g.result))) {
+      world.config.playoffsOnlyInTop = false;
+      world.config.promotionBy = 'playoffs';
+      for (const d of world.divisions) d.league.config.playoffTeams = world.config.group.playoffTeams;
+      s.allPlayoffs = true;
+    }
     const managers = Object.values(s.managers);
     const sessions = managers.map((m) => new ClubSession(this, m));
     const fresh = new Map<string, NewsItem[]>(managers.map((m) => [m.teamId, []]));
@@ -427,6 +461,11 @@ export class GameWorld {
       }),
     );
 
+    const retraining = new Map<string, { teamId: string; from: string }>();
+    for (const c of sessions) for (const id of Object.keys(c.myTeam.training?.retrain ?? {})) {
+      const p = c.myLeague.players[id];
+      if (p) retraining.set(id, { teamId: c.teamId, from: p.position });
+    }
     const managed = new Set(managers.map((m) => m.teamId));
     setGameObserver({
       wants: (_lg, game) => managed.has(game.homeId) || managed.has(game.awayId),
@@ -478,20 +517,33 @@ export class GameWorld {
       for (const c of sessions) {
         const me = c.teamId;
         const b = before.get(me)!;
-        fresh.get(me)!.push(c.addNews('seasonEnd', { season: b.season, rank: b.rank, tier: b.div.tier, index: b.div.index }));
-        const mv = report.movements.find((x) => x.teamId === me);
-        if (mv) {
-          const to = c.divRef(c.myLeague);
-          fresh.get(me)!.push(c.addNews(mv.kind === 'promoted' ? 'promoted' : 'relegated', { tier: to.tier, index: to.index }));
-        }
+        // Newest news shows first: departures, then the season summary, then promotion and the new season on top.
         const now = new Set(rosterOf(c.myLeague, me).map((p) => p.id));
         for (const [id, name] of b.roster) {
           const p = this.findPlayer(id)?.p;
           if (!now.has(id) && (!p || p.teamId !== me)) fresh.get(me)!.push(c.addNews('contractEnded', { player: name, playerId: id }));
         }
+        fresh.get(me)!.push(c.addNews('seasonEnd', { season: b.season, rank: b.rank, tier: b.div.tier, index: b.div.index }));
+        const mv = report.movements.find((x) => x.teamId === me);
+        const to = c.divRef(c.myLeague);
+        if (mv) fresh.get(me)!.push(c.addNews(mv.kind === 'promoted' ? 'promoted' : 'relegated', { tier: to.tier, index: to.index }));
+        fresh.get(me)!.push(c.addNews('newSeason', { season: c.myLeague.season, tier: to.tier, index: to.index }));
         c.m.listed = c.m.listed.filter((id) => now.has(id));
         if (c.myTeam.rotation.length === 0) autoRotation(c.myLeague, c.myTeam);
         c.refreshSponsorOffers();
+      }
+    }
+    for (const [id, r] of retraining) {
+      const p = this.findPlayer(id)?.p;
+      const m = s.managers[r.teamId];
+      if (p && m && p.teamId === r.teamId && p.position !== r.from) fresh.get(r.teamId)?.push(new ClubSession(this, m).addNews('retrained', { player: fullName(p), pos: p.position }));
+    }
+    // People's staff: licence courses count down every day, experience grows on game days.
+    for (const c of sessions) {
+      for (const st of c.myStaffMembers()) {
+        st.licence ??= licenceOf(st);
+        if (tickLicenceCourse(st)) fresh.get(c.teamId)!.push(c.addNews('licenceDone', { name: `${st.firstName} ${st.lastName}`, licence: LICENCE_NAMES[st.licence] ?? '' }));
+        else if (played && !st.courseDaysLeft) gainStaffXp(st);
       }
     }
     s.day += 1;
@@ -806,13 +858,16 @@ export class ClubSession {
     let hi = p.ovr;
     if (p.age < 27 && !own) {
       // Other clubs' players: the club's scout judges (better scout, longer following: narrower range).
-      const r = scoutPotRange(mine, p, staffSkill(this.myLeague, mine, 'scout'), this.followDays(p.id) ?? 0, this.myLeague.season);
+      const r = scoutPotRange(mine, p, this.scoutSkill(), this.followDays(p.id) ?? 0, this.myLeague.season);
       lo = r.potLo;
       hi = r.potHi;
     } else if (p.age < 27) {
-      const est = scoutedPotential(mine, p);
-      lo = Math.max(p.ovr, est - 3);
-      hi = Math.min(99, Math.max(lo, est + 3));
+      const scout = this.scoutSkill();
+      const est = scoutedPotential(mine, p, scout);
+      // Own players: three quarters of the possible error; a better scout gives a narrower range.
+      const r = Math.max(1, Math.round(scoutRange(mine, p, scout) * 0.75));
+      lo = Math.max(p.ovr, est - r);
+      hi = Math.min(99, Math.max(lo, est + r));
     }
     const gp = p.stats.gp;
     // Other people's transfer lists are private; you only see your own.
@@ -854,18 +909,16 @@ export class ClubSession {
   /** The coaches' view of a player: career direction, and character for own players. */
   private reportOf(p: Player): PlayerReport {
     const age = p.age;
-    const pot = scoutedPotential(this.myTeam, p);
+    const pot = scoutedPotential(this.myTeam, p, this.scoutSkill());
     const outlook: PlayerReport['outlook'] =
       age < 28 ? (pot - p.ovr >= 4 ? 'grow' : 'nearPeak') : age < 31 ? 'peak' : age < 33 ? 'decline' : 'declineFast';
-    const known = p.teamId === this.m.teamId;
+    // Character in broad strokes, as far as my scout can read it (own players are easier).
+    const seen = scoutedTraits(this.myTeam, p, this.scoutSkill());
+    const known = seen.length > 0;
     const traits: PlayerReport['traits'] = [];
     if (known) {
-      // Coaches judge character in broad strokes only; the exact values stay hidden.
-      const tr = p.traits;
-      const keys = ['workEthic', 'leadership', 'loyalty', 'ambition', 'composure', 'injuryProne'] as const;
-      for (const k of keys) {
-        const v = tr[k];
-        const level = v >= 0.67 ? 'high' : v <= 0.33 ? 'low' : null;
+      for (const { key: k, level: lv } of seen) {
+        const level = lv === 'mid' ? null : lv;
         if (!level) continue;
         const goodHigh = k !== 'injuryProne';
         const tone = k === 'ambition' ? 'info' : (level === 'high') === goodHigh ? 'good' : 'bad';
@@ -938,8 +991,9 @@ export class ClubSession {
     return rows.map((r, i) => {
       const t = lg.teams.find((x) => x.id === r.teamId) as Team;
       let zone: StandingRow['zone'] = null;
-      if (tier > 0 && i === 0) zone = 'up';
-      else if (tier === 0 && i < lg.config.playoffTeams) zone = 'playoff';
+      const hasPlayoffs = lg.config.playoffTeams >= 2;
+      if (tier > 0 && i === 0 && (!hasPlayoffs || world.config.promotionBy === 'table')) zone = 'up';
+      else if (hasPlayoffs && i < lg.config.playoffTeams) zone = 'playoff';
       if (i >= n - down) zone = 'down';
       return { rank: i + 1, team: this.teamRef(t), w: r.w, l: r.l, diff: r.pf - r.pa, zone };
     });
@@ -971,6 +1025,16 @@ export class ClubSession {
       const opp = lg.teams.find((t) => t.id === oppId) as Team;
       nextGame = { opponent: this.teamRef(opp), home: next.homeId === me, myStrength: round1(teamStrength(lg, team)), oppStrength: round1(teamStrength(lg, opp)) };
     }
+    if (!nextGame && lg.phase === 'playoffs') {
+      // Playoff games are made on the day; the next one is in my open series (games 1 and 3 at the higher seed).
+      const s = lg.playoffs.find((x) => !x.winnerId && (x.highSeedId === me || x.lowSeedId === me));
+      if (s) {
+        const oppId = s.highSeedId === me ? s.lowSeedId : s.highSeedId;
+        const opp = lg.teams.find((t) => t.id === oppId) as Team;
+        const highHome = (s.highWins + s.lowWins) % 2 === 0;
+        nextGame = { opponent: this.teamRef(opp), home: highHome === (s.highSeedId === me), myStrength: round1(teamStrength(lg, team)), oppStrength: round1(teamStrength(lg, opp)) };
+      }
+    }
     const rows = this.standingRows(lg);
     const myRank = rows.findIndex((r) => r.team.id === me) + 1;
     const tier = this.divRef(lg).tier;
@@ -984,6 +1048,7 @@ export class ClubSession {
       round: lg.round,
       totalRounds: this.totalRounds(lg),
       phase: lg.phase,
+      seasonWait: this.seasonWait(),
       nextGame,
       decisions: this.decisions(),
       standings: rows.slice(from, from + 3),
@@ -991,6 +1056,8 @@ export class ClubSession {
       groupSize: rows.length,
       relegated: tier < maxTier ? this.world.config.relegated : 0,
       canPromote: tier > 0,
+      playoffTeams: lg.config.playoffTeams >= 2 ? lg.config.playoffTeams : 0,
+      upByPlayoffs: tier > 0 && lg.config.playoffTeams >= 2 && this.world.config.promotionBy === 'playoffs',
       canRelegate: tier < maxTier,
       lastResults: this.myResults(lg, 5),
       cash: team.finances.cash,
@@ -1205,6 +1272,8 @@ export class ClubSession {
       borrowed: this.g.loanOf(p.id)?.toTeamId === this.m.teamId,
       releaseCost: Math.round(((p.contract?.salary ?? 0) * (p.contract?.yearsLeft ?? 0) * 0.5) / 1000) * 1000,
       condition: p.teamId === this.m.teamId ? this.condition(p) : null,
+      scouting: this.scouting(p),
+      advice: p.teamId === this.m.teamId && p.status === 'roster' ? this.advice(p, this.condition(p)) : null,
       morale: p.teamId === this.m.teamId ? Math.round(moraleOf(p)) : null,
       isCaptain: !!owner && owner.captainId === p.id,
       honours: {
@@ -1212,6 +1281,76 @@ export class ClubSession {
         awards: [...(p.honours?.awards ?? [])].reverse(),
       },
     };
+  }
+
+  /** Skill of my best scout, or an average 50 without one. */
+  private scoutSkill(): number {
+    return staffSkill(this.myLeague, this.myTeam, 'scout');
+  }
+
+  private scouting(p: Player): PlayerCard['scouting'] {
+    const scout = staffMember(this.myLeague, this.myTeam, 'scout') ?? null;
+    const skill = this.scoutSkill();
+    const own = p.teamId === this.m.teamId;
+    const shown = this.row(p);
+    const range = p.age >= 27 ? 0 : Math.max(1, Math.round((shown.potHi - shown.potLo) / 2));
+    return {
+      scout: scout ? `${scout.firstName} ${scout.lastName}` : null,
+      skill,
+      potRange: range,
+      traits: scoutedTraits(this.myTeam, p, skill),
+      needSkill: traitThreshold(own),
+    };
+  }
+
+  /** What the coaches suggest for one of my players: load, focus and why. */
+  private advice(p: Player, c: PlayerCondition): TrainingAdvice {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const reasons: TrainingAdvice['reasons'] = [];
+    // Focus: the skill group with the most room that his position rewards.
+    const w = OVR_WEIGHTS[p.position];
+    let focus: TrainingFocus = 'balanced';
+    let best = -1;
+    let weakest: string | null = null;
+    for (const [g, keys] of Object.entries(ATTRIBUTE_GROUPS)) {
+      let score = 0;
+      for (const k of keys) score += w[k] * (100 - p.attrs[k]);
+      // Focus points are spread over the group, so a big group gains less per attribute.
+      score /= keys.length;
+      if (score > best) {
+        best = score;
+        focus = g as TrainingFocus;
+        weakest = [...keys].filter((k) => w[k] > 0.02).sort((a, b) => p.attrs[a] - p.attrs[b])[0] ?? keys[0] ?? null;
+      }
+    }
+    reasons.push({ key: 'focus', params: { group: focus, attr: weakest ?? '' } });
+    const coachRole: Record<string, StaffRole> = { physical: 'fitnessCoach', shooting: 'shootingCoach', playmaking: 'assistantOffense', defense: 'assistantDefense', rebounding: 'bigMenCoach' };
+    const role = coachRole[focus];
+    if (role && staffSkill(lg, team, role) < 45) reasons.push({ key: 'weakCoach', params: { role } });
+    // Load: health first, then age and potential.
+    let load: PlayerLoad = 'normal';
+    const potHi = this.row(p).potHi;
+    if (p.injuryGames > 0) {
+      load = 'rest';
+      reasons.unshift({ key: 'injured', params: { n: p.injuryGames } });
+    } else if (c.fitness < 55) {
+      load = 'rest';
+      reasons.unshift({ key: 'exhausted', params: { n: c.fitness } });
+    } else if (c.fitness < 70) {
+      load = 'light';
+      reasons.unshift({ key: 'tired', params: { n: c.fitness } });
+    } else if (c.load === 'hard' && (team.training?.hardStreak?.[p.id] ?? 0) >= HARD_STREAK_LIMIT - 1) {
+      load = 'normal';
+      reasons.push({ key: 'grumbling', params: {} });
+    } else if (p.age >= 31) {
+      load = 'light';
+      reasons.push({ key: 'veteran', params: { n: Math.floor(p.age) } });
+    } else if (p.age <= 24 && potHi - p.ovr >= 6 && c.fitness >= 80 && c.injuryRisk < 0.03) {
+      load = 'hard';
+      reasons.push({ key: 'talent', params: { pot: potHi } });
+    }
+    return { load, focus, reasons, followed: c.load === load && c.focus === focus };
   }
 
   /** Minutes a player usually plays (season average, or a guess from his rotation spot). */
@@ -1260,7 +1399,7 @@ export class ClubSession {
     const mine = this.myTeam;
     const key = (x: { p: Player }): number => {
       if (f.sort === 'ovr') return -x.p.ovr;
-      if (f.sort === 'pot') return -scoutedPotential(mine, x.p);
+      if (f.sort === 'pot') return -scoutedPotential(mine, x.p, this.scoutSkill());
       if (f.sort === 'age') return x.p.age;
       return x.p.marketValue;
     };
@@ -1313,7 +1452,47 @@ export class ClubSession {
       rows: this.standingRows(d.league),
       round: d.league.round,
       totalRounds: this.totalRounds(d.league),
+      phase: d.league.phase,
+      playoffs: d.league.playoffs.map((s) => ({
+        round: s.round,
+        high: this.teamRef(this.g.findTeam(s.highSeedId)!),
+        low: this.teamRef(this.g.findTeam(s.lowSeedId)!),
+        highWins: s.highWins,
+        lowWins: s.lowWins,
+        winnerId: s.winnerId,
+      })),
     };
+  }
+
+  /** My division has finished: what the world still waits for before the off-season runs. */
+  private seasonWait(): Overview['seasonWait'] {
+    const mine = this.myLeague;
+    if (mine.phase === 'regular') return null;
+    if (mine.phase === 'playoffs' && mine.schedule.some((g) => !g.result && (g.homeId === this.m.teamId || g.awayId === this.m.teamId))) return null;
+    if (mine.phase === 'playoffs' && mine.playoffs.some((s) => !s.winnerId && (s.highSeedId === this.m.teamId || s.lowSeedId === this.m.teamId))) return null;
+    const busy = this.world.divisions.filter((d) => d.league.phase !== 'offseason');
+    if (busy.length === 0) return { kind: 'close' };
+    let maxDays = 0;
+    let key = busy[0]!.league.id;
+    for (const d of busy) {
+      const lg = d.league;
+      const w = lg.config.playoffWinsNeeded;
+      const perRound = 2 * w - 1;
+      const totalRounds = Math.ceil(Math.log2(Math.max(2, lg.config.playoffTeams)));
+      let days: number;
+      if (lg.phase === 'regular') days = this.totalRounds(lg) - lg.round + totalRounds * perRound;
+      else {
+        const cur = Math.max(0, ...lg.playoffs.map((s) => s.round));
+        const left = Math.max(0, ...lg.playoffs.filter((s) => s.round === cur && !s.winnerId).map((s) => perRound - s.highWins - s.lowWins));
+        days = left + (totalRounds - 1 - cur) * perRound;
+      }
+      if (days + 1 > maxDays) {
+        maxDays = days + 1;
+        key = lg.id;
+      }
+    }
+    if (mine.phase === 'playoffs') key = mine.id;
+    return { kind: 'playoffs', maxDays, divisionKey: key };
   }
 
   /** EuroLeague-style team ratings and player leaders of one division (default: the manager's). */
@@ -1691,6 +1870,19 @@ export class ClubSession {
         ownLoad: c.ownLoad,
         ownFocus: c.ownFocus,
         topAttrs: [...c.seasonAttrs.filter((x) => x.delta > 0).slice(0, 2), ...c.seasonAttrs.filter((x) => x.delta < 0).slice(-1)],
+        advice: this.advice(p, c),
+        mentor: (() => {
+          const m = mentorOf(lg, team, p);
+          return m ? { id: m.id, name: fullName(m) } : null;
+        })(),
+        mentee: (() => {
+          const id = Object.entries(t.mentors ?? {}).find(([, v]) => v === p.id)?.[0];
+          const m = id ? lg.players[id] : undefined;
+          return m && m.teamId === team.id ? { id: m.id, name: fullName(m) } : null;
+        })(),
+        retrain: t.retrain?.[p.id] ? { to: t.retrain[p.id]!.to, progress: t.retrain[p.id]!.progress } : null,
+        grumbling: grumbling(team, p.id),
+        hardStreak: t.hardStreak?.[p.id] ?? 0,
       };
     });
     const weeks = (team.trainingLog ?? [])
@@ -1733,7 +1925,73 @@ export class ClubSession {
       staff: staff.map((s) => staffDto(s, lg.season)),
       emptyRoles: STAFF_ROLES.filter((r) => !held.has(r)),
       staffBudgetNote: staff.reduce((s, x) => s + x.salary, 0),
+      camp: {
+        done: t.camp?.season === lg.season ? t.camp.level : null,
+        open: lg.phase === 'regular' && lg.round < CAMP_LAST_ROUND && t.camp?.season !== lg.season,
+        lastRound: CAMP_LAST_ROUND,
+        options: CAMP_LEVELS.slice(1).map((c, i) => ({ level: i + 1, cost: c.cost, chemistry: c.chemistry, growth: Math.round(c.growth * 100) })),
+      },
+      mentorAges: { mentor: MENTOR_MIN_AGE, mentee: MENTEE_MAX_AGE },
     };
+  }
+
+  /** Pair a young player with a veteran ('none' ends it). One mentee per mentor. */
+  setMentor(menteeId: string, mentorId: string): ActionResult {
+    const team = this.myTeam;
+    const lg = this.myLeague;
+    const p = lg.players[menteeId];
+    if (!p || p.teamId !== team.id || p.status !== 'roster') return { ok: false, reason: 'gone' };
+    const t = { ...(team.training ?? DEFAULT_TRAINING) };
+    const mentors = { ...(t.mentors ?? {}) };
+    if (mentorId === 'none') delete mentors[menteeId];
+    else {
+      const m = lg.players[mentorId];
+      if (!m || m.teamId !== team.id || m.status !== 'roster') return { ok: false, reason: 'gone' };
+      if (p.age >= MENTEE_MAX_AGE + 1 || m.age < MENTOR_MIN_AGE) return { ok: false, reason: 'mentorAge' };
+      for (const [k, v] of Object.entries(mentors)) if (v === mentorId) delete mentors[k];
+      mentors[menteeId] = mentorId;
+    }
+    t.mentors = mentors;
+    team.training = t;
+    return { ok: true };
+  }
+
+  /** Start (or stop with 'none') learning a neighbouring position (one or two steps away). */
+  retrainPosition(playerId: string, to: string): ActionResult {
+    const team = this.myTeam;
+    const lg = this.myLeague;
+    const p = lg.players[playerId];
+    if (!p || p.teamId !== team.id || p.status !== 'roster') return { ok: false, reason: 'gone' };
+    const t = { ...(team.training ?? DEFAULT_TRAINING) };
+    const retrain = { ...(t.retrain ?? {}) };
+    if (to === 'none') delete retrain[playerId];
+    else {
+      if (!(POSITIONS as readonly string[]).includes(to) || to === p.position) return { ok: false, reason: 'invalid' };
+      const d = positionDistance(p.position, to as Position);
+      if (d > 2) return { ok: false, reason: 'tooFar' };
+      retrain[playerId] = { to: to as Position, progress: retrain[playerId]?.to === to ? retrain[playerId]!.progress : 0 };
+    }
+    t.retrain = retrain;
+    team.training = t;
+    return { ok: true };
+  }
+
+  /** Pre-season camp (early in the season, once): chemistry now, faster development all season, everyone fresh. */
+  trainingCamp(level: number): ActionResult {
+    const team = this.myTeam;
+    const lg = this.myLeague;
+    const c = CAMP_LEVELS[level];
+    if (!c || level < 1) return { ok: false, reason: 'invalid' };
+    const t = team.training ?? DEFAULT_TRAINING;
+    if (t.camp?.season === lg.season) return { ok: false, reason: 'late' };
+    if (lg.phase !== 'regular' || lg.round >= CAMP_LAST_ROUND) return { ok: false, reason: 'late' };
+    if (team.finances.cash < c.cost) return { ok: false, reason: 'cash' };
+    addExpense(team, 'trainingCamp', c.cost);
+    team.training = { ...t, camp: { season: lg.season, level } };
+    team.chemistry = Math.min(100, (team.chemistry ?? 50) + c.chemistry);
+    for (const p of rosterOf(lg, team.id)) p.fitness = 100;
+    this.addNews('trainingCamp', { level, chemistry: c.chemistry });
+    return { ok: true };
   }
 
   setTraining(load: string, focus: string): ActionResult {
@@ -1806,6 +2064,28 @@ export class ClubSession {
     return { ok: true };
   }
 
+  /** Follow the coaches' suggestion for one player, or for the whole first team ('all'). */
+  applyAdvice(playerId: string): ActionResult {
+    const team = this.myTeam;
+    const lg = this.myLeague;
+    const ids = playerId === 'all' ? rosterOf(lg, team.id).map((p) => p.id) : [playerId];
+    let changed = 0;
+    for (const id of ids) {
+      const p = lg.players[id];
+      if (!p || p.teamId !== team.id || p.status !== 'roster') {
+        if (playerId !== 'all') return { ok: false, reason: 'gone' };
+        continue;
+      }
+      const a = this.advice(p, this.condition(p));
+      if (a.followed) continue;
+      const t = team.training ?? DEFAULT_TRAINING;
+      // Keep it tidy: a suggestion equal to the team setting follows the team.
+      const r = this.setPlayerTraining(id, a.load === t.load ? 'team' : a.load, a.focus === t.focus ? 'team' : a.focus);
+      if (r.ok) changed++;
+    }
+    return { ok: true, message: String(changed) };
+  }
+
   /** Send a staff member on a course: skill grows (more for those far from their ceiling), once a season. */
   staffCourse(staffId: string): ActionResult {
     const lg = this.myLeague;
@@ -1813,14 +2093,34 @@ export class ClubSession {
     const team = this.myTeam;
     if (!s || s.teamId !== team.id) return { ok: false, reason: 'gone' };
     if (s.courseSeason === lg.season) return { ok: false, reason: 'late' };
+    if (s.courseDaysLeft) return { ok: false, reason: 'onCourse' };
+    if (s.skill >= licenceCap(s)) return { ok: false, reason: 'licenceCap' };
     const cost = courseCost(s);
     if (team.finances.cash < cost) return { ok: false, reason: 'cash' };
     addExpense(team, 'staffCourses', cost);
     const gain = Math.max(1, Math.round((Math.max(s.potential, s.skill + 3) - s.skill) * 0.25 + 1));
-    s.skill = Math.min(99, s.skill + gain);
+    s.skill = Math.min(licenceCap(s), s.skill + gain);
     s.potential = Math.max(s.potential, s.skill);
     s.courseSeason = lg.season;
     this.addNews('staffCourse', { name: `${s.firstName} ${s.lastName}`, gain, skill: s.skill });
+    return { ok: true };
+  }
+
+  /** Send a coach for the next licence: costs money, takes a few game days (works at 3/4 meanwhile), raises his ceiling. */
+  staffLicence(staffId: string): ActionResult {
+    const lg = this.myLeague;
+    const s = lg.staff?.[staffId];
+    const team = this.myTeam;
+    if (!s || s.teamId !== team.id) return { ok: false, reason: 'gone' };
+    s.licence ??= licenceOf(s);
+    if (s.licence >= 3) return { ok: false, reason: 'max' };
+    if (s.courseDaysLeft) return { ok: false, reason: 'onCourse' };
+    if (!licenceReady(s)) return { ok: false, reason: 'notReady' };
+    const c = LICENCE_COURSE[s.licence + 1]!;
+    if (team.finances.cash < c.cost) return { ok: false, reason: 'cash' };
+    addExpense(team, 'staffCourses', c.cost);
+    s.courseDaysLeft = c.days;
+    this.addNews('licenceStart', { name: `${s.firstName} ${s.lastName}`, licence: LICENCE_NAMES[s.licence + 1] ?? '', days: c.days });
     return { ok: true };
   }
 
@@ -1833,6 +2133,11 @@ export class ClubSession {
     addExpense(team, 'facility', cost);
     team.training = { ...t, facilityLevel: t.facilityLevel + 1 };
     return { ok: true };
+  }
+
+  /** My club's staff (used by the game day for experience and courses). */
+  myStaffMembers(): StaffMember[] {
+    return this.myStaff();
   }
 
   private myStaff(): StaffMember[] {
@@ -1890,6 +2195,8 @@ export class ClubSession {
     lg.staff[s.id] = s;
     s.teamId = team.id;
     s.contractYears = 2;
+    s.licence ??= licenceOf(s);
+    if (s.role === 'headCoach') s.specialty ??= specialtyOf(s);
     team.staff = [...(team.staff ?? []), s.id];
     this.addNews('staffHired', { name: `${s.firstName} ${s.lastName}`, role: s.role });
     return { ok: true };
@@ -2404,7 +2711,21 @@ function staffDto(s: StaffMember, season?: number): StaffDto {
     reputation: s.reputation,
     salary: s.salary,
     contractYears: s.contractYears,
-    courseCost: season !== undefined && s.courseSeason !== season ? courseCost(s) : null,
+    courseCost: season !== undefined && s.courseSeason !== season && !s.courseDaysLeft && s.skill < licenceCap(s) ? courseCost(s) : null,
+    licence: LICENCE_NAMES[licenceOf(s)] ?? 'C',
+    licenceCap: licenceCap(s),
+    xp: s.xp ?? 0,
+    xpNeed: XP_PER_POINT,
+    courseDaysLeft: s.courseDaysLeft ?? 0,
+    nextLicence: licenceOf(s) >= 3 ? null : {
+      name: LICENCE_NAMES[licenceOf(s) + 1] ?? '',
+      cost: LICENCE_COURSE[licenceOf(s) + 1]!.cost,
+      days: LICENCE_COURSE[licenceOf(s) + 1]!.days,
+      cap: LICENCE_CAP[licenceOf(s) + 1]!,
+      needSkill: licenceCap(s) - LICENCE_READY_GAP,
+      ready: licenceReady(s),
+    },
+    specialty: s.role === 'headCoach' ? specialtyOf(s) : null,
   };
 }
 
@@ -2457,7 +2778,12 @@ export const ACTION_METHODS = [
   'hireStaff',
   'fireStaff',
   'setPlayerTraining',
+  'applyAdvice',
   'staffCourse',
+  'staffLicence',
+  'setMentor',
+  'retrainPosition',
+  'trainingCamp',
   'setSecondTeam',
   'setCaptain',
   'setGamePlan',

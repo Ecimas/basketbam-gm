@@ -43,6 +43,11 @@ export interface NewsItem {
     | 'staffHired'
     | 'sponsorSigned'
     | 'staffCourse'
+    | 'licenceStart'
+    | 'licenceDone'
+    | 'retrained'
+    | 'trainingCamp'
+    | 'newSeason'
     | 'roundTeam'
     | 'award'
     | 'captain'
@@ -88,6 +93,8 @@ export interface Overview {
   round: number;
   totalRounds: number;
   phase: 'regular' | 'playoffs' | 'offseason';
+  /** When my division is done: still waiting for other divisions' playoffs (with at most this many game days left), or the next day closes the season. */
+  seasonWait: { kind: 'playoffs'; maxDays: number; divisionKey: string } | { kind: 'close' } | null;
   nextGame: { opponent: TeamRef; home: boolean; myStrength: number; oppStrength: number } | null;
   decisions: Decision[];
   standings: StandingRow[];
@@ -95,6 +102,10 @@ export interface Overview {
   groupSize: number;
   relegated: number;
   canPromote: boolean;
+  /** Clubs that make the playoffs in my division (0 = none). */
+  playoffTeams: number;
+  /** The playoff champion goes up (not the table winner). */
+  upByPlayoffs: boolean;
   canRelegate: boolean;
   lastResults: GameResultDto[];
   cash: number;
@@ -280,11 +291,34 @@ export interface PlayerCard extends PlayerRow {
   sendDown: { ok: true } | { ok: false; reason: string } | null;
   /** Own players only: freshness 0..100, injury chance next game (0..1), training and this season's changes. */
   condition: PlayerCondition | null;
+  /** What my scout can tell about him. */
+  scouting: {
+    scout: string | null;
+    /** Skill of my best scout (50 when I have none). */
+    skill: number;
+    /** ± shown around the potential estimate. */
+    potRange: number;
+    /** Hidden traits in three bands; empty when the scout is not good enough. */
+    traits: { key: string; level: 'low' | 'mid' | 'high' }[];
+    /** Scout skill needed to read traits of this player. */
+    needSkill: number;
+  };
+  /** Coaches' training suggestion (my first-team players only). */
+  advice: TrainingAdvice | null;
   /** Own players only: morale 0..100 (50 = neutral). */
   morale: number | null;
   isCaptain: boolean;
   /** Team of the round picks this season and season awards won. */
   honours: { rounds: number; awards: { season: number; kind: AwardKind; leagueName: string }[] };
+}
+
+export interface TrainingAdvice {
+  load: PlayerLoadSetting;
+  focus: string;
+  /** Why, as translation keys under adv.* with parameters. */
+  reasons: { key: string; params: Record<string, string | number> }[];
+  /** The player already trains like this. */
+  followed: boolean;
 }
 
 export interface PlayerCondition {
@@ -361,6 +395,9 @@ export interface StandingsDto {
   rows: StandingRow[];
   round: number;
   totalRounds: number;
+  /** Playoff series (top league), newest round last. */
+  playoffs: { round: number; high: TeamRef; low: TeamRef; highWins: number; lowWins: number; winnerId: string | null }[];
+  phase: 'regular' | 'playoffs' | 'offseason';
 }
 
 export interface ExtensionDto {
@@ -549,6 +586,17 @@ export interface StaffDto {
   contractYears: number;
   /** Cost of a training course now, or null if he already had one this season. */
   courseCost: number | null;
+  /** Coaching licence (C, B, A, Pro) and the highest skill it allows. */
+  licence: string;
+  licenceCap: number;
+  /** Experience from game days towards the next skill point. */
+  xp: number;
+  xpNeed: number;
+  /** Game days left on a licence course (0 = at work). */
+  courseDaysLeft: number;
+  nextLicence: { name: string; cost: number; days: number; cap: number; needSkill: number; ready: boolean } | null;
+  /** Head coach only: offense, defense, physical or development. */
+  specialty: string | null;
 }
 
 export interface ClubDto {
@@ -596,6 +644,14 @@ export interface TrainingPlayerDto {
   ownFocus: boolean;
   /** Attributes that moved most this season. */
   topAttrs: { key: string; delta: number }[];
+  advice: TrainingAdvice;
+  mentor: { id: string; name: string } | null;
+  /** The young player this veteran mentors. */
+  mentee: { id: string; name: string } | null;
+  retrain: { to: string; progress: number } | null;
+  /** Too long on a hard load: develops less and hurts chemistry. */
+  grumbling: boolean;
+  hardStreak: number;
 }
 
 export interface TrainingWeekDto {
@@ -628,6 +684,8 @@ export interface TrainingDto {
   /** Roles nobody holds: they count as an average (50) coach. */
   emptyRoles: string[];
   staffBudgetNote: number;
+  camp: { done: number | null; open: boolean; lastRound: number; options: { level: number; cost: number; chemistry: number; growth: number }[] };
+  mentorAges: { mentor: number; mentee: number };
 }
 
 export interface StaffMarketDto {

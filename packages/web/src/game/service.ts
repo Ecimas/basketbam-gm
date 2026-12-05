@@ -273,6 +273,21 @@ export class GameService {
   setPlayerTraining(playerId: string, load: string, focus: string): Promise<ActionResult> {
     return this.act(this.c.setPlayerTraining(playerId, load, focus));
   }
+  applyAdvice(playerId: string): Promise<ActionResult> {
+    return this.act(this.c.applyAdvice(playerId));
+  }
+  staffLicence(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.staffLicence(staffId));
+  }
+  setMentor(menteeId: string, mentorId: string): Promise<ActionResult> {
+    return this.act(this.c.setMentor(menteeId, mentorId));
+  }
+  retrainPosition(playerId: string, to: string): Promise<ActionResult> {
+    return this.act(this.c.retrainPosition(playerId, to));
+  }
+  trainingCamp(level: number): Promise<ActionResult> {
+    return this.act(this.c.trainingCamp(level));
+  }
   staffCourse(staffId: string): Promise<ActionResult> {
     return this.act(this.c.staffCourse(staffId));
   }

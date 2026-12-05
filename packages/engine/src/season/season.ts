@@ -6,7 +6,7 @@ import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/s
 import { addStats, efficiency, emptyStats } from '../stats.js';
 import { homeGameRevenue, settleSeasonFinances, updateMood } from '../finance.js';
 import { IN_SEASON_SHARE, developPlayer, injuryChance, injuryLength } from '../progression.js';
-import { chemistryOf, injuryMods, progressionMods, stableMinutesShare, updateChemistry } from '../staff.js';
+import { chemistryOf, injuryMods, progressionMods, stableMinutesShare, trainingStep, updateChemistry } from '../staff.js';
 import { academyOf, autoRotation, autoTactics, isSentDown, rosterOf } from '../ai/rotation.js';
 import { playYouthRound, trialists, youthMinutes } from './youth.js';
 import { planForGame } from '../opponent.js';
@@ -247,6 +247,7 @@ export function weeklyDevelopment(league: League, rng: Rng): void {
     const team = league.teams.find((t) => t.id === teamId)!;
     team.trainingLog = [...(team.trainingLog ?? []), log].slice(-8);
   }
+  for (const t of league.teams) if (t.training) trainingStep(league, t);
   // Chemistry only for clubs that use it (Phase 0 leaves it unset = neutral).
   for (const t of league.teams) if (t.chemistry !== undefined) updateChemistry(league, t, stableMinutesShare(league, t));
 }
