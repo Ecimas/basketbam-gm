@@ -68,6 +68,28 @@ AI parity levers: revenue spread between big and small cities is limited, fan gr
 each team has a random "form of the day", and an AI club that is clearly ahead of its division stops buying upgrades.
 A dominant club can still win 8-10 titles in 20 seasons in an AI-only league.
 
+## Live matches
+
+A match is a plain JSON object that is played one possession at a time, so the
+server can run games in real time while managers watch:
+
+```ts
+const m = createLiveMatch(home, away, seed, { home: 0 });
+const { events, elapsed } = stepMatch(m);                  // one possession + play-by-play
+queueCommand(m, 0, { type: 'sub', outId, inId });           // waits for a dead ball
+queueCommand(m, 0, { type: 'tactics', tactics });           // pace, focus, defence
+queueCommand(m, 0, { type: 'timeout' });                    // 5 per game, rests players
+queueCommand(m, 0, { type: 'control', control: 'ai' });     // hand the bench back to the AI coach
+const result = finishMatch(m);
+```
+
+- Orders take effect at the next stoppage (made basket, foul, free throws, ball out of bounds,
+  end of a period, or a timeout). A timeout can also be called by the team with the ball.
+- A side starts under the AI coach. A manual substitution switches it to manual control; then the
+  AI only replaces players who foul out. `control: 'ai'` gives the bench back (e.g. manager went offline).
+- A game has about 140-170 possessions. A 25-minute live broadcast is about one step every 9-10 seconds.
+- `simulateMatch()` uses the same code for AI-only games, with identical results to the old one-shot sim.
+
 ## Design rules
 
 - Original design. Ideas from the genre are fine; code, formulas, names, data and art from other games are not copied.
