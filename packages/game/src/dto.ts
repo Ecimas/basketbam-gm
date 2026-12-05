@@ -595,6 +595,31 @@ export interface GamePlanDto {
   defend: DefendFocusDto;
   /** Tactics for this game only; null = the club's usual tactics. */
   tactics: Tactics | null;
+  /** Our player the offence runs through. */
+  focusPlayerId?: string | null;
+  /** Opponent defender our plays attack. */
+  attackPlayerId?: string | null;
+  /** Our player who takes the last shots of a close game. */
+  clutchPlayerId?: string | null;
+  /** Shot volume and zone per our player (missing = normal / auto). */
+  roles?: Record<string, { volume: 'low' | 'normal' | 'high'; zone: 'auto' | 'three' | 'mid' | 'inside' }>;
+  /** Opponent player id -> our defender id. */
+  matchups?: Record<string, string>;
+}
+
+export interface PlanPlayerDto {
+  id: string;
+  name: string;
+  position: Position;
+  ovr: number;
+  three: number;
+  mid: number;
+  inside: number;
+  perimDef: number;
+  intDef: number;
+  /** Expected points per shot from each zone (rough). */
+  pps: { three: number; mid: number; inside: number };
+  starter: boolean;
 }
 
 export interface ScoutLeaderDto {
@@ -648,6 +673,9 @@ export interface OpponentReportDto {
   /** The manager's own plan for this opponent, if any. */
   plan: GamePlanDto | null;
   myTactics: Tactics;
+  /** Our healthy rotation (exact) and theirs (scouted), for the plan. */
+  myPlayers: PlanPlayerDto[];
+  theirPlayers: PlanPlayerDto[];
 }
 
 // ---------- league ratings & statistics (EuroLeague style) ----------

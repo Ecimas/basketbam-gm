@@ -23,8 +23,26 @@ import type { League, Player, Tactics, Team } from './types.js';
 
 export type DefendFocus = 'balanced' | 'perimeter' | 'paint';
 
+export type ShotVolume = 'low' | 'normal' | 'high';
+export type ShotZone = 'auto' | 'three' | 'mid' | 'inside';
+/** How one of our players should shoot in this game. */
+export interface PlayerRole {
+  volume: ShotVolume;
+  zone: ShotZone;
+}
+
 export interface GamePlan {
   opponentId: string;
+  /** Our player the offence runs through (more shots, more pressure on him). */
+  focusPlayerId?: string | null;
+  /** Opponent defender our plays attack (we look for the man he guards). */
+  attackPlayerId?: string | null;
+  /** Our player who takes the last shots of a close game. */
+  clutchPlayerId?: string | null;
+  /** Shot volume and preferred zone per our player. */
+  roles?: Record<string, PlayerRole>;
+  /** Who guards whom: opponent player id -> our defender id. */
+  matchups?: Record<string, string>;
   /** Opponent player to take away; null = nobody in particular. */
   stopPlayerId: string | null;
   defend: DefendFocus;
@@ -34,6 +52,11 @@ export interface GamePlan {
 
 /** What the match engine needs from a plan. */
 export interface MatchPlan {
+  focusPlayerId?: string | null;
+  attackPlayerId?: string | null;
+  clutchPlayerId?: string | null;
+  roles?: Record<string, PlayerRole>;
+  matchups?: Record<string, string>;
   stopPlayerId: string | null;
   defend: DefendFocus;
   /** How well it was prepared, about 0.5..1.1. */
@@ -282,7 +305,40 @@ export function sanitizePlan(league: League, team: Team, raw: unknown): GamePlan
     const defense = t.defense === 'zone' || t.defense === 'man' ? t.defense : null;
     if (pace && focus && defense) tactics = { pace, focus, defense };
   }
-  return { opponentId: opp.id, stopPlayerId: stop, defend, tactics };
+  const mineId = (v: unknown) => (typeof v === 'string' && league.players[v]?.teamId === team.id ? v : null);
+  const theirsId = (v: unknown) => (typeof v === 'string' && league.players[v]?.teamId === opp.id ? v : null);
+  const roles: Record<string, PlayerRole> = {};
+  if (r.roles && typeof r.roles === 'object') {
+    for (const [id, raw] of Object.entries(r.roles as Record<string, unknown>)) {
+      if (!mineId(id) || !raw || typeof raw !== 'object') continue;
+      const x = raw as Record<string, unknown>;
+      const volume: ShotVolume = x.volume === 'low' || x.volume === 'high' ? x.volume : 'normal';
+      const zone: ShotZone = x.zone === 'three' || x.zone === 'mid' || x.zone === 'inside' ? x.zone : 'auto';
+      if (volume !== 'normal' || zone !== 'auto') roles[id] = { volume, zone };
+    }
+  }
+  const matchups: Record<string, string> = {};
+  if (r.matchups && typeof r.matchups === 'object') {
+    const used = new Set<string>();
+    for (const [oid, did] of Object.entries(r.matchups as Record<string, unknown>)) {
+      const d = mineId(did);
+      if (theirsId(oid) && d && !used.has(d)) {
+        matchups[oid] = d;
+        used.add(d);
+      }
+    }
+  }
+  return {
+    opponentId: opp.id,
+    stopPlayerId: stop,
+    defend,
+    tactics,
+    focusPlayerId: mineId(r.focusPlayerId),
+    attackPlayerId: theirsId(r.attackPlayerId),
+    clutchPlayerId: mineId(r.clutchPlayerId),
+    roles,
+    matchups,
+  };
 }
 
 /**
@@ -295,8 +351,83 @@ export function planForGame(league: League, team: Team, opp: Team): { plan: Matc
   const q = prepQuality(skill);
   if (own) {
     const stop = own.stopPlayerId && league.players[own.stopPlayerId]?.teamId === opp.id ? own.stopPlayerId : null;
-    return { plan: { stopPlayerId: stop, defend: own.defend, quality: q }, tactics: own.tactics ?? team.tactics };
+    return {
+      plan: {
+        stopPlayerId: stop,
+        defend: own.defend,
+        quality: q,
+        focusPlayerId: own.focusPlayerId ?? null,
+        attackPlayerId: own.attackPlayerId ?? null,
+        clutchPlayerId: own.clutchPlayerId ?? null,
+        roles: own.roles ?? {},
+        matchups: own.matchups ?? {},
+      },
+      tactics: own.tactics ?? team.tactics,
+    };
   }
   const auto = suggestPlan(scoutOpponent(league, team, opp));
-  return { plan: { stopPlayerId: auto.stopPlayerId, defend: auto.defend, quality: q * AUTO_PLAN_SHARE }, tactics: team.tactics };
+  // The assistant also hands the last shot to the best scorer.
+  const closer = healthyRotation(league, team)
+    .slice(0, 8)
+    .reduce<Player | null>((b, p) => (!b || offensiveRating(p.attrs) > offensiveRating(b.attrs) ? p : b), null);
+  return { plan: { stopPlayerId: auto.stopPlayerId, defend: auto.defend, quality: q * AUTO_PLAN_SHARE, clutchPlayerId: closer?.id ?? null }, tactics: team.tactics };
+}
+
+export interface PlanPlayer {
+  id: string;
+  ovr: number;
+  three: number;
+  mid: number;
+  inside: number;
+  perimDef: number;
+  intDef: number;
+  /** Rough expected points per shot from each zone against the other team's starting five. */
+  pps: { three: number; mid: number; inside: number };
+  /** In the usual starting five. */
+  starter: boolean;
+}
+
+/** Average perimeter and interior defence of a starting five (same formulas as the match). */
+function fiveDefence(players: Player[]): { perim: number; int: number } {
+  const five = players.slice(0, 5);
+  const n = Math.max(1, five.length);
+  return {
+    perim: five.reduce((s, p) => s + p.attrs.perimDef * 0.82 + p.attrs.defIq * 0.18, 0) / n,
+    int: five.reduce((s, p) => s + p.attrs.intDef * 0.75 + p.attrs.defIq * 0.15 + (heightRating(p.heightCm, p.wingspanCm) - 50) * 0.1 + 5, 0) / n,
+  };
+}
+
+function planPlayer(p: Player, starter: boolean, err: number, noiseOf: (k: string) => number, vs: { perim: number; int: number }): PlanPlayer {
+  const a = p.attrs;
+  const r = (v: number, k: string) => clamp(Math.round(v + noiseOf(k) * err), 1, 99);
+  const three = r(a.three, '3');
+  const mid = r(a.mid, 'm');
+  const inside = r(finishing(a), 'i');
+  return {
+    id: p.id,
+    ovr: r(p.ovr, 'o'),
+    three,
+    mid,
+    inside,
+    perimDef: r(a.perimDef * 0.82 + a.defIq * 0.18, 'pd'),
+    intDef: r(a.intDef * 0.75 + a.defIq * 0.15 + (heightRating(p.heightCm, p.wingspanCm) - 50) * 0.1 + 5, 'id'),
+    pps: {
+      three: Math.round(3 * clamp(0.32 + (three - 50) * 0.003 - (vs.perim - 50) * 0.0032, 0.12, 0.82) * 100) / 100,
+      mid: Math.round(2 * clamp(0.39 + (mid - 50) * 0.003 - (vs.perim - 50) * 0.0032, 0.12, 0.82) * 100) / 100,
+      // Fouls drawn at the rim add a little.
+      inside: Math.round(2.15 * clamp(0.54 + (inside - 50) * 0.0034 - (vs.int - 50) * 0.003, 0.12, 0.82) * 100) / 100,
+    },
+    starter,
+  };
+}
+
+/** Both rotations for the plan screen: ours exact, theirs as the scout sees them. */
+export function planPlayers(league: League, team: Team, opp: Team): { mine: PlanPlayer[]; theirs: PlanPlayer[] } {
+  const err = scoutError(staffSkill(league, team, 'scout'));
+  const ours = healthyRotation(league, team);
+  const their = healthyRotation(league, opp);
+  // Expected points are against the other side's starting five (theirs as the scout sees it).
+  const mine = ours.slice(0, 10).map((p, i) => planPlayer(p, i < 5, 0, () => 0, fiveDefence(their)));
+  const theirs = their.slice(0, 10).map((p, i) => planPlayer(p, i < 5, err * 0.6, (k) => noise(team, league.season, p.id, k), fiveDefence(ours)));
+  return { mine, theirs };
 }

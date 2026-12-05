@@ -90,6 +90,7 @@ function BoxTable({ lines }: { lines: BoxLine[] }) {
           {lines.map((b) => (
             <tr key={b.playerId} onClick={() => open({ kind: 'player', id: b.playerId })} style={{ cursor: 'pointer' }}>
               <td style={{ fontWeight: b.starter ? 600 : 400, maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span className="muted" style={{ fontSize: 11, fontWeight: 600, marginRight: 5 }}>{b.position}</span>
                 {b.name}
               </td>
               <td className="n">{Math.round(b.min)}</td>
