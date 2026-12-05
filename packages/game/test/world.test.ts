@@ -333,3 +333,66 @@ describe('league ratings and stats', () => {
     expect(c.leagueStats(other.key).division.key).toBe(other.key);
   }, 120_000);
 });
+
+describe('transfer scouting', () => {
+  it('finds players for the team, follows them, sharpens the estimate and offers from the report', () => {
+    const g = GameWorld.create(13, 3);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    const t0 = Date.now();
+    const s = c.scout({ position: 'need', minAge: 0, maxAge: 40, maxFee: null, focus: 'now' });
+    const ms = Date.now() - t0;
+    if (process.env.SCOUT_DEBUG) console.log(ms, 'ms', JSON.stringify({ ...s, results: s.results.slice(0, 3) }, null, 1));
+    expect(s.results.length).toBeGreaterThan(0);
+    expect(s.results.length).toBeLessThanOrEqual(s.resultMax);
+    expect(s.results.every((r) => r.player.position === s.needPositions[0])).toBe(true);
+    expect(s.results.every((r) => r.worthLo <= r.worth && r.worth <= r.worthHi)).toBe(true);
+    // Same search, same answer (queries never change the world).
+    expect(c.scout({ position: 'need', minAge: 0, maxAge: 40, maxFee: null, focus: 'now' })).toEqual(s);
+
+    const fut = c.scout({ position: 'any', minAge: 0, maxAge: 40, maxFee: 500_000, focus: 'future' });
+    expect(fut.results.every((r) => r.player.age < 24 && (r.player.askingFee ?? r.worth) <= 500_000)).toBe(true);
+
+    const target = s.results[0]!.player.id;
+    const r0 = c.scoutReport(target)!;
+    if (process.env.SCOUT_DEBUG) console.log(JSON.stringify(r0, null, 1));
+    expect(r0.reasons.length + r0.concerns.length).toBeGreaterThan(0);
+    expect(r0.following).toBeNull();
+    expect(c.scoutFollow(target, true).ok).toBe(true);
+    expect(c.scout({ position: 'any', minAge: 0, maxAge: 40, maxFee: null, focus: 'now' }).following.map((f) => f.player.id)).toEqual([target]);
+    for (let i = 0; i < 6; i++) g.playDay();
+    const r1 = c.scoutReport(target);
+    if (r1 && r1.following) {
+      expect(r1.following.days).toBe(6);
+      // Following sharpens the estimate.
+      expect(r1.worthError).toBeLessThan(r0.worthError);
+      expect(r1.potHi - r1.potLo).toBeLessThanOrEqual(r0.potHi - r0.potLo);
+    }
+    expect(c.scoutFollow(target, false).ok).toBe(true);
+    expect(c.scoutReport(target)?.following ?? null).toBeNull();
+    // A report's suggested fee is a valid offer.
+    const ok = c.scout({ position: 'any', minAge: 0, maxAge: 40, maxFee: null, focus: 'bargain' }).results.find((x) => x.player.askingFee !== null && !x.player.pendingOffer);
+    if (ok) {
+      const rep = c.scoutReport(ok.player.id)!;
+      expect(rep.suggestedFee).toBe(ok.player.askingFee);
+    }
+  }, 120_000);
+
+  it('a better scout is closer to the truth', async () => {
+    const { scoutEstimate, trueWorth } = await import('@basketbam/engine');
+    const g = GameWorld.create(3, 1);
+    const lg = g.world.divisions[0]!.league;
+    const team = lg.teams[0]!;
+    const players = Object.values(lg.players).filter((p) => p.teamId !== team.id && p.status === 'roster' && p.age < 25);
+    const err = (skill: number, days: number) =>
+      players.reduce((s, p) => s + Math.abs(scoutEstimate(lg, team, p, skill, days).worth / Math.max(10_000, trueWorth(p, lg)) - 1), 0) / players.length;
+    expect(err(90, 0)).toBeLessThan(err(30, 0));
+    expect(err(50, 10)).toBeLessThan(err(50, 0));
+    // Character only from a good scout (or after following long enough).
+    const p = players[0]!;
+    expect(scoutEstimate(lg, team, p, 40, 0).traits).toBeNull();
+    expect(scoutEstimate(lg, team, p, 70, 0).traits).not.toBeNull();
+    expect(scoutEstimate(lg, team, p, 45, 10).traits).not.toBeNull();
+  });
+});
