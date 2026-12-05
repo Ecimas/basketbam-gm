@@ -62,7 +62,21 @@ describe('full club features', () => {
     expect(c.setTraining('hard', t.focus).ok).toBe(true);
     expect(c.training().load).toBe('hard');
     const role = t.emptyRoles[0] ?? t.staff[0]!.role;
+    const before = JSON.stringify(g.save);
     const mk = c.staffMarket(role)!;
+    c.club();
+    c.schedule();
+    c.training();
+    c.loans();
+    c.receivedHumanOffers();
+    const mrows = c.market({ scope: 'all', position: 'any', maxAge: 40, maxFee: null, sort: 'ovr' }).rows;
+    c.offerQuote(mrows[0]!.id);
+    c.player(mrows[0]!.id);
+    c.overview();
+    c.roster();
+    // Looking never changes the world (the server replays only actions).
+    expect(JSON.stringify(g.save)).toBe(before);
+    expect(c.staffMarket(role)).toEqual(mk);
     expect(mk.candidates.length).toBeGreaterThan(0);
     expect(c.hireStaff(mk.candidates[0]!.id).ok).toBe(true);
     expect(c.training().staff.some((x) => x.id === mk.candidates[0]!.id)).toBe(true);

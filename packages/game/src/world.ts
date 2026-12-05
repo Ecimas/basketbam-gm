@@ -1285,53 +1285,54 @@ export class ClubSession {
     return (this.myTeam.staff ?? []).map((id) => lg.staff?.[id]).filter((s): s is StaffMember => !!s);
   }
 
-  /** Candidates for a role (a fresh list each season), plus who holds it now. */
+  /**
+   * Candidates for a role (a fresh list each season, per club). Worked out from
+   * a fixed seed so that looking does not change the world (the server replays
+   * only actions, never queries).
+   */
+  private staffCandidates(role: StaffRole): StaffMember[] {
+    const lg = this.myLeague;
+    // Lower divisions attract weaker staff; better ones cost more.
+    const tier = this.divRef(lg).tier;
+    const maxTier = Math.max(...this.world.divisions.map((d) => d.tier));
+    const base = 0.3 + ((maxTier - tier) / Math.max(1, maxTier)) * 0.35;
+    const key = `${lg.season}:${this.m.teamId}:${role}`;
+    let h = 2166136261;
+    for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+    const rng = Rng.fromSeed(h >>> 0);
+    const counter = { nextId: 0 };
+    return [0, 1, 2, 3].map((i) => {
+      const s = generateStaff(counter, rng, role, Math.min(0.95, base + i * 0.08));
+      const id = `c${lg.season}-${this.m.teamId}-${role}-${i}`;
+      return lg.staff?.[id] ?? { ...s, id };
+    });
+  }
+
   staffMarket(role: string): StaffMarketDto | null {
     if (!STAFF_ROLES.includes(role as StaffRole)) return null;
-    const lg = this.myLeague;
-    lg.staff ??= {};
-    const key = `${lg.season}:${role}`;
-    const pool = (this.m as ManagerState & { staffPool?: Record<string, string[]> }).staffPool ?? {};
-    let ids = pool[key];
-    if (!ids || ids.some((id) => !lg.staff![id])) {
-      // Lower divisions attract weaker staff; better ones cost more.
-      const tier = this.divRef(lg).tier;
-      const maxTier = Math.max(...this.world.divisions.map((d) => d.tier));
-      const base = 0.3 + ((maxTier - tier) / Math.max(1, maxTier)) * 0.35;
-      const rng = this.g.rng();
-      ids = [0, 1, 2, 3].map((i) => {
-        const s = generateStaff(lg, rng, role as StaffRole, Math.min(0.95, base + i * 0.08));
-        lg.staff![s.id] = s;
-        return s.id;
-      });
-      // Drop last season's unhired candidates.
-      for (const [k, list] of Object.entries(pool)) {
-        if (k.startsWith(`${lg.season}:`)) continue;
-        for (const id of list) if (lg.staff[id] && !lg.staff[id]!.teamId) delete lg.staff[id];
-        delete pool[k];
-      }
-      pool[key] = ids;
-      (this.m as ManagerState & { staffPool?: Record<string, string[]> }).staffPool = pool;
-    }
     const current = this.myStaff().find((s) => s.role === role) ?? null;
     return {
       role,
-      candidates: ids.map((id) => lg.staff![id]!).filter((s) => !s.teamId).map(staffDto),
+      candidates: this.staffCandidates(role as StaffRole).filter((s) => !s.teamId).map(staffDto),
       current: current ? staffDto(current) : null,
     };
   }
 
   hireStaff(staffId: string): ActionResult {
     const lg = this.myLeague;
-    const s = lg.staff?.[staffId];
+    const role = STAFF_ROLES.find((r) => staffId.endsWith(`-${r}-${staffId.slice(-1)}`));
+    const s = role ? this.staffCandidates(role).find((x) => x.id === staffId) : undefined;
     if (!s || s.teamId) return { ok: false, reason: 'gone' };
     const team = this.myTeam;
+    const signing = Math.round(s.salary * 0.25);
     // One person per role: the old one leaves with half a season's pay.
     const old = this.myStaff().find((x) => x.role === s.role);
+    const oldCost = old ? Math.round(old.salary * 0.5) : 0;
+    if (team.finances.cash < signing + oldCost) return { ok: false, reason: 'cash' };
     if (old) this.fireStaff(old.id);
-    const signing = Math.round(s.salary * 0.25);
-    if (team.finances.cash < signing) return { ok: false, reason: 'cash' };
     addExpense(team, 'staffSigning', signing);
+    lg.staff ??= {};
+    lg.staff[s.id] = s;
     s.teamId = team.id;
     s.contractYears = 2;
     team.staff = [...(team.staff ?? []), s.id];

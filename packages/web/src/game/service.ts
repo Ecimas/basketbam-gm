@@ -8,6 +8,13 @@ import { GameWorld, type ClubSession, type IncomingSaved, type MyOffer, type Wor
 import type { World } from '@basketbam/engine';
 import type {
   ActionResult,
+  ClubDto,
+  GameReportDto,
+  HumanOfferDto,
+  LoanDto,
+  ScheduleDto,
+  StaffMarketDto,
+  TrainingDto,
   DayReport,
   ExtensionDto,
   MarketDto,
@@ -144,8 +151,8 @@ export class GameService {
 
   // ---------- actions ----------
 
-  submitOffer(playerId: string, fee: number, salary: number, years: number): Promise<ActionResult> {
-    return this.act(this.c.submitOffer(playerId, fee, salary, years));
+  submitOffer(playerId: string, fee: number, salary: number, years: number, kind: 'transfer' | 'loan' = 'transfer'): Promise<ActionResult> {
+    return this.act(this.c.submitOffer(playerId, fee, salary, years, kind));
   }
   cancelOffer(id: string): Promise<ActionResult> {
     return this.act(this.c.cancelOffer(id));
@@ -170,6 +177,60 @@ export class GameService {
   }
   promoteFromAcademy(playerId: string): Promise<ActionResult> {
     return this.act(this.c.promoteFromAcademy(playerId));
+  }
+
+  // ---------- matches, club, training, deals ----------
+
+  schedule(): ScheduleDto {
+    return this.c.schedule();
+  }
+  gameReport(id: string): GameReportDto | null {
+    return this.c.gameReport(id);
+  }
+  club(): ClubDto {
+    return this.c.club();
+  }
+  training(): TrainingDto {
+    return this.c.training();
+  }
+  staffMarket(role: string): StaffMarketDto | null {
+    return this.c.staffMarket(role);
+  }
+  loans(): LoanDto[] {
+    return this.c.loans();
+  }
+  receivedHumanOffers(): HumanOfferDto[] {
+    return this.c.receivedHumanOffers();
+  }
+  respondHumanOffer(id: string, accept: boolean): Promise<ActionResult> {
+    return this.act(this.c.respondHumanOffer(id, accept));
+  }
+  releasePlayer(playerId: string): Promise<ActionResult> {
+    return this.act(this.c.releasePlayer(playerId));
+  }
+  setTicketPrice(price: number): Promise<ActionResult> {
+    return this.act(this.c.setTicketPrice(price));
+  }
+  expandArena(): Promise<ActionResult> {
+    return this.act(this.c.expandArena());
+  }
+  upgradeAcademy(): Promise<ActionResult> {
+    return this.act(this.c.upgradeAcademy());
+  }
+  chooseSponsor(slot: string, index: number): Promise<ActionResult> {
+    return this.act(this.c.chooseSponsor(slot, index));
+  }
+  setTraining(load: string, focus: string): Promise<ActionResult> {
+    return this.act(this.c.setTraining(load, focus));
+  }
+  upgradeFacility(): Promise<ActionResult> {
+    return this.act(this.c.upgradeFacility());
+  }
+  hireStaff(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.hireStaff(staffId));
+  }
+  fireStaff(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.fireStaff(staffId));
   }
 
   /** Play one game day for the whole world (or close the season when everything is played). */
