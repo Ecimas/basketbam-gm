@@ -500,7 +500,7 @@ describe('opponent scouting', () => {
     const rep = scoutOpponent(lg, a, b);
     expect(rep.leaders.every((l) => lg.players[l.id]!.teamId === b.id)).toBe(true);
     expect(sanitizePlan(lg, a, { opponentId: a.id })).toBeNull();
-    expect(sanitizePlan(lg, a, { opponentId: b.id, stopPlayerId: Object.keys(lg.players).find((id) => lg.players[id]!.teamId === a.id), defend: 'paint' })).toEqual({ opponentId: b.id, stopPlayerId: null, defend: 'paint', tactics: null });
+    expect(sanitizePlan(lg, a, { opponentId: b.id, stopPlayerId: Object.keys(lg.players).find((id) => lg.players[id]!.teamId === a.id), defend: 'paint' })).toMatchObject({ opponentId: b.id, stopPlayerId: null, defend: 'paint', tactics: null });
     // AI clubs always get the automatic plan; a person's own plan for this opponent wins and is prepared better.
     const auto = planForGame(lg, a, b);
     a.controller = 'human';
@@ -510,4 +510,38 @@ describe('opponent scouting', () => {
     expect(own.tactics.pace).toBe('fast');
     expect(own.plan.defend).toBe('perimeter');
   });
+});
+
+describe('detailed game plan', () => {
+  it('keeps only valid roles and matchups, and the coach choices change results', async () => {
+    const { sanitizePlan } = await import('../src/opponent.js');
+    const lg = generateLeague({ seed: 4 } as never);
+    const [a, b] = lg.teams as [(typeof lg.teams)[number], (typeof lg.teams)[number]];
+    const mine = a.rotation.slice(0, 12).map((id) => lg.players[id]!);
+    const theirs = b.rotation.slice(0, 12).map((id) => lg.players[id]!);
+    const clean = sanitizePlan(lg, a, {
+      opponentId: b.id,
+      focusPlayerId: mine[0]!.id,
+      attackPlayerId: mine[1]!.id, // not an opponent: dropped
+      clutchPlayerId: mine[0]!.id,
+      roles: { [mine[0]!.id]: { volume: 'high', zone: 'three' }, [theirs[0]!.id]: { volume: 'high', zone: 'three' } },
+      matchups: { [theirs[0]!.id]: mine[2]!.id, [theirs[1]!.id]: mine[2]!.id },
+    })!;
+    expect(clean.attackPlayerId).toBeNull();
+    expect(Object.keys(clean.roles!)).toEqual([mine[0]!.id]);
+    expect(Object.keys(clean.matchups!).length).toBe(1);
+    // Poor shooters told to fire threes, at high volume, must cost points over many games.
+    const worst: Record<string, { volume: 'high'; zone: 'three' }> = {};
+    for (const p of mine) if (p.attrs.three < 50) worst[p.id] = { volume: 'high', zone: 'three' };
+    const run = (plan: object | undefined) => {
+      const rng = new Rng({ state: 9 });
+      let d = 0;
+      for (let i = 0; i < 300; i++) {
+        const r = simulateMatch({ team: a, players: mine, tactics: a.tactics, plan: plan as never }, { team: b, players: theirs, tactics: b.tactics }, rng, { home: null });
+        d += r.score[0] - r.score[1];
+      }
+      return d / 300;
+    };
+    expect(run({ stopPlayerId: null, defend: 'balanced', quality: 1, roles: worst })).toBeLessThan(run(undefined) - 1);
+  }, 60_000);
 });
