@@ -74,6 +74,7 @@ import {
   type Team,
   type World,
   scoutOpponent,
+  planPlayers,
   sanitizePlan,
   REPORT_AREAS,
   SCOUT_FOLLOW_MAX,
@@ -1935,8 +1936,16 @@ export class ClubSession {
       }),
       scout: { name: scoutId ? `${scoutId.firstName} ${scoutId.lastName}` : null, skill: r.scoutSkill, error: r.error, prep: r.prepQuality },
       suggested: r.suggested,
-      plan: own ? { ...own, tactics: own.tactics ? { ...own.tactics } : null } : null,
+      plan: own ? (JSON.parse(JSON.stringify(own)) as GamePlanDto) : null,
       myTactics: { ...team.tactics },
+      ...(() => {
+        const pp = planPlayers(lg, team, opp);
+        const named = (x: (typeof pp.mine)[number]) => {
+          const p = lg.players[x.id] as Player;
+          return { ...x, name: fullName(p), position: p.position };
+        };
+        return { myPlayers: pp.mine.map(named), theirPlayers: pp.theirs.map(named) };
+      })(),
     };
   }
 

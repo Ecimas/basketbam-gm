@@ -247,6 +247,8 @@ describe('opponent scouting and game plan', () => {
     expect(r.leaders.length).toBeGreaterThan(0);
     expect(r.areas.length).toBe(8);
     expect(r.scout.error).toBeGreaterThan(0);
+    expect(r.myPlayers.length).toBeGreaterThan(4);
+    expect(r.theirPlayers.every((p) => p.pps.inside > 0 && p.position)).toBe(true);
     // Same report when asked twice (the scout's errors do not flicker).
     expect(c.opponentReport()).toEqual(r);
     // A plan for another club or with garbage is refused or cleaned.
@@ -254,7 +256,7 @@ describe('opponent scouting and game plan', () => {
     const stop = r.leaders[0]!.id;
     expect(c.setGamePlan({ opponentId: r.opponent.id, stopPlayerId: stop, defend: 'bogus' as never, tactics: { pace: 'fast', focus: 'three', defense: 'zone' } }).ok).toBe(true);
     const saved = c.opponentReport()!.plan!;
-    expect(saved).toEqual({ opponentId: r.opponent.id, stopPlayerId: stop, defend: 'balanced', tactics: { pace: 'fast', focus: 'three', defense: 'zone' } });
+    expect(saved).toMatchObject({ opponentId: r.opponent.id, stopPlayerId: stop, defend: 'balanced', tactics: { pace: 'fast', focus: 'three', defense: 'zone' } });
     g.playDay();
     // Next opponent is a different club: the old plan does not show as this game's plan.
     const r2 = c.opponentReport();

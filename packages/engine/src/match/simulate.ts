@@ -6,7 +6,7 @@ import { RULES } from '../constants.js';
 import { emptyStats } from '../stats.js';
 import { finishing, heightRating, offensiveRating, positionDistance } from '../ratings.js';
 import { NEUTRAL_CHEMISTRY, chemistryEdge } from '../staff.js';
-import type { MatchPlan } from '../opponent.js';
+import type { MatchPlan, ShotZone } from '../opponent.js';
 
 /*
  * Match simulation, one possession at a time.
@@ -341,7 +341,9 @@ function stepWith(m: LiveMatch, rng: Rng): StepResult {
   m.clock -= elapsed;
   m.possessions[offense] += 1;
 
-  const outcome = runPossession(off, def, offense, rng, m.home === offense, emit, m.clock, late);
+  // Last shots: a close game in its final seconds goes to the planned closer.
+  const final = m.period >= 3 && m.clock < 35 && Math.abs(m.score[0] - m.score[1]) <= 6;
+  const outcome = runPossession(off, def, offense, rng, m.home === offense, emit, m.clock, late, final);
   const pts = outcome.points;
   m.score[offense] += pts;
   for (const oc of court(off)) oc.stats.pm += pts;
@@ -499,7 +501,7 @@ interface PossessionOutcome {
   dead: boolean;
 }
 
-function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, isHome: boolean, emit: Emit, clock: number, clutch: boolean): PossessionOutcome {
+function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, isHome: boolean, emit: Emit, clock: number, clutch: boolean, final = false): PossessionOutcome {
   const O = court(off);
   const D = court(def);
   const offT = off.tactics;
@@ -507,6 +509,34 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
   const plan = def.plan;
   const planQ = plan?.quality ?? 0;
   const stopId = plan && O.some((oc) => oc.p.id === plan.stopPlayerId) ? plan.stopPlayerId : null;
+  // Who guards whom: the defence's planned matchups when both are on the floor, else position by position.
+  // A planned matchup swaps assignments: the defender he replaces takes the other man.
+  const guard = new Map<OnCourt, OnCourt>();
+  O.forEach((oc, i) => guard.set(oc, D[i] as OnCourt));
+  if (plan?.matchups) {
+    const fixed = new Set<OnCourt>();
+    for (const oc of O) {
+      const want = plan.matchups[oc.p.id];
+      const d = want ? D.find((x) => x.p.id === want) : undefined;
+      if (!d || fixed.has(oc)) continue;
+      const other = O.find((x) => guard.get(x) === d);
+      if (!other || fixed.has(other)) continue;
+      guard.set(other, guard.get(oc) as OnCourt);
+      guard.set(oc, d);
+      fixed.add(oc);
+    }
+  }
+  // The offence's plan: shot volume, who to play through, which defender to attack, the closer.
+  const op = off.plan;
+  const load = (oc: OnCourt): number => {
+    if (!op) return 1;
+    const role = op.roles?.[oc.p.id];
+    let k = role?.volume === 'high' ? VOLUME_HIGH : role?.volume === 'low' ? VOLUME_LOW : 1;
+    if (op.focusPlayerId === oc.p.id) k *= FOCUS_USAGE;
+    if (op.attackPlayerId && guard.get(oc)?.p.id === op.attackPlayerId) k *= ATTACK_USAGE;
+    return k;
+  };
+  const closer = final && op?.clutchPlayerId ? O.find((oc) => oc.p.id === op.clutchPlayerId) : undefined;
 
   // 1) Turnover?
   const handle = avgAttr(O, (p) => (p.attrs.handling + p.attrs.passing + p.attrs.offIq) / 3);
@@ -546,10 +576,9 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
   // 3) Shot attempts (offensive rebounds keep the possession alive).
   const points = 0;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const shooter = rng.weighted(O, (oc) => usage(oc) * (stopId === oc.p.id ? 1 - STOP_USAGE * planQ : 1));
-    const type = chooseShot(shooter.p, offT, rng);
-    const slot = O.indexOf(shooter);
-    const matchup = D[slot] as OnCourt;
+    const shooter = rng.weighted(O, (oc) => usage(oc) * (stopId === oc.p.id ? 1 - STOP_USAGE * planQ : 1) * load(oc) * (oc === closer ? CLOSER_USAGE : 1));
+    const type = chooseShot(shooter.p, offT, rng, op?.roles?.[shooter.p.id]?.zone);
+    const matchup = guard.get(shooter) as OnCourt;
     const rimProtector = D.reduce((best, oc) => (oc.p.attrs.intDef + oc.p.attrs.block > best.p.attrs.intDef + best.p.attrs.block ? oc : best));
 
     // Assist decided up front; it raises shot quality.
@@ -563,24 +592,38 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
     let foulP: number;
     let blockP: number;
     const zone = defT.defense === 'zone';
+    // Man-to-man: the man guarding him matters more, and a size mismatch is a real edge.
+    const perimK = zone ? 0.0026 : 0.0032;
+    const dist = positionDistance(shooter.p.position, matchup.p.position);
+    const bigOnSmall = !zone && dist >= 2 && POSITIONS.indexOf(matchup.p.position) > POSITIONS.indexOf(shooter.p.position);
+    const smallOnBig = !zone && dist >= 2 && POSITIONS.indexOf(matchup.p.position) < POSITIONS.indexOf(shooter.p.position);
     if (type === 'three') {
       const d = defending(matchup, 'perim') - (zone ? 4 : 0);
-      p = 0.32 + (a.three - 50) * 0.003 - (d - 50) * 0.0026;
+      p = 0.32 + (a.three - 50) * 0.003 - (d - 50) * perimK + (bigOnSmall ? MISMATCH : 0);
       foulP = 0.016;
       blockP = 0.008;
     } else if (type === 'mid') {
       const d = defending(matchup, 'perim');
-      p = 0.39 + (a.mid - 50) * 0.003 - (d - 50) * 0.0026;
+      p = 0.39 + (a.mid - 50) * 0.003 - (d - 50) * perimK + (bigOnSmall ? MISMATCH : 0);
       foulP = 0.07;
       blockP = 0.03;
     } else {
-      const d = (defending(matchup, 'int') + defending(rimProtector, 'int')) / 2 + (zone ? 3 : 0);
+      const own = zone ? 0.5 : 0.6;
+      const d = defending(matchup, 'int') * own + defending(rimProtector, 'int') * (1 - own) + (zone ? 3 : 0);
       const size = (heightRating(shooter.p.heightCm, shooter.p.wingspanCm) - 50) * 0.0007 + (a.strength - matchup.p.attrs.strength) * 0.0006;
-      p = 0.54 + (finishing(a) - 50) * 0.0034 - (d - 50) * 0.003 + size;
+      p = 0.54 + (finishing(a) - 50) * 0.0034 - (d - 50) * 0.003 + size + (smallOnBig ? MISMATCH * 1.2 : 0);
       foulP = 0.25;
       blockP = 0.07 * (rimProtector.p.attrs.block / 55);
     }
     p += planEffect(plan, planQ, type, stopId, shooter.p.id);
+    // A heavier load than usual: the defence keys on him and he forces shots.
+    p -= clamp((load(shooter) - 1) * OVERLOAD, 0, 0.06);
+    // Plays designed to attack the weak defender create a slightly better look.
+    if (op?.attackPlayerId && matchup.p.id === op.attackPlayerId) p += ATTACK_SHOT;
+    // A shot taken outside a player's comfort zone because the coach asked for it.
+    const asked = op?.roles?.[shooter.p.id]?.zone;
+    // The defence reads a predictable plan a little; a zone he is poor at costs more.
+    if (asked && asked !== 'auto' && asked === type) p -= PREDICTABLE + FORCED_ZONE * zoneDiscomfort(shooter.p, type);
     p *= fatigueF(shooter);
     p += (a.offIq - 50) * 0.0006;
     if (clutch) p += (shooter.p.traits.composure - 0.5) * 0.05;
@@ -649,6 +692,32 @@ function planEffect(plan: MatchPlan | undefined, q: number, type: ShotType, stop
   return d;
 }
 
+/** Make chance gained against a defender two positions off (a guard on a centre or the reverse). */
+const MISMATCH = 0.025;
+
+// Offensive plan.
+const VOLUME_HIGH = 1.5;
+const VOLUME_LOW = 0.6;
+const FOCUS_USAGE = 1.4;
+const ATTACK_USAGE = 1.35;
+const ATTACK_SHOT = 0.012;
+const CLOSER_USAGE = 6;
+/** Make chance lost per unit of extra load (1.5x usage -> -1.5 %). */
+const OVERLOAD = 0.02;
+const ZONE_MORE = 1.7;
+const ZONE_LESS = 0.75;
+/** Up to this much make chance lost when a player is pushed to a zone he is poor at. */
+const FORCED_ZONE = 0.05;
+const PREDICTABLE = 0.012;
+
+/** 0 when the zone is the player's strength, up to 1 when he is clearly weak there. */
+function zoneDiscomfort(p: Player, type: ShotType): number {
+  const a = p.attrs;
+  const v = type === 'three' ? a.three : type === 'mid' ? a.mid : finishing(a);
+  const best = Math.max(a.three, a.mid, finishing(a));
+  return clamp((best - v) / 30, 0, 1);
+}
+
 function reboundPower(p: Player): number {
   return p.attrs.rebound * 0.75 + p.attrs.strength * 0.1 + p.attrs.jumping * 0.05 + (heightRating(p.heightCm, p.wingspanCm) - 50) * 0.35 + 5;
 }
@@ -664,11 +733,12 @@ function usage(oc: OnCourt): number {
   return Math.pow(offensiveRating(oc.p.attrs) / 50, 2.2) * fatigueF(oc);
 }
 
-function chooseShot(p: Player, t: Tactics, rng: Rng): ShotType {
+function chooseShot(p: Player, t: Tactics, rng: Rng, zone?: ShotZone): ShotType {
   const a = p.attrs;
-  const wThree = Math.pow(a.three / 50, 2.4) * 0.3 * (t.focus === 'three' ? 1.35 : t.focus === 'inside' ? 0.8 : 1);
-  const wMid = Math.pow(a.mid / 50, 2) * 0.2;
-  const wInside = Math.pow(finishing(a) / 50, 2) * 0.42 * (t.focus === 'inside' ? 1.3 : t.focus === 'three' ? 0.85 : 1);
+  const z = (k: ShotType) => (!zone || zone === 'auto' ? 1 : zone === k ? ZONE_MORE : ZONE_LESS);
+  const wThree = Math.pow(a.three / 50, 2.4) * 0.3 * (t.focus === 'three' ? 1.35 : t.focus === 'inside' ? 0.8 : 1) * z('three');
+  const wMid = Math.pow(a.mid / 50, 2) * 0.2 * z('mid');
+  const wInside = Math.pow(finishing(a) / 50, 2) * 0.42 * (t.focus === 'inside' ? 1.3 : t.focus === 'three' ? 0.85 : 1) * z('inside');
   const i = rng.weightedIndex([wThree, wMid, wInside]);
   return i === 0 ? 'three' : i === 1 ? 'mid' : 'inside';
 }
