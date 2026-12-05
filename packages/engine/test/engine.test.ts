@@ -1,0 +1,220 @@
+import { describe, expect, it } from 'vitest';
+import {
+  Rng,
+  generateLeague,
+  simulateMatch,
+  playToSeasonEnd,
+  runOffseason,
+  rosterOf,
+  listPlayer,
+  placeBid,
+  acceptBid,
+  MarketError,
+  takeOverTeam,
+  scoutedPotential,
+  createWorld,
+  applyPromotionRelegation,
+  playWorldDay,
+  sortedStandings,
+  type League,
+} from '../src/index.js';
+import { endSeason } from '../src/season/season.js';
+
+const smallLeague = (seed = 3): League => generateLeague({ seed });
+
+describe('rng', () => {
+  it('is deterministic and serialisable', () => {
+    const a = Rng.fromSeed(99);
+    const seq = [a.next(), a.next(), a.next()];
+    const b = Rng.fromSeed(99);
+    expect([b.next(), b.next(), b.next()]).toEqual(seq);
+    const state = { ...a.state };
+    const c = new Rng(state);
+    expect(c.next()).toEqual(a.next());
+  });
+});
+
+describe('generator', () => {
+  it('builds 16 clubs with 14 fictional players each and unique ids', () => {
+    const lg = smallLeague();
+    expect(lg.teams).toHaveLength(16);
+    for (const t of lg.teams) expect(rosterOf(lg, t.id)).toHaveLength(14);
+    const ids = Object.keys(lg.players);
+    expect(new Set(ids).size).toBe(ids.length);
+    const ovrs = Object.values(lg.players).filter((p) => p.status === 'roster').map((p) => p.ovr);
+    expect(Math.max(...ovrs)).toBeLessThanOrEqual(90);
+    expect(Math.min(...ovrs)).toBeGreaterThanOrEqual(15);
+    for (const p of Object.values(lg.players)) expect(p.pot).toBeGreaterThanOrEqual(p.ovr);
+  });
+
+  it('is reproducible from the seed', () => {
+    const a = smallLeague(11);
+    const b = smallLeague(11);
+    expect(JSON.stringify(a)).toEqual(JSON.stringify(b));
+  });
+});
+
+describe('schedule', () => {
+  it('double round robin: every pair meets home and away, one game per club per round', () => {
+    const lg = smallLeague();
+    expect(lg.schedule).toHaveLength(16 * 15);
+    const pairs = new Map<string, number>();
+    for (const g of lg.schedule) pairs.set(`${g.homeId}>${g.awayId}`, (pairs.get(`${g.homeId}>${g.awayId}`) ?? 0) + 1);
+    for (const a of lg.teams)
+      for (const b of lg.teams) if (a !== b) expect(pairs.get(`${a.id}>${b.id}`)).toBe(1);
+    const rounds = new Map<number, string[]>();
+    for (const g of lg.schedule) rounds.set(g.round, [...(rounds.get(g.round) ?? []), g.homeId, g.awayId]);
+    expect(rounds.size).toBe(30);
+    for (const ids of rounds.values()) expect(new Set(ids).size).toBe(16);
+  });
+});
+
+describe('match simulation', () => {
+  const lg = smallLeague(5);
+  const input = (i: number) => {
+    const t = lg.teams[i]!;
+    return { team: t, players: t.rotation.map((id) => lg.players[id]!), tactics: t.tactics };
+  };
+
+  it('box score adds up to the final score and minutes to 200 per team', () => {
+    const rng = Rng.fromSeed(1);
+    for (let g = 0; g < 30; g++) {
+      const r = simulateMatch(input(g % 16), input((g + 3) % 16), rng, { home: 0 });
+      for (const side of [0, 1] as const) {
+        const lines = Object.values(r.box[side]);
+        const pts = lines.reduce((s, l) => s + l.pts, 0);
+        expect(pts).toBe(r.score[side]);
+        const min = lines.reduce((s, l) => s + l.min, 0);
+        expect(min).toBeCloseTo(200 + r.overtimes * 25, -0.5);
+        for (const l of lines) {
+          expect(l.fgm).toBeLessThanOrEqual(l.fga);
+          expect(l.tpm).toBeLessThanOrEqual(l.tpa);
+          expect(l.ftm).toBeLessThanOrEqual(l.fta);
+          expect(l.pts).toBe(2 * (l.fgm - l.tpm) + 3 * l.tpm + l.ftm);
+        }
+      }
+      expect(r.score[0]).not.toBe(r.score[1]);
+    }
+  });
+
+  it('same seed gives the same game', () => {
+    const a = simulateMatch(input(0), input(1), Rng.fromSeed(7));
+    const b = simulateMatch(input(0), input(1), Rng.fromSeed(7));
+    expect(a.score).toEqual(b.score);
+  });
+
+  it('a much stronger team wins most games', () => {
+    const rng = Rng.fromSeed(2);
+    const strong = input(0);
+    const weak = input(1);
+    for (const p of strong.players) for (const k of Object.keys(p.attrs) as (keyof typeof p.attrs)[]) p.attrs[k] = Math.min(99, p.attrs[k] + 15);
+    let wins = 0;
+    for (let i = 0; i < 40; i++) {
+      const r = simulateMatch(strong, weak, rng, { home: null });
+      if (r.score[0] > r.score[1]) wins++;
+    }
+    expect(wins).toBeGreaterThan(32);
+  });
+});
+
+describe('season and off-season', () => {
+  it('plays a full season with playoffs and a valid off-season', () => {
+    const lg = smallLeague(8);
+    const summary = playToSeasonEnd(lg);
+    expect(summary.championId).toBeTruthy();
+    for (const r of Object.values(lg.standings)) expect(r.w + r.l).toBe(30);
+    const ages = new Map(Object.values(lg.players).map((p) => [p.id, p.age]));
+    runOffseason(lg);
+    expect(lg.season).toBe(2);
+    expect(lg.phase).toBe('regular');
+    for (const t of lg.teams) {
+      const n = rosterOf(lg, t.id).length;
+      expect(n).toBeGreaterThanOrEqual(13);
+      expect(n).toBeLessThanOrEqual(15);
+    }
+    for (const p of Object.values(lg.players)) {
+      const before = ages.get(p.id);
+      if (before !== undefined) expect(p.age).toBe(before + 1);
+    }
+  }, 30_000);
+});
+
+describe('fairness', () => {
+  it('scouted potential is within the stated error and never uses more than ±8', () => {
+    const lg = smallLeague(4);
+    const t = lg.teams[0]!;
+    for (const p of Object.values(lg.players)) {
+      const est = scoutedPotential(t, p);
+      expect(Math.abs(est - p.pot)).toBeLessThanOrEqual(8 + Math.max(0, p.ovr - (p.pot - 8)));
+    }
+  });
+});
+
+describe('transfer market', () => {
+  it('human seller: listing, bids, minimum price between humans, sale', () => {
+    const lg = smallLeague(9);
+    const [a, b] = lg.teams as [League['teams'][0], League['teams'][0]];
+    takeOverTeam(lg, a.id, 'user-1', { name: 'Vilkai', abbrev: 'VIL', colors: ['#000', '#fff'] });
+    takeOverTeam(lg, b.id, 'user-2', { name: 'Ereliai', abbrev: 'ERE', colors: ['#111', '#eee'] });
+    expect(a.name).toBe('Vilkai');
+    const player = rosterOf(lg, a.id).sort((x, y) => y.ovr - x.ovr)[5]!;
+    const listing = listPlayer(lg, a.id, player.id, 1);
+    // Price floor for sales between humans.
+    expect(listing.askingPrice).toBeGreaterThanOrEqual(Math.round(player.marketValue * 0.5));
+    b.finances.cash = 50_000_000;
+    b.finances.lastSeasonRevenue = 20_000_000; // plenty of wage room
+    expect(() => placeBid(lg, listing.id, b.id, Math.round(player.marketValue * 0.3))).toThrow(MarketError);
+    placeBid(lg, listing.id, b.id, player.marketValue);
+    const rng = Rng.fromSeed(1);
+    const fee = player.marketValue;
+    const cashBefore = a.finances.cash;
+    const ok = acceptBid(lg, listing.id, b.id, rng);
+    if (ok) {
+      expect(player.teamId).toBe(b.id);
+      expect(a.finances.cash).toBe(cashBefore + fee);
+      expect(lg.transfers.at(-1)?.fee).toBe(fee);
+    } else {
+      // The player may refuse personal terms; then nothing changes hands.
+      expect(player.teamId).toBe(a.id);
+      expect(a.finances.cash).toBe(cashBefore);
+    }
+    expect(lg.listings).toHaveLength(0);
+  });
+
+  it('a club over its wage budget cannot bid', () => {
+    const lg = smallLeague(12);
+    const [a, b] = lg.teams as [League['teams'][0], League['teams'][0]];
+    const player = rosterOf(lg, a.id)[3]!;
+    const listing = listPlayer(lg, a.id, player.id, player.marketValue);
+    b.finances.cash = 50_000_000;
+    b.finances.lastSeasonRevenue = 100_000; // tiny budget
+    expect(() => placeBid(lg, listing.id, b.id, player.marketValue)).toThrow(/wage budget/);
+  });
+
+  it('a person can manage only one club per league', () => {
+    const lg = smallLeague(10);
+    takeOverTeam(lg, lg.teams[0]!.id, 'u', { name: 'X', abbrev: 'X', colors: ['#000', '#fff'] });
+    expect(() => takeOverTeam(lg, lg.teams[1]!.id, 'u', { name: 'Y', abbrev: 'Y', colors: ['#000', '#fff'] })).toThrow();
+  });
+});
+
+describe('division pyramid', () => {
+  it('relegates the bottom two of a group and promotes each lower group winner', () => {
+    const world = createWorld(3, 2);
+    expect(world.divisions.map((d) => d.league.teams.length)).toEqual([16, 16, 16]);
+    // Fake a finished season quickly: play a few days then close the books.
+    for (let i = 0; i < 3; i++) playWorldDay(world);
+    const top = world.divisions[0]!.league;
+    const last2 = sortedStandings(top).slice(-2).map((r) => r.teamId);
+    const winners = world.divisions.slice(1).map((d) => sortedStandings(d.league)[0]!.teamId);
+    for (const d of world.divisions) endSeason(d.league);
+    const moved = applyPromotionRelegation(world);
+    expect(moved).toHaveLength(4);
+    for (const id of winners) expect(top.teams.some((t) => t.id === id)).toBe(true);
+    for (const id of last2) expect(top.teams.some((t) => t.id === id)).toBe(false);
+    expect(world.divisions.map((d) => d.league.teams.length)).toEqual([16, 16, 16]);
+    // Squads travel with their club.
+    for (const d of world.divisions)
+      for (const p of Object.values(d.league.players)) if (p.teamId) expect(d.league.teams.some((t) => t.id === p.teamId)).toBe(true);
+  }, 30_000);
+});

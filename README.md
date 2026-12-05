@@ -1,0 +1,40 @@
+# Basketbam GM
+
+Original online multiplayer basketball general-manager game (working title).
+Fictional players and clubs; AI clubs fill every empty slot and are taken over by new managers.
+
+This repository currently holds **phase 0: the game engine** (`packages/engine`), a pure
+TypeScript package with no UI and no database. The server and the browser client will use it.
+
+## What the engine does
+
+| Area | Where | Notes |
+| --- | --- | --- |
+| Player model | `src/types.ts`, `src/ratings.ts` | 18 attributes (physical, shooting, playmaking, defence, rebounding), height + wingspan, 6 hidden traits, position-weighted OVR, hidden potential, info badges |
+| Generator | `src/generator.ts`, `src/names.ts` | Fictional names and invented cities, 14-man rosters, academies, free-agent pool, reproducible from a seed |
+| Match simulation | `src/match/simulate.ts` | Possession by possession: turnovers, shot choice, assists, blocks, fouls and free throws, rebounds, fatigue and substitutions, overtime, box score and optional play-by-play events |
+| Season | `src/season/*` | Round-robin schedule, standings, best-of-3 playoffs (top division), weekly development, injuries, finances per game day |
+| Off-season | `src/season/offseason.ts` | Contract extensions and expiry, development and ageing, retirements, academy intake, foreign imports (no draft), transfer window, trades, free agency |
+| Market | `src/market/*` | Automatic market value (level, upside, age, form, contract, comparable sales), listings with bids, personal terms, minimum price between human clubs |
+| AI clubs | `src/ai/*` | Rule-based (no LLM): strategy (contend / balanced / rebuild), rotation and tactics, selling and bidding, trades, free agency, academy promotions and investment. AI never reads hidden potential; it uses a scouting estimate with error, like people do |
+| Finances | `src/finance.ts` | Tickets, food, merchandise, TV, sponsors with bonus goals, fans and mood, wage budget rule (wages at most 70 % of last season's revenue) |
+| Division pyramid | `src/world.ts` | Top league, A lyga (2 groups), B divizionas (4 groups)..., 16 clubs per group, bottom 2 drop, group winners go up, new tiers can be added |
+| Takeover | `src/league.ts` | A person takes over an AI club (new name, colours) and inherits everything |
+
+All balance numbers live in `src/constants.ts` and the `LeagueConfig` / `WorldConfig` objects, so formats can change without code changes.
+
+## Commands
+
+```bash
+npm install
+npm test                 # unit tests (vitest)
+npm run typecheck
+npm run sim -- --seasons 20 --leagues 3 --json reports/balance.json   # balance check over many seasons
+npm run sim:world -w @basketbam/engine -- --seasons 5 --tiers 3          # division pyramid
+```
+
+## Design rules
+
+- Original design. Ideas from the genre are fine; code, formulas, names, data and art from other games are not copied.
+- Everything is deterministic from a seed and the whole league state is plain JSON, so the server can save and resume it.
+- AI clubs follow exactly the rules human clubs follow.

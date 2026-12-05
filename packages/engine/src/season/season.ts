@@ -1,0 +1,259 @@
+import { Rng } from '../rng.js';
+import type { League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team } from '../types.js';
+import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/simulate.js';
+import { addStats, emptyStats } from '../stats.js';
+import { homeGameRevenue, settleSeasonFinances, updateMood } from '../finance.js';
+import { WEEKLY_SHARE, developPlayer, injuryChance, injuryLength } from '../progression.js';
+import { autoRotation, autoTactics, rosterOf } from '../ai/rotation.js';
+import { runAiTransferWindow } from '../ai/market.js';
+import { runAiTrades } from '../ai/trades.js';
+import { fillMinimumRosters, runFreeAgency } from '../ai/freeAgency.js';
+import { refreshMarketValues } from '../market/value.js';
+import { roundCount } from './schedule.js';
+import { sortedStandings } from './standings.js';
+
+export function rngOf(league: League): Rng {
+  return new Rng(league.rng);
+}
+
+export function teamOf(league: League, id: string): Team {
+  const t = league.teams.find((x) => x.id === id);
+  if (!t) throw new Error(`team ${id} missing`);
+  return t;
+}
+
+function matchInput(league: League, team: Team): MatchTeamInput {
+  // AI clubs (and, later, inactive humans via the assistant) refresh the rotation before every game.
+  if (team.controller === 'ai') autoRotation(league, team);
+  const players = team.rotation
+    .map((id) => league.players[id])
+    .filter((p): p is Player => p !== undefined && p.teamId === team.id && p.status === 'roster' && p.injuryGames === 0);
+  // Safety: a human rotation may be stale; append missing healthy players.
+  for (const p of rosterOf(league, team.id)) if (p.injuryGames === 0 && !players.includes(p)) players.push(p);
+  return { team, players, tactics: team.tactics };
+}
+
+export interface PlayedGame {
+  game: ScheduledGame;
+  result: MatchResult;
+}
+
+export function playGame(league: League, game: ScheduledGame, rng: Rng, log = false): PlayedGame {
+  const home = teamOf(league, game.homeId);
+  const away = teamOf(league, game.awayId);
+  const hi = matchInput(league, home);
+  const ai = matchInput(league, away);
+  const result = simulateMatch(hi, ai, rng, { home: 0, log });
+  const attendance = homeGameRevenue(league, home, away, game.playoff);
+  game.result = { homeScore: result.score[0], awayScore: result.score[1], overtimes: result.overtimes, attendance };
+
+  // Player stats, injuries.
+  for (const [side, box] of result.box.entries()) {
+    for (const [pid, line] of Object.entries(box)) {
+      const p = league.players[pid];
+      if (!p) continue;
+      if (!game.playoff) addStats(p.stats, line);
+      if (line.min > 0 && rng.chance(injuryChance(line.min, p.age, p.traits.injuryProne))) p.injuryGames = injuryLength(rng);
+    }
+    void side;
+  }
+
+  if (!game.playoff) {
+    const hs = league.standings[home.id];
+    const as = league.standings[away.id];
+    if (hs && as) {
+      hs.pf += result.score[0];
+      hs.pa += result.score[1];
+      as.pf += result.score[1];
+      as.pa += result.score[0];
+      if (result.score[0] > result.score[1]) {
+        hs.w++;
+        as.l++;
+      } else {
+        as.w++;
+        hs.l++;
+      }
+    }
+  }
+  const margin = result.score[0] - result.score[1];
+  updateMood(home, margin > 0, margin);
+  updateMood(away, margin < 0, -margin);
+  return { game, result };
+}
+
+/** Injured players heal one game per team game played. */
+function healTeams(league: League, teamIds: string[]): void {
+  const set = new Set(teamIds);
+  for (const p of Object.values(league.players)) {
+    if (p.injuryGames > 0 && p.teamId && set.has(p.teamId)) p.injuryGames -= 1;
+  }
+}
+
+/** Play the next regular-season round (one "game day"). */
+export function playRound(league: League): PlayedGame[] {
+  if (league.phase !== 'regular') throw new Error('not in regular season');
+  const rng = rngOf(league);
+  const games = league.schedule.filter((g) => !g.playoff && g.round === league.round);
+  const played = games.map((g) => playGame(league, g, rng));
+  healTeams(league, games.flatMap((g) => [g.homeId, g.awayId]));
+  if (league.round === league.config.midSeasonWindowRound) {
+    refreshMarketValues(league);
+    runAiTransferWindow(league, rng);
+    runAiTrades(league, rng, 8);
+    runFreeAgency(league, rng, 2);
+    fillMinimumRosters(league);
+  }
+  league.round += 1;
+  if (league.round % league.config.progressionEveryRounds === 0) weeklyDevelopment(league, rng);
+  if (league.round % 5 === 0) refreshMarketValues(league);
+  if (league.round >= roundCount(league)) startPlayoffs(league);
+  return played;
+}
+
+/** Small in-season development step for everyone (ratings change during the season too). */
+export function weeklyDevelopment(league: League, rng: Rng): void {
+  for (const p of Object.values(league.players)) {
+    if (p.status === 'retired') continue;
+    developPlayer(p, rng, p.stats.min * 2, 0, WEEKLY_SHARE, false);
+  }
+}
+
+export function startPlayoffs(league: League): void {
+  league.playoffs = [];
+  if (league.config.playoffTeams < 2) {
+    // No playoffs in this division: the table decides.
+    endSeason(league);
+    return;
+  }
+  league.phase = 'playoffs';
+  const seeds = sortedStandings(league)
+    .slice(0, league.config.playoffTeams)
+    .map((r) => r.teamId);
+  league.playoffs = [];
+  const n = seeds.length;
+  // Bracket order keeps 1 and 2 apart until the final: 1v8, 4v5, 2v7, 3v6.
+  const order = bracketOrder(n);
+  for (let i = 0; i < order.length; i += 2) {
+    league.playoffs.push({ round: 0, highSeedId: seeds[order[i] as number] as string, lowSeedId: seeds[order[i + 1] as number] as string, highWins: 0, lowWins: 0, winnerId: null });
+  }
+}
+
+function bracketOrder(n: number): number[] {
+  let order = [0, 1];
+  while (order.length < n) {
+    const size = order.length * 2;
+    order = order.flatMap((s) => [s, size - 1 - s]);
+  }
+  return order;
+}
+
+/** Play one playoff game day: one game in every unfinished series. */
+export function playPlayoffDay(league: League): void {
+  if (league.phase !== 'playoffs') throw new Error('not in playoffs');
+  const rng = rngOf(league);
+  const currentRound = Math.max(...league.playoffs.map((s) => s.round));
+  const active = league.playoffs.filter((s) => s.round === currentRound && !s.winnerId);
+  const need = league.config.playoffWinsNeeded;
+  for (const s of active) {
+    const gameNo = s.highWins + s.lowWins;
+    const highHome = gameNo % 2 === 0; // games 1, 3, 5 at the higher seed
+    const g: ScheduledGame = {
+      id: `S${league.season}P${currentRound}${s.highSeedId}${gameNo}`,
+      round: currentRound,
+      homeId: highHome ? s.highSeedId : s.lowSeedId,
+      awayId: highHome ? s.lowSeedId : s.highSeedId,
+      playoff: true,
+      result: null,
+    };
+    league.schedule.push(g);
+    const { result } = playGame(league, g, rng);
+    const homeWon = result.score[0] > result.score[1];
+    const highWon = homeWon === highHome;
+    if (highWon) s.highWins++;
+    else s.lowWins++;
+    if (s.highWins >= need) s.winnerId = s.highSeedId;
+    if (s.lowWins >= need) s.winnerId = s.lowSeedId;
+    healTeams(league, [s.highSeedId, s.lowSeedId]);
+  }
+  const roundSeries = league.playoffs.filter((s) => s.round === currentRound);
+  if (roundSeries.every((s) => s.winnerId)) {
+    if (roundSeries.length === 1) {
+      endSeason(league);
+      return;
+    }
+    const seedRank = new Map(sortedStandings(league).map((r, i) => [r.teamId, i]));
+    for (let i = 0; i < roundSeries.length; i += 2) {
+      const w1 = (roundSeries[i] as PlayoffSeries).winnerId as string;
+      const w2 = (roundSeries[i + 1] as PlayoffSeries).winnerId as string;
+      const [hi, lo] = (seedRank.get(w1) ?? 0) <= (seedRank.get(w2) ?? 0) ? [w1, w2] : [w2, w1];
+      league.playoffs.push({ round: currentRound + 1, highSeedId: hi, lowSeedId: lo, highWins: 0, lowWins: 0, winnerId: null });
+    }
+  }
+}
+
+function leagueAverages(league: League): Record<string, number> {
+  const tot: StatLine = emptyStats();
+  for (const p of Object.values(league.players)) addStats(tot, p.stats);
+  const games = league.schedule.filter((g) => !g.playoff && g.result).length;
+  const teamGames = Math.max(1, games * 2);
+  const homeWins = league.schedule.filter((g) => !g.playoff && g.result && g.result.homeScore > g.result.awayScore).length;
+  const ots = league.schedule.filter((g) => !g.playoff && g.result && g.result.overtimes > 0).length;
+  return {
+    games,
+    ptsPerTeamGame: tot.pts / teamGames,
+    fgPct: tot.fgm / Math.max(1, tot.fga),
+    tpPct: tot.tpm / Math.max(1, tot.tpa),
+    ftPct: tot.ftm / Math.max(1, tot.fta),
+    tpaPerTeamGame: tot.tpa / teamGames,
+    ftaPerTeamGame: tot.fta / teamGames,
+    rebPerTeamGame: (tot.orb + tot.drb) / teamGames,
+    orbShare: tot.orb / Math.max(1, tot.orb + tot.drb),
+    astPerTeamGame: tot.ast / teamGames,
+    tovPerTeamGame: tot.tov / teamGames,
+    stlPerTeamGame: tot.stl / teamGames,
+    blkPerTeamGame: tot.blk / teamGames,
+    pfPerTeamGame: tot.pf / teamGames,
+    homeWinPct: homeWins / Math.max(1, games),
+    overtimePct: ots / Math.max(1, games),
+  };
+}
+
+export function endSeason(league: League): SeasonSummary {
+  const final = league.playoffs.find((s) => s.round === Math.max(...league.playoffs.map((x) => x.round)));
+  const standings = sortedStandings(league);
+  const championId = final?.winnerId ?? standings[0]?.teamId ?? '';
+  const runnerUpId = final ? (final.winnerId === final.highSeedId ? final.lowSeedId : final.highSeedId) : (standings[1]?.teamId ?? '');
+  const playoffTeams = new Set(league.playoffs.flatMap((s) => [s.highSeedId, s.lowSeedId]));
+  // Without playoffs, the top quarter of the table counts as a "playoff" finish for sponsors and fans.
+  if (league.playoffs.length === 0) standings.slice(0, Math.max(1, Math.floor(standings.length / 4))).forEach((r) => playoffTeams.add(r.teamId));
+  for (const team of league.teams) {
+    const rank = standings.findIndex((r) => r.teamId === team.id);
+    settleSeasonFinances(league, team, rank, playoffTeams.has(team.id));
+  }
+  const seasonTransfers = league.transfers.filter((t) => t.season === league.season);
+  const summary: SeasonSummary = {
+    season: league.season,
+    championId,
+    runnerUpId,
+    standings: standings.map((r) => ({ ...r })),
+    leagueAverages: leagueAverages(league),
+    transfers: seasonTransfers.filter((t) => t.kind === 'transfer').length,
+    trades: seasonTransfers.filter((t) => t.kind === 'trade').length,
+    freeAgentSignings: seasonTransfers.filter((t) => t.kind === 'freeAgent').length,
+  };
+  league.history.push(summary);
+  for (const p of Object.values(league.players)) {
+    if (p.stats.gp > 0) p.history.push({ season: league.season, teamId: p.teamId, ovr: p.ovr, stats: p.stats });
+  }
+  league.phase = 'offseason';
+  return summary;
+}
+
+/** Convenience: play the remaining regular season and playoffs. */
+export function playToSeasonEnd(league: League): SeasonSummary {
+  while (league.phase === 'regular') playRound(league);
+  while (league.phase === 'playoffs') playPlayoffDay(league);
+  return league.history[league.history.length - 1] as SeasonSummary;
+}
+
+export { autoTactics };

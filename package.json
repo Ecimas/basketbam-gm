@@ -1,0 +1,12 @@
+{
+  "name": "basketbam-gm",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "npm run test -w @basketbam/engine",
+    "typecheck": "npm run typecheck -w @basketbam/engine",
+    "sim": "npm run sim -w @basketbam/engine --",
+    "sim:world": "npm run sim:world -w @basketbam/engine --"
+  }
+}

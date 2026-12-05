@@ -1,0 +1,319 @@
+import type { RngState } from './rng.js';
+
+export const POSITIONS = ['PG', 'SG', 'SF', 'PF', 'C'] as const;
+export type Position = (typeof POSITIONS)[number];
+
+/**
+ * 18 visible attributes (1-100), in five groups. Height and wingspan are
+ * stored in centimetres on the player and turned into a rating when needed.
+ */
+export const ATTRIBUTE_KEYS = [
+  // Physical
+  'strength',
+  'speed',
+  'jumping',
+  'stamina',
+  // Shooting
+  'inside', // finishing at the rim and in the post
+  'dunk',
+  'mid',
+  'three',
+  'ft',
+  // Playmaking
+  'handling',
+  'passing',
+  'offIq',
+  // Defence
+  'perimDef',
+  'intDef',
+  'steal',
+  'block',
+  'defIq',
+  // Rebounding (one attribute; works a little weaker on offence)
+  'rebound',
+] as const;
+
+export const ATTRIBUTE_GROUPS: Record<string, readonly AttributeKey[]> = {
+  physical: ['strength', 'speed', 'jumping', 'stamina'],
+  shooting: ['inside', 'dunk', 'mid', 'three', 'ft'],
+  playmaking: ['handling', 'passing', 'offIq'],
+  defense: ['perimDef', 'intDef', 'steal', 'block', 'defIq'],
+  rebounding: ['rebound'],
+};
+export type AttributeKey = (typeof ATTRIBUTE_KEYS)[number];
+export type Attributes = Record<AttributeKey, number>;
+
+export interface StatLine {
+  gp: number;
+  gs: number;
+  min: number;
+  pts: number;
+  fgm: number;
+  fga: number;
+  tpm: number;
+  tpa: number;
+  ftm: number;
+  fta: number;
+  orb: number;
+  drb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  tov: number;
+  pf: number;
+  pm: number;
+}
+
+export interface Contract {
+  /** Euros per season. */
+  salary: number;
+  /** Seasons remaining including the current one. */
+  yearsLeft: number;
+}
+
+export interface Traits {
+  /** Faster development. */
+  workEthic: number;
+  /** Steadies team-mates: fewer turnovers when on court. */
+  leadership: number;
+  /** Prefers to stay; cheaper to extend. */
+  loyalty: number;
+  /** Desire to win: wants a successful club and minutes. */
+  ambition: number;
+  /** Performance in close games late on. */
+  composure: number;
+  /** Injury tendency. */
+  injuryProne: number;
+}
+
+export type PlayerStatus = 'roster' | 'academy' | 'freeAgent' | 'retired';
+
+export interface PlayerSeasonRecord {
+  season: number;
+  teamId: string | null;
+  ovr: number;
+  stats: StatLine;
+}
+
+export interface Player {
+  id: string;
+  firstName: string;
+  lastName: string;
+  age: number;
+  heightCm: number;
+  wingspanCm: number;
+  position: Position;
+  attrs: Attributes;
+  /** Overall rating, derived from attributes and position. */
+  ovr: number;
+  /** HIDDEN true potential. Never shown to humans or read by AI decisions directly. */
+  pot: number;
+  status: PlayerStatus;
+  teamId: string | null;
+  contract: Contract | null;
+  /** Games left out injured. */
+  injuryGames: number;
+  /** HIDDEN character traits, 0..1. */
+  traits: Traits;
+  popularity: number;
+  /** Team whose academy produced the player, if any. */
+  academyTeamId: string | null;
+  marketValue: number;
+  /** Free agents: rounds spent unsigned, lowers their demands. */
+  faRounds: number;
+  stats: StatLine;
+  history: PlayerSeasonRecord[];
+}
+
+export type Pace = 'slow' | 'normal' | 'fast';
+export type OffenseFocus = 'balanced' | 'three' | 'inside';
+export type DefenseScheme = 'man' | 'zone';
+
+export interface Tactics {
+  pace: Pace;
+  focus: OffenseFocus;
+  defense: DefenseScheme;
+}
+
+export type TeamStrategy = 'contend' | 'balanced' | 'rebuild';
+
+export interface AiPersonality {
+  /** 0..1: willingness to overpay and gamble. */
+  risk: number;
+  /** 0..1: preference for young players / academy. */
+  youth: number;
+  /** 0..1: how hard it tries to keep costs down. */
+  frugal: number;
+}
+
+export interface SponsorDeal {
+  slot: SponsorSlot;
+  company: string;
+  fixed: number;
+  bonus: number;
+  bonusGoal: SponsorGoal;
+  yearsLeft: number;
+}
+export type SponsorSlot = 'main' | 'jersey' | 'arena' | 'minor';
+export type SponsorGoal = 'playoffs' | 'winPct60' | 'top4';
+
+export interface TeamFinances {
+  cash: number;
+  ticketPrice: number;
+  arenaCapacity: number;
+  fans: number;
+  /** 0..100 */
+  mood: number;
+  followers: number;
+  academyLevel: number;
+  sponsors: SponsorDeal[];
+  seasonRevenue: Record<string, number>;
+  seasonExpenses: Record<string, number>;
+  /** Total revenue of the previous season; drives the wage budget rule. */
+  lastSeasonRevenue: number;
+  /** Size of the club's natural market; fan numbers drift back towards it. */
+  baseFans: number;
+}
+
+export interface Team {
+  id: string;
+  city: string;
+  name: string;
+  abbrev: string;
+  colors: [string, string];
+  controller: 'ai' | 'human';
+  ownerUserId: string | null;
+  personality: AiPersonality;
+  strategy: TeamStrategy;
+  tactics: Tactics;
+  /** Player ids in rotation order: 0-4 starters, 5-9 main bench, rest deep bench. */
+  rotation: string[];
+  finances: TeamFinances;
+}
+
+export interface ScheduledGame {
+  id: string;
+  round: number;
+  homeId: string;
+  awayId: string;
+  playoff: boolean;
+  result: GameSummary | null;
+}
+
+export interface GameSummary {
+  homeScore: number;
+  awayScore: number;
+  overtimes: number;
+  attendance: number;
+}
+
+export interface TeamRecord {
+  teamId: string;
+  w: number;
+  l: number;
+  pf: number;
+  pa: number;
+}
+
+export interface RetiredPlayer {
+  id: string;
+  name: string;
+  retiredAfterSeason: number;
+  academyTeamId: string | null;
+  history: PlayerSeasonRecord[];
+}
+
+export interface PlayoffSeries {
+  round: number;
+  highSeedId: string;
+  lowSeedId: string;
+  highWins: number;
+  lowWins: number;
+  winnerId: string | null;
+}
+
+export interface TransferRecord {
+  season: number;
+  round: number;
+  playerId: string;
+  fromTeamId: string | null;
+  toTeamId: string;
+  fee: number;
+  /** Player's model value just before the sale, used for comparable-sale market factor. */
+  valueAtSale: number;
+  ovr: number;
+  age: number;
+  position: Position;
+  kind: 'transfer' | 'trade' | 'freeAgent' | 'academy';
+}
+
+export interface SeasonSummary {
+  season: number;
+  championId: string;
+  runnerUpId: string;
+  standings: TeamRecord[];
+  leagueAverages: Record<string, number>;
+  transfers: number;
+  trades: number;
+  freeAgentSignings: number;
+}
+
+export interface TransferBid {
+  teamId: string;
+  amount: number;
+  round: number;
+}
+
+/** A player put up for sale on the transfer market. */
+export interface TransferListing {
+  id: string;
+  playerId: string;
+  sellerId: string;
+  askingPrice: number;
+  /** Absolute league "tick" (season*100+round) after which bidding closes. */
+  closesAt: number;
+  bids: TransferBid[];
+}
+
+/**
+ * League format. Deliberately data, not code, so the structure can change
+ * (team count, how often teams meet, playoff size and series length).
+ */
+export interface LeagueConfig {
+  teams: number;
+  /** How many times each pair of teams meets in the regular season (home/away alternating). */
+  meetings: number;
+  playoffTeams: number;
+  /** Wins needed to take a playoff series (2 = best of 3). */
+  playoffWinsNeeded: number;
+  /** Regular-season round after which the mid-season transfer window runs. */
+  midSeasonWindowRound: number;
+  /** Weekly development step every N rounds (2 game days a day -> 14 rounds = 1 week). */
+  progressionEveryRounds: number;
+  /** Equal TV money per club in this division (higher divisions earn more). */
+  tvMoney: number;
+}
+
+export type LeaguePhase = 'regular' | 'playoffs' | 'offseason';
+
+export interface League {
+  id: string;
+  name: string;
+  config: LeagueConfig;
+  season: number;
+  phase: LeaguePhase;
+  /** Next regular-season round to play (0-based). */
+  round: number;
+  teams: Team[];
+  players: Record<string, Player>;
+  schedule: ScheduledGame[];
+  playoffs: PlayoffSeries[];
+  standings: Record<string, TeamRecord>;
+  transfers: TransferRecord[];
+  listings: TransferListing[];
+  /** Retired players, moved out of `players` so active lookups stay fast. */
+  retired: RetiredPlayer[];
+  history: SeasonSummary[];
+  rng: RngState;
+  nextId: number;
+}
