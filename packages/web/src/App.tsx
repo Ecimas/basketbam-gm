@@ -20,6 +20,7 @@ import { ReportScreen, SchedulePage } from './screens/Matches';
 import { ClubScreen } from './screens/Club';
 import { YouthPage } from './screens/Youth';
 import { OpponentPage } from './screens/Opponent';
+import { ScoutPage, ScoutReportPage } from './screens/Scout';
 import { PlayerTrainingSheet, StaffSheet, TrainingScreen } from './screens/Training';
 
 const TABS: { id: Tab; key: Key; icon: keyof typeof Icons }[] = [
@@ -166,7 +167,7 @@ export function App() {
       />
     );
 
-  const top = overlays.filter((o) => o.kind === 'player' || o.kind === 'report' || o.kind === 'page').at(-1);
+  const top = overlays.filter((o) => o.kind === 'player' || o.kind === 'report' || o.kind === 'page' || o.kind === 'scoutReport').at(-1);
   const sheet = overlays.at(-1);
 
   return (
@@ -177,10 +178,12 @@ export function App() {
             <div className="main-col">
               {top?.kind === 'player' ? (
                 <PlayerScreen key={top.id} id={top.id} />
+              ) : top?.kind === 'scoutReport' ? (
+                <ScoutReportPage key={top.playerId} playerId={top.playerId} />
               ) : top?.kind === 'report' ? (
                 <ReportScreen key={top.id} id={top.id} />
               ) : top?.kind === 'page' ? (
-                top.page === 'club' ? <ClubScreen /> : top.page === 'training' ? <TrainingScreen /> : top.page === 'youth' ? <YouthPage /> : top.page === 'opponent' ? <OpponentPage /> : <SchedulePage />
+                top.page === 'club' ? <ClubScreen /> : top.page === 'training' ? <TrainingScreen /> : top.page === 'youth' ? <YouthPage /> : top.page === 'opponent' ? <OpponentPage /> : top.page === 'scout' ? <ScoutPage /> : <SchedulePage />
               ) : tab === 'overview' ? (
                 <OverviewScreen />
               ) : tab === 'roster' ? (
@@ -214,7 +217,7 @@ export function App() {
             </nav>
           </div>
         )}
-        {sheet?.kind === 'offer' && <OfferSheet playerId={sheet.playerId} />}
+        {sheet?.kind === 'offer' && <OfferSheet playerId={sheet.playerId} fee={sheet.fee} />}
         {sheet?.kind === 'extend' && <ExtendSheet playerId={sheet.playerId} />}
         {sheet?.kind === 'tactics' && <TacticsSheet />}
         {sheet?.kind === 'starter' && <StarterSheet playerId={sheet.playerId} />}

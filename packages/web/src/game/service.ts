@@ -7,6 +7,9 @@
 import { GameWorld, type ClubSession, type IncomingSaved, type MyOffer, type WorldSave } from '@basketbam/game';
 import type { World } from '@basketbam/engine';
 import type {
+  ScoutDto,
+  ScoutReportDto,
+  ScoutSearchFilter,
   OpponentReportDto,
   GamePlanDto,
   LeagueStatsDto,
@@ -214,6 +217,15 @@ export class GameService {
   }
   setGamePlan(plan: GamePlanDto | null): Promise<ActionResult> {
     return this.act(this.c.setGamePlan(plan));
+  }
+  scout(f: ScoutSearchFilter): ScoutDto {
+    return this.c.scout(f);
+  }
+  scoutReport(playerId: string): ScoutReportDto | null {
+    return this.c.scoutReport(playerId);
+  }
+  scoutFollow(playerId: string, on: boolean): Promise<ActionResult> {
+    return this.act(this.c.scoutFollow(playerId, on));
   }
   setSecondTeam(playerId: string, on: boolean): Promise<ActionResult> {
     return this.act(this.c.setSecondTeam(playerId, on));

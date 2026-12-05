@@ -105,9 +105,14 @@ export function PlayerScreen({ id }: { id: string }) {
       </div>
     </>
   ) : p.loanedOut || p.status === 'retired' ? null : (
-    <button className="btn primary big full" disabled={p.pendingOfferId !== null || p.loan !== null} onClick={() => open({ kind: 'offer', playerId: p.id })}>
-      {p.loan ? t('pl.onLoanNoOffer') : p.pendingOfferId ? t('pl.offerPending') : t('pl.offer')}
-    </button>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <button className="btn primary big full" disabled={p.pendingOfferId !== null || p.loan !== null} onClick={() => open({ kind: 'offer', playerId: p.id })}>
+        {p.loan ? t('pl.onLoanNoOffer') : p.pendingOfferId ? t('pl.offerPending') : t('pl.offer')}
+      </button>
+      <button className="btn full" onClick={() => open({ kind: 'scoutReport', playerId: p.id })}>
+        🔍 {t('sc.open')}
+      </button>
+    </div>
   );
 
   const spot = p.rotationSpot;
@@ -272,8 +277,8 @@ export function PlayerScreen({ id }: { id: string }) {
         </Card>
 
         {p.status !== 'retired' && (
-          <Card title={t('sc.title')}>
-            <div className="small muted">{p.scouting.scout ? t('sc.by', { name: p.scouting.scout, skill: p.scouting.skill }) : t('sc.none')}</div>
+          <Card title={t('scr.title')}>
+            <div className="small muted">{p.scouting.scout ? t('scr.by', { name: p.scouting.scout, skill: p.scouting.skill }) : t('scr.none')}</div>
             <div className="kv">
               <span>{t('sc.pot')}</span>
               <strong>POT {pot} · {p.scouting.potRange > 0 ? t('sc.potPm', { n: p.scouting.potRange }) : t('sc.potExact')}</strong>

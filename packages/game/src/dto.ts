@@ -47,7 +47,8 @@ export interface NewsItem {
     | 'licenceDone'
     | 'retrained'
     | 'trainingCamp'
-    | 'newSeason';
+    | 'newSeason'
+    | 'scoutMoved';
   params: Record<string, string | number>;
 }
 
@@ -778,4 +779,116 @@ export interface LeagueStatsDto {
   minGames: number;
   /** Regular-season games played by the average team. */
   teamGames: number;
+}
+
+// ---------- transfer scouting ----------
+
+export type ScoutGroupKey = 'sht' | 'ins' | 'ply' | 'def' | 'reb';
+
+export interface ScoutSearchFilter {
+  /** 'need': the position the team needs most. */
+  position: Position | 'any' | 'need';
+  minAge: number;
+  maxAge: number;
+  /** Highest fee the club wants to pay (null: no limit). */
+  maxFee: number | null;
+  /** now: best help this season; future: young talents; bargain: worth most for the price. */
+  focus: 'now' | 'future' | 'bargain';
+}
+
+export type ScoutReasonDto =
+  | { key: 'starter'; position: Position; gain: number }
+  | { key: 'rotation'; position: Position; gain: number }
+  | { key: 'depth'; position: Position }
+  | { key: 'fixes'; group: ScoutGroupKey; value: number; team: number }
+  | { key: 'talent'; potLo: number; potHi: number }
+  | { key: 'bargain'; worth: number; price: number }
+  | { key: 'fairPrice' }
+  | { key: 'affordable' }
+  | { key: 'producer'; eff: number }
+  | { key: 'contractEnding' }
+  | { key: 'character'; trait: string };
+
+export type ScoutConcernDto =
+  | { key: 'overpriced'; worth: number; price: number }
+  | { key: 'wages'; demand: number; room: number }
+  | { key: 'aging'; age: number }
+  | { key: 'noUpgrade' }
+  | { key: 'injuryProne' }
+  | { key: 'lazy' }
+  | { key: 'notForSale' }
+  | { key: 'rosterFull' };
+
+export interface ScoutCandidateDto {
+  player: MarketRow;
+  /** 0..100 fit for the team. */
+  fit: number;
+  verdict: 'sign' | 'consider' | 'pass';
+  /** Scout's estimate of what the player is really worth, and its range. */
+  worth: number;
+  worthLo: number;
+  worthHi: number;
+  /** Scout's potential range. */
+  potLo: number;
+  potHi: number;
+  /** The main reason (first one). */
+  reason: ScoutReasonDto | null;
+  following: boolean;
+}
+
+export interface ScoutFollowDto extends ScoutCandidateDto {
+  /** Game days the scout has followed the player. */
+  days: number;
+  ovrThen: number;
+  valueThen: number;
+}
+
+export interface ScoutInfoDto {
+  name: string | null;
+  skill: number;
+  /** +- share the worth estimate may be off on a first look (0.3 = 30%). */
+  firstLookError: number;
+}
+
+export interface ScoutDto {
+  scout: ScoutInfoDto;
+  /** Positions the team needs most (first = most). */
+  needPositions: Position[];
+  weakGroups: ScoutGroupKey[];
+  results: ScoutCandidateDto[];
+  /** How many the scout brings back from one search. */
+  resultMax: number;
+  /** Players the scout looked through. */
+  looked: number;
+  following: ScoutFollowDto[];
+  followMax: number;
+}
+
+export interface ScoutReportDto {
+  player: MarketRow;
+  scout: ScoutInfoDto;
+  fit: number;
+  verdict: 'sign' | 'consider' | 'pass';
+  reasons: ScoutReasonDto[];
+  concerns: ScoutConcernDto[];
+  potLo: number;
+  potHi: number;
+  worth: number;
+  worthLo: number;
+  worthHi: number;
+  /** +- share the worth estimate may be off now. */
+  worthError: number;
+  /** Character bands, null when the scout cannot read it yet. */
+  traits: { key: string; level: 'low' | 'mid' | 'high' }[] | null;
+  /** Scout skill needed to read character (following helps). */
+  traitSkillNeeded: number;
+  /** Player's skill groups next to the team's top-eight average. */
+  groups: { key: ScoutGroupKey; player: number; team: number }[];
+  askingFee: number | null;
+  salaryDemand: number;
+  suggestedFee: number | null;
+  following: { days: number; ovrThen: number; valueThen: number; worthThen: number } | null;
+  followCount: number;
+  followMax: number;
+  own: boolean;
 }

@@ -19,6 +19,9 @@ export function MarketScreen() {
     <>
       {team ? <TopBar team={team} title={t('mk.title')} /> : <TopBar title={t('mk.title')} />}
       <main className="content">
+        <button className="btn full" onClick={() => open({ kind: 'page', page: 'scout' })}>
+          🔍 {t('sc.marketLink')}
+        </button>
         <div className="full" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="seg">
             {(['all', 'freeAgents'] as const).map((s) => (
