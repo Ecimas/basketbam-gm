@@ -89,6 +89,7 @@ import type {
   PlayerRow,
   RosterRow,
   RosterSkills,
+  PlayerReport,
   RosterDto,
   StandingRow,
   StandingsDto,
@@ -731,6 +732,30 @@ export class ClubSession {
     };
   }
 
+  /** The coaches' view of a player: career direction, and character for own players. */
+  private reportOf(p: Player): PlayerReport {
+    const age = p.age;
+    const pot = scoutedPotential(this.myTeam, p);
+    const outlook: PlayerReport['outlook'] =
+      age < 28 ? (pot - p.ovr >= 4 ? 'grow' : 'nearPeak') : age < 31 ? 'peak' : age < 33 ? 'decline' : 'declineFast';
+    const known = p.teamId === this.m.teamId;
+    const traits: PlayerReport['traits'] = [];
+    if (known) {
+      // Coaches judge character in broad strokes only; the exact values stay hidden.
+      const tr = p.traits;
+      const keys = ['workEthic', 'leadership', 'loyalty', 'ambition', 'composure', 'injuryProne'] as const;
+      for (const k of keys) {
+        const v = tr[k];
+        const level = v >= 0.67 ? 'high' : v <= 0.33 ? 'low' : null;
+        if (!level) continue;
+        const goodHigh = k !== 'injuryProne';
+        const tone = k === 'ambition' ? 'info' : (level === 'high') === goodHigh ? 'good' : 'bad';
+        traits.push({ key: k, level, tone });
+      }
+    }
+    return { outlook, traits, known };
+  }
+
   /** Recent games compared with the season: a real hot or cold streak, or steady. */
   private formOf(p: Player): RosterRow['form'] {
     const recentEff = p.recentEff ?? [];
@@ -949,6 +974,7 @@ export class ClubSession {
       recentEff: [...(p.recentEff ?? [])],
       form: this.formOf(p),
       positionOvr: Object.fromEntries(POSITIONS.map((pos) => [pos, Math.round(computeOvr(p.attrs, pos, p.heightCm, p.wingspanCm))])) as Record<Position, number>,
+      report: this.reportOf(p),
       rotationSpot: owner ? (() => {
         const i = owner.rotation.indexOf(p.id);
         return i < 0 ? null : i;

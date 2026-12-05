@@ -291,3 +291,17 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .posfit .own { border-color: var(--blue); }
 .posfit .best { background: #dcfce7; }
 .posfit .best b { color: #166534; }
+.report .outlook { padding: 8px 10px; border-radius: 10px; background: var(--bg); }
+.report .outlook.good { background: #dcfce7; }
+.report .outlook.bad { background: #fee2e2; }
+.report ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.report li { padding: 5px 0 5px 20px; position: relative; font-size: 14px; border-top: 1px solid var(--line2); }
+.report li:first-child { border-top: 0; }
+.report li::before { content: '•'; position: absolute; left: 4px; font-weight: 700; }
+.report li.good::before { content: '+'; color: var(--green); }
+.report li.bad::before { content: '−'; color: #dc2626; }
+.report li.info::before { color: var(--blue); }
+.ex-sum { display: flex; gap: 12px; align-items: center; }
+.ex-sum .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; text-align: center; flex: 1; }
+.ex-sum .stats b { display: block; font-family: var(--num); font-size: 18px; }
+.ex-sum .stats span { font-size: 10.5px; color: var(--muted); }
