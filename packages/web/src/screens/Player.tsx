@@ -4,6 +4,7 @@ import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, TopBar } from '../ui/components';
 import { Delta, FitnessBar } from './Training';
 import { SLOTS } from '../ui/RosterLine';
+import { PlayerReportView } from '../ui/PlayerReport';
 
 function barColor(v: number): string {
   if (v >= 65) return 'var(--green)';
@@ -225,6 +226,10 @@ export function PlayerScreen({ id }: { id: string }) {
               )}
             </>
           )}
+        </Card>
+
+        <Card title={t('rp.title')}>
+          <PlayerReportView p={p} />
         </Card>
 
         {/* Where he can play. */}

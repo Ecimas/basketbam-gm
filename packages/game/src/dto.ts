@@ -162,6 +162,15 @@ export interface RosterDto {
   rosterMax: number;
 }
 
+export interface PlayerReport {
+  /** 'grow' still improving, 'nearPeak' close to his best, 'peak' best years, 'decline' / 'declineFast' getting weaker. */
+  outlook: 'grow' | 'nearPeak' | 'peak' | 'decline' | 'declineFast';
+  /** Character notes that stand out (own players only; others are not known). */
+  traits: { key: 'workEthic' | 'leadership' | 'loyalty' | 'ambition' | 'composure' | 'injuryProne'; level: 'high' | 'low'; tone: 'good' | 'bad' | 'info' }[];
+  /** Whether the club knows his character (own player). */
+  known: boolean;
+}
+
 export interface PlayerCard extends PlayerRow {
   heightCm: number;
   wingspanCm: number;
@@ -178,8 +187,10 @@ export interface PlayerCard extends PlayerRow {
   form: 'up' | 'down' | 'flat' | null;
   /** What his rating would be at each position. */
   positionOvr: Record<Position, number>;
-  /** His place in his club's rotation (0-4 start, 5-9 bench, 10+ reserves), null if none. */
+  /** His place in his club's rotation (0-4 start, 5-11 bench, 12+ not registered), null if none. */
   rotationSpot: number | null;
+  /** The coaches' view: where his career is heading, and (own players only) his character. */
+  report: PlayerReport;
   isMine: boolean;
   pendingOfferId: string | null;
   /** Set while the player is on loan. */
