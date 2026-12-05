@@ -35,7 +35,51 @@ export function createSchedule(league: League, rng: Rng): ScheduledGame[] {
       games.push({ id: `S${league.season}R${round}${homeId}${awayId}`, round, homeId, awayId, playoff: false, result: null });
     }
   });
+  balanceVenues(games);
   return games;
+}
+
+/**
+ * Spread home and away games: each club alternates as far as possible, and a
+ * pair that meets again swaps venues. Only games not played yet are changed,
+ * so it is safe to run on a season in progress. Deterministic (no randomness).
+ */
+export function balanceVenues(games: ScheduledGame[]): void {
+  const regular = games.filter((g) => !g.playoff).sort((a, b) => a.round - b.round);
+  const diff = new Map<string, number>(); // homes minus aways so far
+  const last = new Map<string, 'h' | 'a'>();
+  const met = new Map<string, string>(); // pair key -> home club of the earlier meeting
+  const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const note = (g: ScheduledGame) => {
+    diff.set(g.homeId, (diff.get(g.homeId) ?? 0) + 1);
+    diff.set(g.awayId, (diff.get(g.awayId) ?? 0) - 1);
+    last.set(g.homeId, 'h');
+    last.set(g.awayId, 'a');
+  };
+  for (const g of regular) {
+    const key = pairKey(g.homeId, g.awayId);
+    if (!g.result) {
+      const earlier = met.get(key);
+      let home: string;
+      const [a, b] = [g.homeId, g.awayId];
+      if (earlier) home = earlier === a ? b : a;
+      else {
+        const da = diff.get(a) ?? 0;
+        const db = diff.get(b) ?? 0;
+        const la = last.get(a);
+        const lb = last.get(b);
+        if (la && lb && la !== lb) home = la === 'a' ? a : b;
+        else if (da !== db) home = da < db ? a : b;
+        else home = a;
+      }
+      if (home !== g.homeId) {
+        g.awayId = g.homeId;
+        g.homeId = home;
+      }
+    }
+    met.set(key, met.has(key) ? met.get(key)! : g.homeId);
+    note(g);
+  }
 }
 
 export function roundCount(league: League): number {
