@@ -241,3 +241,6 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .slot { width: 28px; text-align: right; font-size: 16px; flex: none; padding-top: 2px; }
 .slot.warn { color: var(--amber); }
 .slot.bad { color: #dc2626; }
+.kv.newslink { width: 100%; background: none; border-left: 0; border-right: 0; border-bottom: 0; text-align: left; font: inherit; color: var(--ink); cursor: pointer; align-items: center; }
+.kv.newslink span:first-child { color: var(--ink); }
+.rl .age { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
