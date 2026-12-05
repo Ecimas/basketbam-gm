@@ -9,6 +9,7 @@ import { IN_SEASON_SHARE, developPlayer, injuryChance, injuryLength } from '../p
 import { chemistryOf, injuryMods, progressionMods, stableMinutesShare, updateChemistry } from '../staff.js';
 import { autoRotation, autoTactics, isSentDown, rosterOf } from '../ai/rotation.js';
 import { playYouthRound, youthMinutes } from './youth.js';
+import { planForGame } from '../opponent.js';
 import { runAiTransferWindow } from '../ai/market.js';
 import { runAiTrades } from '../ai/trades.js';
 import { fillMinimumRosters, runFreeAgency } from '../ai/freeAgency.js';
@@ -29,7 +30,7 @@ export function teamOf(league: League, id: string): Team {
   return t;
 }
 
-function matchInput(league: League, team: Team): MatchTeamInput {
+function matchInput(league: League, team: Team, opp: Team): MatchTeamInput {
   // AI clubs (and, later, inactive humans via the assistant) refresh the rotation before every game.
   if (team.controller === 'ai') autoRotation(league, team);
   const players = team.rotation
@@ -39,7 +40,8 @@ function matchInput(league: League, team: Team): MatchTeamInput {
   for (const p of rosterOf(league, team.id)) if (p.injuryGames === 0 && !isSentDown(team, p) && !players.includes(p)) players.push(p);
   // Only the game squad is registered; the rest watch from the stands.
   players.length = Math.min(players.length, RULES.gameSquad);
-  return { team, players, tactics: team.tactics, chemistry: chemistryOf(team) };
+  const { plan, tactics } = planForGame(league, team, opp);
+  return { team, players, tactics, chemistry: chemistryOf(team), plan };
 }
 
 export interface PlayedGame {
@@ -76,8 +78,8 @@ export function playGame(league: League, game: ScheduledGame, rng: Rng, log = fa
 function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boolean): PlayedGame {
   const home = teamOf(league, game.homeId);
   const away = teamOf(league, game.awayId);
-  const hi = matchInput(league, home);
-  const ai = matchInput(league, away);
+  const hi = matchInput(league, home, away);
+  const ai = matchInput(league, away, home);
   const result = simulateMatch(hi, ai, rng, { home: 0, log });
   const attendance = homeGameRevenue(league, home, away, game.playoff);
   game.result = { homeScore: result.score[0], awayScore: result.score[1], overtimes: result.overtimes, attendance };
