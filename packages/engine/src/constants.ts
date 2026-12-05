@@ -17,7 +17,10 @@ export const DEFAULT_LEAGUE_CONFIG: LeagueConfig = {
 export const RULES = {
   rosterMin: 13,
   rosterMax: 15,
-  rotationSize: 10,
+  /** Players registered for a game (European rules): the first healthy ones in the rotation. */
+  gameSquad: 12,
+  /** Players the AI coach rotates in; the same as the game squad. */
+  rotationSize: 12,
   quarterSeconds: 600,
   overtimeSeconds: 300,
   foulOut: 5,

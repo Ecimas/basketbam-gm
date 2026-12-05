@@ -6,6 +6,9 @@ import type { RosterRow } from '../game/dto';
 import { RosterLine, SLOTS, slotDistance } from '../ui/RosterLine';
 import { Court } from '../ui/Court';
 
+/** Players registered for a game (European rules). */
+const SQUAD = 12;
+
 export function RosterScreen() {
   const { t } = useI18n();
   const { api, act, open } = useApp();
@@ -142,8 +145,8 @@ export function RosterScreen() {
           </details>
         </Card>
         {section(t('ro.starters'), r.rotation.slice(0, 5), 0)}
-        {section(t('ro.bench'), r.rotation.slice(5, 10), 5)}
-        {section(t('ro.deep'), r.rotation.slice(10), 10, t('ro.deepHint'))}
+        {section(t('ro.bench'), r.rotation.slice(5, SQUAD), 5, t('ro.benchHint', { n: SQUAD }))}
+        {section(t('ro.deep'), r.rotation.slice(SQUAD), SQUAD, t('ro.deepHint', { n: SQUAD }))}
         {r.academy.length > 0 && (
           <Card title={t('ro.academy')} tight>
             {r.academy.map((p) => (

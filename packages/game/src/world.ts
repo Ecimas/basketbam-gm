@@ -973,7 +973,7 @@ export class ClubSession {
   private usualMinutes(p: Player): number {
     if (p.stats.gp > 0) return p.stats.min / p.stats.gp;
     const i = this.myTeam.rotation.indexOf(p.id);
-    return i < 0 ? 5 : i < 5 ? 30 : i < 10 ? 16 : 5;
+    return i < 0 ? 5 : i < 5 ? 30 : i < 10 ? 16 : i < 12 ? 8 : 5;
   }
 
   private condition(p: Player): PlayerCondition {
