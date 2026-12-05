@@ -95,13 +95,23 @@ export function precheckOffer(league: League, buyerId: string, playerId: string,
  * Resolve an offer from a person-run club for a player of an AI club or a
  * free agent. The club must accept the fee, then the player the terms.
  */
-export function resolveHumanOffer(league: League, buyerId: string, playerId: string, terms: OfferTerms, rng: Rng): OfferOutcome {
+export function resolveHumanOffer(
+  league: League,
+  buyerId: string,
+  playerId: string,
+  terms: OfferTerms,
+  rng: Rng,
+  /** The selling club (a person) already said yes; only the player has to agree. */
+  opts: { sellerAgreed?: boolean } = {},
+): OfferOutcome {
   const pre = precheckOffer(league, buyerId, playerId, terms);
   if (!pre.ok) return pre;
   const p = league.players[playerId] as Player;
-  const asking = aiAskingFee(league, p);
-  if (asking === null) return { ok: false, reason: 'notForSale' };
-  if (terms.fee < asking) return { ok: false, reason: 'feeTooLow' };
+  if (!opts.sellerAgreed) {
+    const asking = aiAskingFee(league, p);
+    if (asking === null) return { ok: false, reason: 'notForSale' };
+    if (terms.fee < asking) return { ok: false, reason: 'feeTooLow' };
+  }
   const buyer = team(league, buyerId);
   const years = Math.max(1, Math.min(5, Math.round(terms.years)));
   // Years far from what the player wants make the offer a little less attractive.
@@ -115,6 +125,10 @@ export function resolveHumanOffer(league: League, buyerId: string, playerId: str
     addRevenue(team(league, fromTeamId), 'transfersOut', terms.fee);
   }
   league.listings = league.listings.filter((l) => l.playerId !== p.id);
+  if (fromTeamId) {
+    const seller = team(league, fromTeamId);
+    seller.rotation = seller.rotation.filter((id) => id !== p.id);
+  }
   signToTeam(p, buyerId, terms.salary, years);
   p.marketValue = valueAtSale;
   buyer.rotation = [...buyer.rotation.filter((id) => id !== p.id), p.id];

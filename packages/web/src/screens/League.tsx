@@ -2,16 +2,25 @@ import { useState } from 'react';
 import { useI18n } from '../i18n';
 import { useData } from '../ui/app-context';
 import { Card, Loading, TopBar } from '../ui/components';
+import { ScheduleList } from './Matches';
 
 export function LeagueScreen() {
   const { t, division } = useI18n();
   const [key, setKey] = useState<string | undefined>(undefined);
+  const [view, setView] = useState<'table' | 'games'>('table');
   const s = useData((a) => a.standings(key), [key]);
+  const games = useData((a) => (view === 'games' ? a.schedule() : Promise.resolve(null)), [view]);
   if (!s) return <Loading />;
   return (
     <>
       <TopBar title={division(s.division.tier, s.division.index)} sub={t('lg.round', { round: Math.min(s.round, s.totalRounds), total: s.totalRounds })} />
       <main className="content">
+        <div className="seg full">
+          <button aria-pressed={view === 'table'} onClick={() => setView('table')}>{t('lg.table')}</button>
+          <button aria-pressed={view === 'games'} onClick={() => setView('games')}>{t('lg.games')}</button>
+        </div>
+        {view === 'games' ? (games ? <ScheduleList s={games} /> : <Loading />) : (
+        <>
         <div className="chips full">
           {s.divisions.map((d) => (
             <button key={d.key} className="chip" aria-pressed={d.key === s.division.key} onClick={() => setKey(d.key)}>
@@ -51,6 +60,8 @@ export function LeagueScreen() {
             <span><span className="zone down" />{t('lg.legendDown')}</span>
           </div>
         </Card>
+        </>
+        )}
       </main>
     </>
   );

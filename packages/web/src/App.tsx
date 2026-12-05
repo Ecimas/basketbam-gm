@@ -15,6 +15,10 @@ import { PlayerScreen } from './screens/Player';
 import { OfferSheet } from './screens/OfferSheet';
 import { ExtendSheet } from './screens/ExtendSheet';
 import { TacticsSheet } from './screens/TacticsSheet';
+import { StarterSheet } from './screens/StarterSheet';
+import { ReportScreen, SchedulePage } from './screens/Matches';
+import { ClubScreen } from './screens/Club';
+import { StaffSheet, TrainingScreen } from './screens/Training';
 
 const TABS: { id: Tab; key: Key; icon: keyof typeof Icons }[] = [
   { id: 'overview', key: 'tab.overview', icon: 'home' },
@@ -160,7 +164,7 @@ export function App() {
       />
     );
 
-  const top = overlays.filter((o) => o.kind === 'player').at(-1);
+  const top = overlays.filter((o) => o.kind === 'player' || o.kind === 'report' || o.kind === 'page').at(-1);
   const sheet = overlays.at(-1);
 
   return (
@@ -169,8 +173,12 @@ export function App() {
         {body ?? (
           <div className="app">
             <div className="main-col">
-              {top ? (
+              {top?.kind === 'player' ? (
                 <PlayerScreen key={top.id} id={top.id} />
+              ) : top?.kind === 'report' ? (
+                <ReportScreen key={top.id} id={top.id} />
+              ) : top?.kind === 'page' ? (
+                top.page === 'club' ? <ClubScreen /> : top.page === 'training' ? <TrainingScreen /> : <SchedulePage />
               ) : tab === 'overview' ? (
                 <OverviewScreen />
               ) : tab === 'roster' ? (
@@ -207,6 +215,8 @@ export function App() {
         {sheet?.kind === 'offer' && <OfferSheet playerId={sheet.playerId} />}
         {sheet?.kind === 'extend' && <ExtendSheet playerId={sheet.playerId} />}
         {sheet?.kind === 'tactics' && <TacticsSheet />}
+        {sheet?.kind === 'starter' && <StarterSheet playerId={sheet.playerId} />}
+        {sheet?.kind === 'staff' && <StaffSheet role={sheet.role} />}
         {toastMsg && (
           <div className="toast" role="status">
             {toastMsg}

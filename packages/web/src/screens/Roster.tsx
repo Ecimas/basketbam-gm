@@ -26,6 +26,32 @@ export function RosterScreen() {
     void act(() => api.setRotation(next));
   };
 
+  const move = (id: string, dir: -1 | 1) => {
+    const a = ids.indexOf(id);
+    const b = a + dir;
+    if (b < 0 || b >= ids.length) return;
+    const next = [...ids];
+    next[a] = ids[b]!;
+    next[b] = id;
+    setPicked(null);
+    void act(() => api.setRotation(next));
+  };
+
+  const arrows = (p: PlayerRow) => {
+    const k = ids.indexOf(p.id);
+    const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+    return (
+      <span style={{ display: 'flex', gap: 4 }} onClick={stop}>
+        <button aria-label={t('ro.up')} className={`arrow${k === 0 ? ' off' : ''}`} onClick={() => move(p.id, -1)}>
+          ▲
+        </button>
+        <button aria-label={t('ro.down')} className={`arrow${k === ids.length - 1 ? ' off' : ''}`} onClick={() => move(p.id, 1)}>
+          ▼
+        </button>
+      </span>
+    );
+  };
+
   const section = (title: string, list: PlayerRow[], offset: number) =>
     list.length > 0 && (
       <Card title={title} tight className={offset === 0 ? 'full' : undefined}>
@@ -35,7 +61,8 @@ export function RosterScreen() {
             p={p}
             onClick={() => tap(p)}
             highlight={picked === p.id}
-            right={offset === 0 ? <span className="num muted" style={{ width: 24, textAlign: 'right', fontSize: 16 }}>{['PG', 'SG', 'SF', 'PF', 'C'][k]}</span> : undefined}
+            controls={reorder}
+            right={reorder ? arrows(p) : offset === 0 ? <span className="num muted" style={{ width: 24, textAlign: 'right', fontSize: 16 }}>{['PG', 'SG', 'SF', 'PF', 'C'][k]}</span> : undefined}
           />
         ))}
       </Card>

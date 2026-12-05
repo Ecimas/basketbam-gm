@@ -121,6 +121,12 @@ export function OverviewScreen() {
           )}
         </section>
 
+        <div className="btngrid full">
+          <button className="btn" onClick={() => open({ kind: 'page', page: 'club' })}>{t('ov.club')}</button>
+          <button className="btn" onClick={() => open({ kind: 'page', page: 'training' })}>{t('ov.training')}</button>
+          <button className="btn" onClick={() => open({ kind: 'page', page: 'schedule' })}>{t('ov.games')}</button>
+        </div>
+
         <Card title={t('ov.decisions')} tight>
           {o.decisions.length === 0 && (
             <p className="muted small" style={{ marginTop: 0 }}>
@@ -165,7 +171,14 @@ export function OverviewScreen() {
           </div>
         </Card>
 
-        <Card title={t('ov.last')}>
+        <Card
+          title={t('ov.last')}
+          action={
+            <button className="linkbtn" onClick={() => open({ kind: 'page', page: 'schedule' })}>
+              {t('ov.allGames')}
+            </button>
+          }
+        >
           {o.lastResults.length === 0 ? (
             <p className="small muted" style={{ margin: 0 }}>
               {t('ov.noGamesYet')}
@@ -222,17 +235,19 @@ export function OverviewScreen() {
 function DecisionRow({ d, onOpen }: { d: Decision; onOpen: () => void }) {
   const { t, money } = useI18n();
   const { api, act, toast } = useApp();
-  if (d.kind === 'incoming') {
+  if (d.kind === 'incoming' || d.kind === 'humanOffer') {
+    const human = d.kind === 'humanOffer';
     const respond = (accept: boolean) =>
       act(async () => {
-        const r = await api.respondIncoming(d.id, accept);
+        const r = human ? await api.respondHumanOffer(d.id, accept) : await api.respondIncoming(d.id, accept);
         if (!r.ok) toast(t(`reason.${r.reason}` as never));
       });
+    const params = { team: d.teamName ?? '', fee: money(d.fee ?? 0), player: d.playerName };
     return (
       <div className="row" style={{ cursor: 'default', flexWrap: 'wrap' }}>
         <div className="grow" role="button" tabIndex={0} onClick={onOpen} style={{ cursor: 'pointer' }}>
-          <Pill tone="warn">{t('dec.incoming')}</Pill>
-          <div style={{ marginTop: 4 }}>{t('dec.incomingText', { team: d.teamName ?? '', fee: money(d.fee ?? 0), player: d.playerName })}</div>
+          <Pill tone="warn">{human ? t('dec.human') : t('dec.incoming')}</Pill>
+          <div style={{ marginTop: 4 }}>{d.loan ? t('dec.loanText', params) : t('dec.incomingText', params)}</div>
           <div className="small" style={{ color: 'var(--accent)', fontWeight: 600, marginTop: 2 }}>
             {d.expiresInDays && d.expiresInDays > 1 ? t('dec.incomingDays', { n: d.expiresInDays }) : t('dec.incomingToday')}
           </div>

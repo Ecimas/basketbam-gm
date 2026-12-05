@@ -210,6 +210,17 @@ function moveTeam(from: League, to: League, teamId: string): void {
   }
   from.listings = from.listings.filter((l) => l.sellerId !== teamId);
   delete from.standings[teamId];
+  // Staff (only clubs run by people have any) move with the club.
+  if (team.staff?.length && from.staff) {
+    to.staff ??= {};
+    for (const id of team.staff) {
+      const s = from.staff[id];
+      if (s) {
+        to.staff[id] = s;
+        delete from.staff[id];
+      }
+    }
+  }
 }
 
 /**

@@ -39,7 +39,28 @@ export interface PlayedGame {
   result: MatchResult;
 }
 
+/**
+ * Optional watcher for played games (the game server uses it to keep match
+ * reports for clubs run by people). `wants` decides which games keep their
+ * play-by-play; it does not change any result.
+ */
+export interface GameObserver {
+  wants(league: League, game: ScheduledGame): boolean;
+  played(league: League, pg: PlayedGame): void;
+}
+let observer: GameObserver | null = null;
+export function setGameObserver(o: GameObserver | null): void {
+  observer = o;
+}
+
 export function playGame(league: League, game: ScheduledGame, rng: Rng, log = false): PlayedGame {
+  const watch = observer?.wants(league, game) ?? false;
+  const pg = playGameInner(league, game, rng, log || watch);
+  if (watch) observer?.played(league, pg);
+  return pg;
+}
+
+function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boolean): PlayedGame {
   const home = teamOf(league, game.homeId);
   const away = teamOf(league, game.awayId);
   const hi = matchInput(league, home);

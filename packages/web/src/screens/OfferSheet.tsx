@@ -12,12 +12,13 @@ export function OfferSheet({ playerId }: { playerId: string }) {
   const [salary, setSalary] = useState(0);
   const [years, setYears] = useState(2);
   const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState<'transfer' | 'loan'>('transfer');
 
   useEffect(() => {
     api.offerQuote(playerId).then((d) => {
       if (!d) return;
       setQ(d);
-      setFee(d.askingFee ?? 0);
+      setFee(d.askingFee ?? (d.humanOwned ? d.marketValue : 0));
       setSalary(d.salaryDemand);
       setYears(d.preferredYears);
     });
@@ -25,15 +26,24 @@ export function OfferSheet({ playerId }: { playerId: string }) {
 
   if (!q) return <Sheet onClose={close} label={t('of.title')}><div className="muted">{t('loading')}</div></Sheet>;
   const p = q.player;
-  const isFree = q.askingFee === 0;
-  const payrollAfter = q.payroll + salary;
+  const isFree = q.askingFee === 0 && !q.humanOwned;
+  const canLoan = !isFree && (q.loanFee !== null || q.humanOwned);
+  const loan = kind === 'loan' && canLoan;
+  const wage = loan ? p.salary : salary;
+  const payrollAfter = q.payroll + wage;
   const over = payrollAfter - q.wageBudget;
   const cashAfter = q.cash - fee;
-  const blocked = q.askingFee === null || q.rosterFull;
+  const blocked = (q.askingFee === null && !q.humanOwned && !loan) || q.rosterFull;
+  const pickKind = (k: 'transfer' | 'loan') => {
+    setKind(k);
+    setError(null);
+    if (k === 'loan') setFee(q.loanFee ?? Math.max(10_000, Math.round((q.marketValue * 0.12) / 1000) * 1000));
+    else setFee(q.askingFee ?? q.marketValue);
+  };
 
   const submit = () =>
     act(async () => {
-      const r = await api.submitOffer(playerId, isFree ? 0 : fee, salary, years);
+      const r = await api.submitOffer(playerId, isFree ? 0 : fee, wage, loan ? 1 : years, loan ? 'loan' : 'transfer');
       if (r.ok) {
         toast(t('of.submitted'));
         close();
@@ -57,12 +67,29 @@ export function OfferSheet({ playerId }: { playerId: string }) {
         </button>
       </div>
 
+      {canLoan && (
+        <div className="seg">
+          <button aria-pressed={!loan} onClick={() => pickKind('transfer')}>
+            {t('of.kindTransfer')}
+          </button>
+          <button aria-pressed={loan} onClick={() => pickKind('loan')}>
+            {t('of.kindLoan')}
+          </button>
+        </div>
+      )}
+
       <div className="panel">
         <div className="kv" style={{ borderTop: 0, padding: '4px 0' }}>
           <span>{t('of.autoValue')}</span>
           <strong className="num" style={{ fontSize: 20 }}>{money(q.marketValue)}</strong>
         </div>
-        {!isFree && (
+        {!isFree && loan && q.loanFee !== null && (
+          <div className="kv" style={{ padding: '6px 0' }}>
+            <span>{t('of.loanAsk')}</span>
+            <strong className="num" style={{ fontSize: 20 }}>{money(q.loanFee)}</strong>
+          </div>
+        )}
+        {!isFree && !loan && !q.humanOwned && (
           <div className="kv" style={{ padding: '6px 0' }}>
             <span>{t('of.asking')}</span>
             <strong className="num" style={{ fontSize: 20 }}>{q.askingFee === null ? '—' : money(q.askingFee)}</strong>
@@ -70,19 +97,22 @@ export function OfferSheet({ playerId }: { playerId: string }) {
         )}
       </div>
 
-      {q.askingFee === null && <div className="bad small">{t('of.notForSale')}</div>}
+      {q.humanOwned && <div className="panel small">{t('of.humanOwned')}</div>}
+      {q.askingFee === null && !q.humanOwned && !loan && <div className="bad small">{t('of.notForSale')}</div>}
       {q.rosterFull && <div className="bad small">{t('of.rosterFull')}</div>}
 
       {!isFree && (
         <div>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>{t('of.fee')}</div>
-          <Stepper value={fee} onChange={setFee} step={moneyStep(fee)} unit="€" label={t('of.fee')} />
+          <div style={{ fontSize: 13, fontWeight: 600 }}>{loan ? t('of.loanFee') : t('of.fee')}</div>
+          <Stepper value={fee} onChange={setFee} step={moneyStep(fee)} unit="€" label={loan ? t('of.loanFee') : t('of.fee')} />
           <div className="small muted" style={{ marginTop: 4 }}>
-            {t('of.feeHint')}
+            {loan ? t('of.loanHint', { salary: money(p.salary) }) : t('of.feeHint')}
           </div>
         </div>
       )}
 
+      {!loan && (
+      <>
       <div>
         <div style={{ fontSize: 13, fontWeight: 600 }}>{t('of.salary')}</div>
         <Stepper value={salary} onChange={setSalary} step={moneyStep(salary) / 5} min={30_000} unit={t('of.perSeason')} label={t('of.salary')} />
@@ -101,6 +131,8 @@ export function OfferSheet({ playerId }: { playerId: string }) {
           ))}
         </div>
       </div>
+      </>
+      )}
 
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
@@ -118,10 +150,10 @@ export function OfferSheet({ playerId }: { playerId: string }) {
 
       {error && <div className="bad small">{error}</div>}
       <button className="btn primary big" disabled={blocked || over > 0 || cashAfter < 0} onClick={submit}>
-        {t('of.submit')}
+        {loan ? t('of.submitLoan') : t('of.submit')}
       </button>
       <div className="small muted" style={{ textAlign: 'center' }}>
-        {t('of.footer')}
+        {q.humanOwned ? t('of.footerHuman') : t('of.footer')}
       </div>
     </Sheet>
   );

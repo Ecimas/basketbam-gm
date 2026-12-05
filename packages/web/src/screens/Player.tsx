@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, TopBar } from '../ui/components';
@@ -12,45 +13,81 @@ export function PlayerScreen({ id }: { id: string }) {
   const { t, money, num } = useI18n();
   const { api, act, close, open, toast } = useApp();
   const p = useData((a) => a.player(id), [id]);
+  const [confirmRelease, setConfirmRelease] = useState(false);
   if (!p) return <Loading />;
 
   const sub = p.team ? `${p.position} · ${p.team.name}` : `${p.position} · ${t('pl.freeAgent')}`;
   const pot = p.potLo === p.potHi ? `${p.potLo}` : `${p.potLo}–${p.potHi}`;
 
+  const release = () =>
+    act(async () => {
+      const r = await api.releasePlayer(p.id);
+      if (r.ok) {
+        toast(t('pl.released', { player: p.name }));
+        close();
+      } else toast(t(`reason.${r.reason}` as Key));
+    });
+
   const actions = p.isMine ? (
-    <div className="btngrid full">
-      {p.status === 'academy' ? (
-        <button className="btn primary" style={{ gridColumn: 'span 2' }} onClick={() => act(async () => {
-          const r = await api.promoteFromAcademy(p.id);
-          if (!r.ok) toast(t(`reason.${r.reason}` as Key));
-        })}>
-          {t('ro.promote')}
-        </button>
-      ) : (
-        <button className="btn primary" onClick={() => open({ kind: 'extend', playerId: p.id })}>
-          {t('pl.extend')}
-        </button>
+    <>
+      <div className="btngrid full" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+        {p.status === 'academy' ? (
+          <button className="btn primary" style={{ gridColumn: 'span 2' }} onClick={() => act(async () => {
+            const r = await api.promoteFromAcademy(p.id);
+            if (!r.ok) toast(t(`reason.${r.reason}` as Key));
+          })}>
+            {t('ro.promote')}
+          </button>
+        ) : (
+          <button className="btn primary" style={{ gridColumn: 'span 2' }} onClick={() => open({ kind: 'starter', playerId: p.id })}>
+            {t('pl.toStarters')}
+          </button>
+        )}
+        {p.status !== 'academy' && !p.borrowed && (
+          <button className="btn" onClick={() => open({ kind: 'extend', playerId: p.id })}>
+            {t('pl.extend')}
+          </button>
+        )}
+        {!p.borrowed && (
+          <button
+            className="btn"
+            onClick={() =>
+              act(async () => {
+                const r = await api.toggleListed(p.id);
+                if (!r.ok) toast(t(`reason.${r.reason}` as Key));
+                else toast(p.listed ? t('list.off') : t('list.on'));
+              })
+            }
+          >
+            {p.listed ? t('pl.unlist') : t('pl.list')}
+          </button>
+        )}
+      </div>
+      {p.status === 'roster' && !p.borrowed && (
+        <Card tight>
+          {!confirmRelease ? (
+            <button className="btn danger" style={{ width: '100%' }} onClick={() => setConfirmRelease(true)}>
+              {t('pl.release')}
+            </button>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div>{t('pl.releaseConfirm', { player: p.name, cost: money(p.releaseCost) })}</div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn" style={{ flex: 1 }} onClick={() => setConfirmRelease(false)}>
+                  {t('cancel')}
+                </button>
+                <button className="btn primary" style={{ flex: 1, background: '#b91c1c', borderColor: '#b91c1c' }} onClick={release}>
+                  {t('pl.releaseYes')}
+                </button>
+              </div>
+            </div>
+          )}
+        </Card>
       )}
-      <button
-        className="btn"
-        onClick={() =>
-          act(async () => {
-            await api.toggleListed(p.id);
-            toast(p.listed ? t('list.off') : t('list.on'));
-          })
-        }
-      >
-        {p.listed ? t('pl.unlist') : t('pl.list')}
-      </button>
-      {p.status !== 'academy' && (
-        <button className="btn" disabled title={t('pl.soon')}>
-          {t('pl.loan')}
-        </button>
-      )}
-    </div>
-  ) : (
-    <button className="btn primary big full" disabled={p.pendingOfferId !== null} onClick={() => open({ kind: 'offer', playerId: p.id })}>
-      {p.pendingOfferId ? t('pl.offerPending') : t('pl.offer')}
+    </>
+  ) : p.loanedOut || p.status === 'retired' ? null : (
+    <button className="btn primary big full" disabled={p.pendingOfferId !== null || p.loan !== null} onClick={() => open({ kind: 'offer', playerId: p.id })}>
+      {p.loan ? t('pl.onLoanNoOffer') : p.pendingOfferId ? t('pl.offerPending') : t('pl.offer')}
     </button>
   );
 
@@ -90,6 +127,13 @@ export function PlayerScreen({ id }: { id: string }) {
                   {t(`tag.${tag.key}` as Key)}
                 </Pill>
               ))}
+            </div>
+          )}
+          {p.loan && (
+            <div className="panel small" style={{ marginTop: 12 }}>
+              {p.borrowed
+                ? t('pl.borrowedNote', { team: p.loan.fromName, season: p.loan.untilSeason })
+                : t('pl.loanNote', { team: p.loan.toName, from: p.loan.fromName, season: p.loan.untilSeason })}
             </div>
           )}
           {p.listed && (
