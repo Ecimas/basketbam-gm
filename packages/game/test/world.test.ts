@@ -427,6 +427,17 @@ describe('opponent scouting and game plan', () => {
     expect(r.scout.error).toBeGreaterThan(0);
     expect(r.myPlayers.length).toBeGreaterThan(4);
     expect(r.theirPlayers.every((p) => p.pps.inside > 0 && p.position)).toBe(true);
+    // Defensive matchup advice: every opponent in the top 8 gets our defenders ranked, and the
+    // suggested plan pairs starters with starters, one man each.
+    expect(r.matchupAdvice.length).toBe(Math.min(8, r.theirPlayers.length));
+    for (const adv of r.matchupAdvice) {
+      expect(adv.options.length).toBe(r.myPlayers.length);
+      for (let i = 1; i < adv.options.length; i++) expect(adv.options[i]!.pps).toBeGreaterThanOrEqual(adv.options[i - 1]!.pps);
+    }
+    const pairs = Object.entries(r.suggested.matchups ?? {});
+    expect(new Set(pairs.map(([, d]) => d)).size).toBe(pairs.length);
+    const myFive = new Set(r.myPlayers.slice(0, 5).map((p) => p.id));
+    for (const o of r.theirPlayers.slice(0, 5)) expect(myFive.has(r.suggested.matchups![o.id]!)).toBe(true);
     // Same report when asked twice (the scout's errors do not flicker).
     expect(c.opponentReport()).toEqual(r);
     // A plan for another club or with garbage is refused or cleaned.

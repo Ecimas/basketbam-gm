@@ -545,3 +545,21 @@ describe('detailed game plan', () => {
     expect(run({ stopPlayerId: null, defend: 'balanced', quality: 1, roles: worst })).toBeLessThan(run(undefined) - 1);
   }, 60_000);
 });
+
+describe('matchup advice', () => {
+  it('puts a big on a big and punishes a guard on a centre', async () => {
+    const { matchupPps, suggestMatchups } = await import('../src/opponent.js');
+    const base = { ovr: 60, heightCm: 200, strength: 50, usage: 0.2, pps: { three: 1, mid: 0.8, inside: 1.1 }, starter: true, stats: null };
+    const centre = { ...base, id: 'c', position: 'C' as const, three: 25, mid: 35, inside: 75, perimDef: 40, intDef: 70, strength: 75, shotMix: { three: 0.05, mid: 0.15, inside: 0.8 } };
+    const shooter = { ...base, id: 's', position: 'SG' as const, three: 75, mid: 60, inside: 45, perimDef: 65, intDef: 35, strength: 40, shotMix: { three: 0.6, mid: 0.25, inside: 0.15 } };
+    const myBig = { ...centre, id: 'mb' };
+    const myGuard = { ...shooter, id: 'mg' };
+    expect(matchupPps(centre, myGuard, false, 60).mismatch).toBe('tooSmall');
+    expect(matchupPps(centre, myBig, false, 60).pps).toBeLessThan(matchupPps(centre, myGuard, false, 60).pps);
+    expect(matchupPps(shooter, myGuard, false, 60).pps).toBeLessThan(matchupPps(shooter, myBig, false, 60).pps);
+    // Zone: no mismatch penalty.
+    expect(matchupPps(centre, myGuard, true, 60).mismatch).toBeNull();
+    const { matchups } = suggestMatchups([myGuard, myBig], [centre, shooter], false);
+    expect(matchups).toEqual({ c: 'mb', s: 'mg' });
+  });
+});
