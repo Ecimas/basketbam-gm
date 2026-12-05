@@ -24,7 +24,7 @@ const RATE_PER_MIN = 240;
  *   GET  /api/info               → ServerInfo (public)
  *   POST /api/call  {method, args} with "Authorization: Bearer <token>" → {result}
  *   POST /api/admin/play-day     with "X-Admin-Token" → plays a game day now
- *   POST /api/admin/tick         with "X-Admin-Token" → plays a game day only if one is due
+ *   POST /api/admin/tick         → plays a game day only if one is due (wake-up ping, no token)
  */
 export function createHttpServer(o: HttpOptions): Server {
   const hits = new Map<string, { n: number; reset: number }>();
@@ -66,7 +66,9 @@ export function createHttpServer(o: HttpOptions): Server {
         return json(res, 200, await o.game.playDay());
       }
       if (req.method === 'POST' && url.pathname === '/api/admin/tick') {
-        if (!o.adminToken || req.headers['x-admin-token'] !== o.adminToken || !o.tick) return json(res, 403, { error: 'forbidden' });
+        // No token needed: it only plays a day that is already due by the schedule,
+        // so anyone calling it can at most make an on-time game day happen.
+        if (!o.tick) return json(res, 404, { error: 'notFound' });
         return json(res, 200, await o.tick());
       }
       return json(res, 404, { error: 'notFound' });
