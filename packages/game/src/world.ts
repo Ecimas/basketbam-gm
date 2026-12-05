@@ -77,9 +77,27 @@ import {
   planPlayers,
   sanitizePlan,
   REPORT_AREAS,
+  SCOUT_FOLLOW_MAX,
+  staffSkill,
+  SCOUT_GROUPS,
+  TRAIT_READ_SKILL,
+  teamNeeds,
+  scoutEstimate,
+  scoutPotRange,
+  scoutFit,
+  scoutResultCount,
+  scoutSkillFactor,
+  type FitReport,
+  type TeamNeeds,
 } from '@basketbam/engine';
 import type {
   OpponentReportDto,
+  ScoutCandidateDto,
+  ScoutDto,
+  ScoutFollowDto,
+  ScoutInfoDto,
+  ScoutReportDto,
+  ScoutSearchFilter,
   GamePlanDto,
   YouthDto,
   YouthPlayerRow,
@@ -204,6 +222,19 @@ export interface ManagerState {
   youthReportIds?: string[];
   /** Sponsor deals the person may switch to early in the season, by slot. */
   sponsorOffers?: Record<string, SponsorDeal[]>;
+  /** Players the club's scout follows. */
+  scouting?: ScoutFollow[];
+}
+
+/** A player the scout follows, with what he looked like on the first day. */
+export interface ScoutFollow {
+  playerId: string;
+  day: number;
+  ovr: number;
+  value: number;
+  worth: number;
+  /** Club he played for when the scout last looked (null: free agent). */
+  teamId: string | null;
 }
 
 export interface WorldSave {
@@ -478,6 +509,23 @@ export class GameWorld {
       }
     }
 
+    // Scouts keep track of the players they follow.
+    for (const m of managers) {
+      if (!m.scouting?.length) continue;
+      const c = new ClubSession(this, m);
+      m.scouting = m.scouting.filter((f) => {
+        const found = this.findPlayer(f.playerId);
+        if (!found || found.p.status === 'retired' || found.p.teamId === m.teamId) return false;
+        const now = found.p.teamId;
+        if (now !== f.teamId) {
+          const to = now ? this.findTeam(now) : undefined;
+          if (to) fresh.get(m.teamId)!.push(c.addNews('scoutMoved', { player: fullName(found.p), playerId: f.playerId, team: teamName(to) }));
+          f.teamId = now;
+        }
+        return true;
+      });
+    }
+
     const reports: Record<string, DayReport> = {};
     for (const m of managers) reports[m.teamId] = { played, seasonEnded, news: fresh.get(m.teamId) ?? [], myGame: myGame.get(m.teamId) ?? null };
     return { played, seasonEnded, reports };
@@ -727,11 +775,15 @@ export class ClubSession {
     const own = p.teamId === mine.id;
     let lo = p.ovr;
     let hi = p.ovr;
-    if (p.age < 27) {
+    if (p.age < 27 && !own) {
+      // Other clubs' players: the club's scout judges (better scout, longer following: narrower range).
+      const r = scoutPotRange(mine, p, staffSkill(this.myLeague, mine, 'scout'), this.followDays(p.id) ?? 0, this.myLeague.season);
+      lo = r.potLo;
+      hi = r.potHi;
+    } else if (p.age < 27) {
       const est = scoutedPotential(mine, p);
-      const r = own ? 3 : 6;
-      lo = Math.max(p.ovr, est - r);
-      hi = Math.min(99, Math.max(lo, est + r));
+      lo = Math.max(p.ovr, est - 3);
+      hi = Math.min(99, Math.max(lo, est + 3));
     }
     const gp = p.stats.gp;
     // Other people's transfer lists are private; you only see your own.
@@ -1897,6 +1949,159 @@ export class ClubSession {
     };
   }
 
+  // ---------- transfer scouting ----------
+
+  private scoutInfo(): ScoutInfoDto {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const best = (team.staff ?? [])
+      .map((id) => lg.staff?.[id])
+      .filter((x): x is StaffMember => !!x && x.role === 'scout')
+      .sort((a, b) => b.skill - a.skill)[0];
+    const skill = staffSkill(lg, team, 'scout');
+    return { name: best ? `${best.firstName} ${best.lastName}` : null, skill, firstLookError: Math.round(0.3 * scoutSkillFactor(skill) * 100) / 100 };
+  }
+
+  private followDays(playerId: string): number | null {
+    const f = this.m.scouting?.find((x) => x.playerId === playerId);
+    return f ? Math.max(0, this.g.save.day - f.day) : null;
+  }
+
+  private fitOf(p: Player, lg: League, needs: TeamNeeds, skill: number): { fit: FitReport; row: MarketRow } {
+    const row = this.marketRow(p, lg);
+    const fit = scoutFit(this.myTeam, needs, p, lg, row.onLoan ? null : row.askingFee, skill, this.followDays(p.id) ?? 0, {
+      personOwned: row.humanOwned,
+      rosterMax: RULES.rosterMax,
+    });
+    return { fit, row };
+  }
+
+  private candidate(p: Player, lg: League, needs: TeamNeeds, skill: number): ScoutCandidateDto {
+    const { fit, row } = this.fitOf(p, lg, needs, skill);
+    const e = fit.estimate;
+    return {
+      player: row,
+      fit: fit.fit,
+      verdict: fit.verdict,
+      worth: e.worth,
+      worthLo: e.worthLo,
+      worthHi: e.worthHi,
+      potLo: e.potLo,
+      potHi: e.potHi,
+      reason: (fit.reasons.find((r) => r.key !== 'affordable' && r.key !== 'fairPrice') ?? fit.reasons[0] ?? null) as ScoutCandidateDto['reason'],
+      following: this.followDays(p.id) !== null,
+    };
+  }
+
+  /** The scout's search for players who would help the team, plus the players he follows. */
+  scout(f: ScoutSearchFilter): ScoutDto {
+    const me = this.m.teamId;
+    const team = this.myTeam;
+    const info = this.scoutInfo();
+    const needs = teamNeeds(this.myLeague, team);
+    const position = f.position === 'need' ? needs.positionOrder[0] : f.position;
+    const minAge = Number.isFinite(f.minAge) ? f.minAge : 0;
+    const maxAge = Number.isFinite(f.maxAge) ? f.maxAge : 99;
+    const maxFee = f.maxFee !== null && Number.isFinite(f.maxFee) ? f.maxFee : null;
+    const scored: { c: ScoutCandidateDto; key: number }[] = [];
+    let looked = 0;
+    for (const d of this.world.divisions) {
+      for (const p of Object.values(d.league.players)) {
+        if (p.teamId === me || (p.status !== 'roster' && p.status !== 'freeAgent')) continue;
+        if (position !== 'any' && p.position !== position) continue;
+        if (p.age < minAge || p.age >= maxAge + 1) continue;
+        if (f.focus === 'future' && p.age >= 24) continue;
+        if (maxFee !== null && p.marketValue > maxFee * 1.5) continue;
+        if (this.g.loanOf(p.id)) continue;
+        looked++;
+        const c = this.candidate(p, d.league, needs, info.skill);
+        if (c.player.askingFee === null && !c.player.humanOwned) continue;
+        const price = c.player.askingFee ?? c.worth;
+        if (maxFee !== null && price > maxFee) continue;
+        if (c.verdict === 'pass' && f.focus !== 'bargain') continue;
+        const key = f.focus === 'bargain' ? c.worth / Math.max(25_000, price) + c.fit / 200 : f.focus === 'future' ? c.fit + (c.potLo + c.potHi) / 2 - c.player.ovr : c.fit * 0.4 + c.player.ovr;
+        scored.push({ c, key });
+      }
+    }
+    scored.sort((a, b) => b.key - a.key || a.c.player.id.localeCompare(b.c.player.id));
+    const resultMax = scoutResultCount(info.skill);
+    return {
+      scout: info,
+      needPositions: needs.positionOrder.slice(0, 2),
+      weakGroups: [...needs.weakGroups],
+      results: scored.slice(0, resultMax).map((x) => x.c),
+      resultMax,
+      looked,
+      following: this.followed(needs, info.skill),
+      followMax: SCOUT_FOLLOW_MAX,
+    };
+  }
+
+  private followed(needs: TeamNeeds, skill: number): ScoutFollowDto[] {
+    return (this.m.scouting ?? []).flatMap((fw) => {
+      const found = this.g.findPlayer(fw.playerId);
+      if (!found || found.p.status === 'retired' || found.p.teamId === this.m.teamId) return [];
+      const c = this.candidate(found.p, found.lg, needs, skill);
+      return [{ ...c, days: Math.max(0, this.g.save.day - fw.day), ovrThen: fw.ovr, valueThen: fw.value }];
+    });
+  }
+
+  /** The scout's full report on one player: why he would fit, what he is worth, what to offer. */
+  scoutReport(playerId: string): ScoutReportDto | null {
+    const found = this.g.findPlayer(playerId);
+    if (!found || found.p.status === 'retired') return null;
+    const { p, lg } = found;
+    const team = this.myTeam;
+    const info = this.scoutInfo();
+    const needs = teamNeeds(this.myLeague, team);
+    const { fit, row } = this.fitOf(p, lg, needs, info.skill);
+    const e = fit.estimate;
+    const fw = this.m.scouting?.find((x) => x.playerId === p.id);
+    const g = this.skillsOf(p);
+    return {
+      player: row,
+      scout: info,
+      fit: fit.fit,
+      verdict: fit.verdict,
+      reasons: fit.reasons as ScoutReportDto['reasons'],
+      concerns: fit.concerns,
+      potLo: e.potLo,
+      potHi: e.potHi,
+      worth: e.worth,
+      worthLo: e.worthLo,
+      worthHi: e.worthHi,
+      worthError: e.worthError,
+      traits: e.traits,
+      traitSkillNeeded: TRAIT_READ_SKILL,
+      groups: SCOUT_GROUPS.map((k) => ({ key: k, player: g[k], team: Math.round(needs.mine[k]) })),
+      askingFee: row.onLoan ? null : row.askingFee,
+      salaryDemand: row.salaryDemand,
+      suggestedFee: fit.suggestedFee,
+      following: fw ? { days: Math.max(0, this.g.save.day - fw.day), ovrThen: fw.ovr, valueThen: fw.value, worthThen: fw.worth } : null,
+      followCount: this.m.scouting?.length ?? 0,
+      followMax: SCOUT_FOLLOW_MAX,
+      own: p.teamId === this.m.teamId,
+    };
+  }
+
+  /** Start or stop following a player. */
+  scoutFollow(playerId: string, on: boolean): ActionResult {
+    const list = (this.m.scouting ??= []);
+    const i = list.findIndex((x) => x.playerId === playerId);
+    if (!on) {
+      if (i >= 0) list.splice(i, 1);
+      return { ok: true };
+    }
+    if (i >= 0) return { ok: true };
+    const found = this.g.findPlayer(playerId);
+    if (!found || found.p.status === 'retired' || found.p.teamId === this.m.teamId) return { ok: false, reason: 'gone' };
+    if (list.length >= SCOUT_FOLLOW_MAX) return { ok: false, reason: 'followFull' };
+    const { p, lg } = found;
+    const worth = scoutEstimate(lg, this.myTeam, p, staffSkill(this.myLeague, this.myTeam, 'scout'), 0).worth;
+    list.push({ playerId, day: this.g.save.day, ovr: Math.round(p.ovr), value: p.marketValue, worth, teamId: p.teamId });
+    return { ok: true };
+  }
+
   /** Save a game plan for the next opponent (null clears it: the assistant plans instead). */
   setGamePlan(plan: GamePlanDto | null): ActionResult {
     const team = this.myTeam;
@@ -2098,6 +2303,8 @@ export const QUERY_METHODS = [
   'receivedHumanOffers',
   'youth',
   'opponentReport',
+  'scout',
+  'scoutReport',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
 export const ACTION_METHODS = [
@@ -2124,6 +2331,7 @@ export const ACTION_METHODS = [
   'staffCourse',
   'setSecondTeam',
   'setGamePlan',
+  'scoutFollow',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];

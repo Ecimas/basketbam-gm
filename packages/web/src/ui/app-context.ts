@@ -3,14 +3,15 @@ import type { GameApi } from '../game/client';
 
 export type Overlay =
   | { kind: 'player'; id: string }
-  | { kind: 'offer'; playerId: string }
+  | { kind: 'offer'; playerId: string; fee?: number }
+  | { kind: 'scoutReport'; playerId: string }
   | { kind: 'extend'; playerId: string }
   | { kind: 'tactics' }
   | { kind: 'starter'; playerId: string }
   | { kind: 'staff'; role: string }
   | { kind: 'playerTraining'; playerId: string }
   | { kind: 'report'; id: string }
-  | { kind: 'page'; page: 'club' | 'training' | 'schedule' | 'youth' | 'opponent' };
+  | { kind: 'page'; page: 'club' | 'training' | 'schedule' | 'youth' | 'opponent' | 'scout' };
 
 export interface AppCtx {
   api: GameApi;
