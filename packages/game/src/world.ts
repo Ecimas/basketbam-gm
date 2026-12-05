@@ -562,12 +562,13 @@ export class GameWorld {
   // ---------- match reports ----------
 
   /** `trialists` given = a second-team game (kept under its own id, without play-by-play). */
-  private storeReport(lg: League, pg: PlayedGame, trialists?: Record<string, Player>): void {
+  private storeReport(lg: League, pg: PlayedGame, youthTrialists?: Record<string, Player>): void {
     const s = this.save;
     s.reports ??= {};
     const g = pg.game;
     const r = pg.result;
-    const youth = trialists !== undefined;
+    const youth = youthTrialists !== undefined;
+    const trialists = youthTrialists ?? pg.trialists;
     const reportId = youth ? `y${g.id}` : g.id;
     const nameOf = (id: string) => {
       const p = lg.players[id] ?? trialists?.[id] ?? this.findPlayer(id)?.p;
@@ -695,7 +696,7 @@ export class GameWorld {
     if (rosterOf(toLg, toTeamId).length >= RULES.rosterMax) return { ok: false, reason: 'rosterFull' };
     if (to.finances.cash < fee) return { ok: false, reason: 'cash' };
     const fromLg = leagueOfTeam(this.world, from.id);
-    if (fromLg && rosterOf(fromLg, from.id).length <= RULES.rosterMin) return { ok: false, reason: 'rosterMin' };
+    if (fromLg && rosterOf(fromLg, from.id).length <= (from.controller === 'human' ? RULES.personRosterMin : RULES.rosterMin)) return { ok: false, reason: 'rosterMin' };
     if (fee > 0) {
       addExpense(to, 'loansIn', fee);
       addRevenue(from, 'loansOut', fee);
@@ -1123,7 +1124,7 @@ export class ClubSession {
         .sort((a, b) => b.ovr - a.ovr)
         .map((p) => this.row(p)),
       tactics: team.tactics,
-      rosterMin: RULES.rosterMin,
+      rosterMin: RULES.personRosterMin,
       rosterMax: RULES.rosterMax,
       captainId: team.captainId && lg.players[team.captainId]?.teamId === team.id ? team.captainId : null,
       squadWarnings: lg.phase === 'offseason' ? [] : this.squadWarnings(),
@@ -1478,7 +1479,7 @@ export class ClubSession {
       buyerSession.addNews('dealRejected', { player: name, playerId: p.id, team: teamName(this.myTeam) });
       return { ok: true };
     }
-    if (p.status === 'roster' && rosterOf(this.myLeague, this.m.teamId).length <= RULES.rosterMin) {
+    if (p.status === 'roster' && rosterOf(this.myLeague, this.m.teamId).length <= RULES.personRosterMin) {
       s.humanOffers = [...(s.humanOffers ?? []), o];
       return { ok: false, reason: 'rosterMin' };
     }
@@ -1503,7 +1504,7 @@ export class ClubSession {
     const p = lg.players[playerId];
     if (!p || p.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
     if (this.g.loanOf(p.id)) return { ok: false, reason: 'onLoan' };
-    if (p.status === 'roster' && rosterOf(lg, this.m.teamId).length <= RULES.rosterMin) return { ok: false, reason: 'rosterMin' };
+    if (p.status === 'roster' && rosterOf(lg, this.m.teamId).length <= RULES.personRosterMin) return { ok: false, reason: 'rosterMin' };
     const cost = Math.round(((p.contract?.salary ?? 0) * (p.contract?.yearsLeft ?? 0) * 0.5) / 1000) * 1000;
     if (cost > 0) addExpense(this.myTeam, 'releases', cost);
     const team = this.myTeam;
@@ -1927,7 +1928,7 @@ export class ClubSession {
     const lg = this.myLeague;
     const p = lg.players[o.playerId];
     if (!p) return { ok: false, reason: 'gone' };
-    if (p.status === 'roster' && rosterOf(lg, this.m.teamId).length <= RULES.rosterMin) {
+    if (p.status === 'roster' && rosterOf(lg, this.m.teamId).length <= RULES.personRosterMin) {
       this.m.incoming.push(o);
       return { ok: false, reason: 'rosterMin' };
     }
@@ -2257,7 +2258,7 @@ export class ClubSession {
   // ---------- second team (academy games) ----------
 
   /** The first team must keep this many players who are not sent down. */
-  static readonly FIRST_TEAM_MIN = 10;
+  static readonly FIRST_TEAM_MIN = RULES.personRosterMin;
 
   private canSendDown(p: Player): ActionResult {
     const team = this.myTeam;

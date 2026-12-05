@@ -63,13 +63,14 @@ export function youthSquad(league: League, team: Team, playedFirst: Set<string> 
   return orderLineup(pool, score).slice(0, YOUTH.squad);
 }
 
-function trialists(league: League, team: Team, n: number, round: number): Player[] {
-  const rng = Rng.fromSeed(Math.floor(hash01(team.id, league.season, round, 'trial') * 4294967296));
+/** Young players on trial for one game (not added to the league). */
+export function trialists(league: League, team: Team, n: number, round: number, tag = ''): Player[] {
+  const rng = Rng.fromSeed(Math.floor(hash01(team.id, league.season, round, 'trial', ...(tag ? [tag] : [])) * 4294967296));
   const scratch = { id: `${league.id}-trial`, nextId: 1 };
   const out: Player[] = [];
   for (let i = 0; i < n; i++) {
     const p = generateYouth(scratch, rng, Math.max(1, team.finances.academyLevel - 2), rng.int(16, 18));
-    p.id = `trial-${team.id}-${i}`;
+    p.id = `trial-${team.id}-${tag}${i}`;
     p.status = 'academy';
     p.teamId = team.id;
     out.push(p);

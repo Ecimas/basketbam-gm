@@ -124,11 +124,7 @@ describe('full club features', () => {
     expect(ana.submitOffer(loanTarget.id, 20_000, 1, 1, 'loan')).toEqual({ ok: true });
     const d2 = ben.overview().decisions.find((x) => x.kind === 'humanOffer')!;
     expect(d2.loan).toBe(true);
-    // Ben is at the roster minimum: he can't lend until he signs someone.
-    expect(ben.respondHumanOffer(d2.id, true)).toEqual({ ok: false, reason: 'rosterMin' });
-    const fa = ben.market({ scope: 'freeAgents', position: 'any', maxAge: 40, maxFee: null, sort: 'ovr' }).rows;
-    for (const r of fa.slice(0, 3)) ben.submitOffer(r.id, 0, Math.round(r.salaryDemand * 1.5), 1);
-    g.playDay();
+    // A person's club may go down to 7 players, so Ben can lend him straight away.
     expect(ben.respondHumanOffer(d2.id, true)).toEqual({ ok: true });
     expect(g.findPlayer(loanTarget.id)!.p.teamId).toBe(a!.id);
     expect(ana.loans().some((l) => l.playerId === loanTarget.id)).toBe(true);
@@ -204,9 +200,9 @@ describe('second team (academy games)', () => {
     expect(c.player(down.id)!.sentDown).toBe(true);
     expect(c.youth().players.find((p) => p.id === down.id)?.kind).toBe('sentDown');
 
-    // The first team keeps at least 10 players.
+    // The first team keeps at least 7 players.
     for (const p of r1.rotation) c.setSecondTeam(p.id, true);
-    expect(c.roster().rotation.length).toBe(10);
+    expect(c.roster().rotation.length).toBe(7);
 
     // A query never changes the world.
     const snap = JSON.stringify(g.save);
@@ -395,4 +391,39 @@ describe('transfer scouting', () => {
     expect(scoutEstimate(lg, team, p, 70, 0).traits).not.toBeNull();
     expect(scoutEstimate(lg, team, p, 45, 10).traits).not.toBeNull();
   });
+});
+
+describe('short squads', () => {
+  it('a person may go down to 7 players; the coach calls up academy players and trialists to fill the game', async () => {
+    const { RULES, rosterOf } = await import('@basketbam/engine');
+    const g = GameWorld.create(17, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    const lg = c.myLeague;
+    c.myTeam.finances.cash = 1e9;
+    const mine = () => rosterOf(lg, a!.id);
+    while (mine().length > RULES.personRosterMin) expect(c.releasePlayer(mine().at(-1)!.id).ok).toBe(true);
+    expect(c.releasePlayer(mine()[0]!.id)).toEqual({ ok: false, reason: 'rosterMin' });
+    // Two of the seven get hurt: five healthy left.
+    mine()[0]!.injuryGames = 5;
+    mine()[1]!.injuryGames = 5;
+    for (const p of Object.values(lg.players)) if (p.teamId === a!.id && p.status === 'academy') p.teamId = null as never;
+    g.playDay();
+    const id = c.schedule().fixtures.find((f) => f.result)!.gameId;
+    const rep = c.gameReport(id)!;
+    const side = rep.box.findIndex((b) => b.some((l) => mine().some((p) => p.id === l.playerId)));
+    expect(side).toBeGreaterThanOrEqual(0);
+    // Five healthy and no academy: everyone who played is one of ours (no trialist needed yet).
+    expect(rep.box[side]!.length).toBeGreaterThanOrEqual(5);
+    // Now only three healthy: trialists step in.
+    mine()[2]!.injuryGames = 5;
+    mine()[3]!.injuryGames = 5;
+    g.playDay();
+    const fx = c.schedule().fixtures.filter((f) => f.result);
+    const rep2 = c.gameReport(fx.at(-1)!.gameId)!;
+    const box2 = rep2.box.find((b) => b.some((l) => l.playerId.startsWith('trial-')));
+    expect(box2).toBeDefined();
+    expect(box2!.every((l) => l.name !== '?')).toBe(true);
+  }, 120_000);
 });
