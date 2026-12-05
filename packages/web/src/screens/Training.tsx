@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, Sheet, TopBar } from '../ui/components';
-import type { ActionResult, StaffDto, StaffNote, TrainingDto } from '../game/dto';
+import type { ActionResult, StaffDto, StaffNote, TrainingAdvice, TrainingDto } from '../game/dto';
 
 const LOADS = ['light', 'normal', 'hard'] as const;
 const FOCUSES = ['balanced', 'physical', 'shooting', 'playmaking', 'defense', 'rebounding'] as const;
@@ -155,12 +155,59 @@ function TeamTab({ tr }: { tr: TrainingDto }) {
   );
 }
 
+export function adviceReason(r: TrainingAdvice['reasons'][number], t: (k: Key, p?: Record<string, string | number>) => string): string {
+  const params: Record<string, string | number> = { ...r.params };
+  if (typeof r.params.group === 'string') params.group = t(`tr.focus.${r.params.group}` as Key);
+  if (typeof r.params.attr === 'string' && r.params.attr) params.attr = t(`attr.${r.params.attr}` as Key);
+  if (typeof r.params.role === 'string') params.role = t(`role.${r.params.role}` as Key);
+  return t(`adv.${r.key}` as Key, params);
+}
+
+/** The coaches' suggestion for one player, with a button to follow it. */
+export function AdviceBox({ playerId, a }: { playerId: string; a: TrainingAdvice }) {
+  const { t } = useI18n();
+  const { api } = useApp();
+  const run = useRun();
+  return (
+    <div className="panel">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <div>
+          <div className="small muted">{t('adv.title')}</div>
+          <strong>{t(`tr.load.${a.load}` as Key)} · {t(`tr.focus.${a.focus}` as Key)}</strong>
+        </div>
+        {a.followed ? (
+          <span className="small muted">{t('adv.followed')}</span>
+        ) : (
+          <button className="btn" style={{ width: 'auto', padding: '6px 14px' }} onClick={() => run(() => api.applyAdvice(playerId), t('adv.applied'))}>
+            {t('adv.apply')}
+          </button>
+        )}
+      </div>
+      <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+        {a.reasons.map((r, i) => <li key={i}>{adviceReason(r, t)}</li>)}
+      </ul>
+    </div>
+  );
+}
+
 function PlayersTab({ tr }: { tr: TrainingDto }) {
   const { t } = useI18n();
-  const { open } = useApp();
+  const { open, api } = useApp();
+  const run = useRun();
+  const todo = tr.players.filter((p) => !p.advice.followed).length;
   return (
     <Card className="full" tight>
       <div className="small muted" style={{ marginBottom: 4 }}>{t('tr.playersHint')}</div>
+      {todo > 0 ? (
+        <button className="btn" style={{ marginBottom: 8 }} onClick={() => run(async () => {
+          const r = await api.applyAdvice('all');
+          return r;
+        }, t('adv.appliedAll', { n: todo }))}>
+          {t('adv.applyAll', { n: todo })}
+        </button>
+      ) : (
+        <div className="small muted" style={{ marginBottom: 8 }}>{t('adv.allFollowed')}</div>
+      )}
       {tr.players.map((p) => (
         <button key={p.id} className="row" onClick={() => open({ kind: 'playerTraining', playerId: p.id })}>
           <div className="ovr">
@@ -175,6 +222,7 @@ function PlayersTab({ tr }: { tr: TrainingDto }) {
               {p.topAttrs.length > 0 && <> · {p.topAttrs.map((a) => `${t(`attr.${a.key}` as Key)} ${a.delta > 0 ? '+' : ''}${a.delta}`).join(', ')}</>}
             </div>
             {p.injuryGames > 0 && <Pill tone="bad">{t('ro.injured', { n: p.injuryGames })}</Pill>}
+            {!p.advice.followed && <Pill tone="info">{t('adv.badge')}: {t(`tr.load.${p.advice.load}` as Key)} · {t(`tr.focus.${p.advice.focus}` as Key)}</Pill>}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
             <span className="small" style={{ fontWeight: 600 }}>{p.fitness} %</span>
@@ -259,6 +307,7 @@ export function PlayerTrainingSheet({ playerId }: { playerId: string }) {
               <strong style={{ color: c.injuryRisk >= 0.04 ? '#dc2626' : undefined }}>{pct(c.injuryRisk)}</strong>
             </div>
           </div>
+          {p.advice && <AdviceBox playerId={p.id} a={p.advice} />}
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('tr.ownLoad')}</div>
             <div className="chips" style={{ flexWrap: 'wrap' }}>

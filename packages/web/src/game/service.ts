@@ -235,6 +235,9 @@ export class GameService {
   setPlayerTraining(playerId: string, load: string, focus: string): Promise<ActionResult> {
     return this.act(this.c.setPlayerTraining(playerId, load, focus));
   }
+  applyAdvice(playerId: string): Promise<ActionResult> {
+    return this.act(this.c.applyAdvice(playerId));
+  }
   staffCourse(staffId: string): Promise<ActionResult> {
     return this.act(this.c.staffCourse(staffId));
   }

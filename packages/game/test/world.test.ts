@@ -227,3 +227,37 @@ describe('playoffs in every division', () => {
     expect(Math.max(...lastDay.values()) - Math.min(...lastDay.values())).toBeLessThanOrEqual(3);
   }, 120_000);
 });
+
+describe('scouts and coach advice', () => {
+  it('advice can be applied; the card shows the scout report; queries change nothing', () => {
+    const g = GameWorld.create(13, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    const before = JSON.stringify(g.save);
+    const tr = c.training();
+    expect(tr.players.every((p) => p.advice.reasons.length > 0)).toBe(true);
+    const card = c.player(tr.players[0]!.id)!;
+    expect(card.advice).not.toBeNull();
+    expect(card.scouting.skill).toBe(50);
+    expect(card.scouting.traits).toHaveLength(6); // own players: an average scout is enough
+    expect(JSON.stringify(g.save)).toBe(before);
+    // Apply for everyone: afterwards everybody follows the advice.
+    const todo = tr.players.filter((p) => !p.advice.followed).length;
+    const r = c.applyAdvice('all');
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(Number(r.message)).toBe(todo);
+    expect(c.training().players.every((p) => p.advice.followed)).toBe(true);
+    // Someone else's player: traits need a better scout; hiring a top scout narrows the range.
+    const other = g.world.divisions[0]!.league.teams.find((t) => t.id !== a!.id)!;
+    const young = Object.values(g.world.divisions.flatMap((d) => Object.values(d.league.players))).find((p) => p.teamId === other.id && p.age < 24)!;
+    const plain = c.player(young.id)!;
+    expect(plain.scouting.traits).toEqual([]);
+    const mk = c.staffMarket('scout')!;
+    const best = [...mk.candidates].sort((x, y) => y.skill - x.skill)[0]!;
+    expect(c.hireStaff(best.id).ok).toBe(true);
+    const sharp = c.player(young.id)!;
+    expect(sharp.scouting.skill).toBe(best.skill);
+    if (best.skill > 50) expect(sharp.scouting.potRange).toBeLessThanOrEqual(plain.scouting.potRange);
+  }, 60_000);
+});

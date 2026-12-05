@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, TopBar } from '../ui/components';
-import { Delta, FitnessBar } from './Training';
+import { AdviceBox, Delta, FitnessBar } from './Training';
 
 function barColor(v: number): string {
   if (v >= 65) return 'var(--green)';
@@ -165,6 +165,33 @@ export function PlayerScreen({ id }: { id: string }) {
               <span>{t('tr.thisSeasonLong')}</span>
               <strong><Delta d={p.condition.seasonOvrDelta} size={15} /> OVR</strong>
             </div>
+            {p.advice && <div style={{ marginTop: 8 }}><AdviceBox playerId={p.id} a={p.advice} /></div>}
+          </Card>
+        )}
+
+        {p.status !== 'retired' && (
+          <Card title={t('sc.title')}>
+            <div className="small muted">{p.scouting.scout ? t('sc.by', { name: p.scouting.scout, skill: p.scouting.skill }) : t('sc.none')}</div>
+            <div className="kv">
+              <span>{t('sc.pot')}</span>
+              <strong>POT {pot} · {p.scouting.potRange > 0 ? t('sc.potPm', { n: p.scouting.potRange }) : t('sc.potExact')}</strong>
+            </div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginTop: 8 }}>{t('sc.traits')}</div>
+            {p.scouting.traits.length === 0 ? (
+              <div className="small muted">{t('sc.needSkill', { n: p.scouting.needSkill })}</div>
+            ) : (
+              p.scouting.traits.map((x) => {
+                const good = x.key === 'injuryProne' ? x.level === 'low' : x.level === 'high';
+                const bad = x.key === 'injuryProne' ? x.level === 'high' : x.level === 'low';
+                return (
+                  <div key={x.key} className="kv">
+                    <span>{t(`trait.${x.key}` as Key)}</span>
+                    <Pill tone={good ? 'good' : bad ? 'bad' : 'info'}>{t(`lvl.${x.level}` as Key)}</Pill>
+                  </div>
+                );
+              })
+            )}
+            <div className="small muted" style={{ marginTop: 6 }}>{t('sc.hint')}</div>
           </Card>
         )}
 

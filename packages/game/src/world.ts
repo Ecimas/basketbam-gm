@@ -33,6 +33,10 @@ import {
   rosterOf,
   salaryDemand,
   scoutedPotential,
+  scoutRange,
+  scoutedTraits,
+  traitThreshold,
+  OVR_WEIGHTS,
   sortedStandings,
   takeOverTeam,
   teamStrength,
@@ -52,6 +56,7 @@ import {
   injuryRisk,
   playerLoadOf,
   type PlayerLoad,
+  staffSkill,
   type PlayedGame,
   type SponsorDeal,
   type StaffMember,
@@ -100,6 +105,7 @@ import type {
   StaffDto,
   TrainingDto,
   StaffMarketDto,
+  TrainingAdvice,
   HumanOfferDto,
   LoanDto,
 } from './dto.js';
@@ -696,8 +702,10 @@ export class ClubSession {
     let lo = p.ovr;
     let hi = p.ovr;
     if (p.age < 27) {
-      const est = scoutedPotential(mine, p);
-      const r = own ? 3 : 6;
+      const scout = this.scoutSkill();
+      const est = scoutedPotential(mine, p, scout);
+      // Show three quarters of the possible error: a better scout gives a narrower range.
+      const r = Math.max(1, Math.round(scoutRange(mine, p, scout) * 0.75));
       lo = Math.max(p.ovr, est - r);
       hi = Math.min(99, Math.max(lo, est + r));
     }
@@ -969,7 +977,75 @@ export class ClubSession {
       borrowed: this.g.loanOf(p.id)?.toTeamId === this.m.teamId,
       releaseCost: Math.round(((p.contract?.salary ?? 0) * (p.contract?.yearsLeft ?? 0) * 0.5) / 1000) * 1000,
       condition: p.teamId === this.m.teamId ? this.condition(p) : null,
+      scouting: this.scouting(p),
+      advice: p.teamId === this.m.teamId && p.status === 'roster' ? this.advice(p, this.condition(p)) : null,
     };
+  }
+
+  /** Skill of my best scout, or an average 50 without one. */
+  private scoutSkill(): number {
+    return staffSkill(this.myLeague, this.myTeam, 'scout');
+  }
+
+  private scouting(p: Player): PlayerCard['scouting'] {
+    const scout = this.myStaff().find((s) => s.role === 'scout' && s.skill === this.scoutSkill()) ?? null;
+    const skill = this.scoutSkill();
+    const own = p.teamId === this.m.teamId;
+    const range = Math.round(scoutRange(this.myTeam, p, skill) * 0.75);
+    return {
+      scout: scout ? `${scout.firstName} ${scout.lastName}` : null,
+      skill,
+      potRange: range,
+      traits: scoutedTraits(this.myTeam, p, skill),
+      needSkill: traitThreshold(own),
+    };
+  }
+
+  /** What the coaches suggest for one of my players: load, focus and why. */
+  private advice(p: Player, c: PlayerCondition): TrainingAdvice {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const reasons: TrainingAdvice['reasons'] = [];
+    // Focus: the skill group with the most room that his position rewards.
+    const w = OVR_WEIGHTS[p.position];
+    let focus: TrainingFocus = 'balanced';
+    let best = -1;
+    let weakest: string | null = null;
+    for (const [g, keys] of Object.entries(ATTRIBUTE_GROUPS)) {
+      let score = 0;
+      for (const k of keys) score += w[k] * (100 - p.attrs[k]);
+      // Focus points are spread over the group, so a big group gains less per attribute.
+      score /= keys.length;
+      if (score > best) {
+        best = score;
+        focus = g as TrainingFocus;
+        weakest = [...keys].filter((k) => w[k] > 0.02).sort((a, b) => p.attrs[a] - p.attrs[b])[0] ?? keys[0] ?? null;
+      }
+    }
+    reasons.push({ key: 'focus', params: { group: focus, attr: weakest ?? '' } });
+    const coachRole: Record<string, StaffRole> = { physical: 'fitnessCoach', shooting: 'shootingCoach', playmaking: 'assistantOffense', defense: 'assistantDefense', rebounding: 'bigMenCoach' };
+    const role = coachRole[focus];
+    if (role && staffSkill(lg, team, role) < 45) reasons.push({ key: 'weakCoach', params: { role } });
+    // Load: health first, then age and potential.
+    let load: PlayerLoad = 'normal';
+    const potHi = this.row(p).potHi;
+    if (p.injuryGames > 0) {
+      load = 'rest';
+      reasons.unshift({ key: 'injured', params: { n: p.injuryGames } });
+    } else if (c.fitness < 55) {
+      load = 'rest';
+      reasons.unshift({ key: 'exhausted', params: { n: c.fitness } });
+    } else if (c.fitness < 70) {
+      load = 'light';
+      reasons.unshift({ key: 'tired', params: { n: c.fitness } });
+    } else if (p.age >= 31) {
+      load = 'light';
+      reasons.push({ key: 'veteran', params: { n: Math.floor(p.age) } });
+    } else if (p.age <= 24 && potHi - p.ovr >= 6 && c.fitness >= 80 && c.injuryRisk < 0.03) {
+      load = 'hard';
+      reasons.push({ key: 'talent', params: { pot: potHi } });
+    }
+    return { load, focus, reasons, followed: c.load === load && c.focus === focus };
   }
 
   /** Minutes a player usually plays (season average, or a guess from his rotation spot). */
@@ -1018,7 +1094,7 @@ export class ClubSession {
     const mine = this.myTeam;
     const key = (x: { p: Player }): number => {
       if (f.sort === 'ovr') return -x.p.ovr;
-      if (f.sort === 'pot') return -scoutedPotential(mine, x.p);
+      if (f.sort === 'pot') return -scoutedPotential(mine, x.p, this.scoutSkill());
       if (f.sort === 'age') return x.p.age;
       return x.p.marketValue;
     };
@@ -1431,6 +1507,7 @@ export class ClubSession {
         ownLoad: c.ownLoad,
         ownFocus: c.ownFocus,
         topAttrs: [...c.seasonAttrs.filter((x) => x.delta > 0).slice(0, 2), ...c.seasonAttrs.filter((x) => x.delta < 0).slice(-1)],
+        advice: this.advice(p, c),
       };
     });
     const weeks = (team.trainingLog ?? [])
@@ -1544,6 +1621,28 @@ export class ClubSession {
     t.playerFocus = pf;
     team.training = t;
     return { ok: true };
+  }
+
+  /** Follow the coaches' suggestion for one player, or for the whole first team ('all'). */
+  applyAdvice(playerId: string): ActionResult {
+    const team = this.myTeam;
+    const lg = this.myLeague;
+    const ids = playerId === 'all' ? rosterOf(lg, team.id).map((p) => p.id) : [playerId];
+    let changed = 0;
+    for (const id of ids) {
+      const p = lg.players[id];
+      if (!p || p.teamId !== team.id || p.status !== 'roster') {
+        if (playerId !== 'all') return { ok: false, reason: 'gone' };
+        continue;
+      }
+      const a = this.advice(p, this.condition(p));
+      if (a.followed) continue;
+      const t = team.training ?? DEFAULT_TRAINING;
+      // Keep it tidy: a suggestion equal to the team setting follows the team.
+      const r = this.setPlayerTraining(id, a.load === t.load ? 'team' : a.load, a.focus === t.focus ? 'team' : a.focus);
+      if (r.ok) changed++;
+    }
+    return { ok: true, message: String(changed) };
   }
 
   /** Send a staff member on a course: skill grows (more for those far from their ceiling), once a season. */
@@ -1825,6 +1924,7 @@ export const ACTION_METHODS = [
   'hireStaff',
   'fireStaff',
   'setPlayerTraining',
+  'applyAdvice',
   'staffCourse',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];

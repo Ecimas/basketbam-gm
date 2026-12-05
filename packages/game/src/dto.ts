@@ -190,6 +190,29 @@ export interface PlayerCard extends PlayerRow {
   releaseCost: number;
   /** Own players only: freshness 0..100, injury chance next game (0..1), training and this season's changes. */
   condition: PlayerCondition | null;
+  /** What my scout can tell about him. */
+  scouting: {
+    scout: string | null;
+    /** Skill of my best scout (50 when I have none). */
+    skill: number;
+    /** ± shown around the potential estimate. */
+    potRange: number;
+    /** Hidden traits in three bands; empty when the scout is not good enough. */
+    traits: { key: string; level: 'low' | 'mid' | 'high' }[];
+    /** Scout skill needed to read traits of this player. */
+    needSkill: number;
+  };
+  /** Coaches' training suggestion (my first-team players only). */
+  advice: TrainingAdvice | null;
+}
+
+export interface TrainingAdvice {
+  load: PlayerLoadSetting;
+  focus: string;
+  /** Why, as translation keys under adv.* with parameters. */
+  reasons: { key: string; params: Record<string, string | number> }[];
+  /** The player already trains like this. */
+  followed: boolean;
 }
 
 export interface PlayerCondition {
@@ -450,6 +473,7 @@ export interface TrainingPlayerDto {
   ownFocus: boolean;
   /** Attributes that moved most this season. */
   topAttrs: { key: string; delta: number }[];
+  advice: TrainingAdvice;
 }
 
 export interface TrainingWeekDto {
