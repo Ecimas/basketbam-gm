@@ -26,6 +26,11 @@ export interface Store {
   /** Latest snapshot plus the journal written after it. */
   loadWorld(id: string): Promise<{ world: LoadedWorld; journal: JournalEntry[] } | null>;
   append(worldId: string, e: Omit<JournalEntry, 'id'>): Promise<number>;
+  /**
+   * Journal written after `afterId`, plus the oldest action id still covered by
+   * a kept snapshot (older journal is deleted) and the last game-day time.
+   */
+  since(worldId: string, afterId: number): Promise<{ journal: JournalEntry[]; minCovered: number; lastDayAt: number | null } | null>;
   snapshot(worldId: string, save: WorldSave, lastActionId: number): Promise<void>;
   setLastDayAt(worldId: string, at: number): Promise<void>;
   syncManagers(worldId: string, rows: { userId: string; teamId: string; clubName: string; lastActive: number }[]): Promise<void>;
@@ -55,6 +60,11 @@ export class MemoryStore implements Store {
     const id = this.nextId++;
     w.journal.push({ ...structuredClone(e), id });
     return id;
+  }
+  async since(worldId: string, afterId: number) {
+    const w = this.worlds.get(worldId);
+    if (!w) return null;
+    return { journal: w.journal.filter((e) => e.id > afterId).map((e) => structuredClone(e)), minCovered: 0, lastDayAt: w.lastDayAt };
   }
   async snapshot(worldId: string, save: WorldSave, lastActionId: number): Promise<void> {
     const w = this.worlds.get(worldId);
@@ -108,13 +118,7 @@ export class SqlStore implements Store {
     const lastDay = w.rows[0]?.last_day_at;
     return {
       world: { save: unpack(Buffer.from(snap.data)), lastActionId, lastDayAt: lastDay ? new Date(lastDay).getTime() : null },
-      journal: j.rows.map((r) => ({
-        id: Number(r.id),
-        at: new Date(r.at).getTime(),
-        userId: r.user_id,
-        method: r.method,
-        args: (typeof r.args === 'string' ? JSON.parse(r.args) : r.args) as unknown[],
-      })),
+      journal: j.rows.map(journalRow),
     };
   }
 
@@ -124,6 +128,25 @@ export class SqlStore implements Store {
       [worldId, new Date(e.at).toISOString(), e.userId, e.method, JSON.stringify(e.args)],
     );
     return Number(r.rows[0]!.id);
+  }
+
+  async since(worldId: string, afterId: number) {
+    const w = await this.sql.query<{ last_day_at: Date | string | null; min_covered: string | number | null }>(
+      `select w.last_day_at, (select min(last_action_id) from public.world_snapshots s where s.world_id = w.id) as min_covered
+         from public.worlds w where w.id = $1`,
+      [worldId],
+    );
+    const row = w.rows[0];
+    if (!row) return null;
+    const j = await this.sql.query<{ id: string | number; at: Date | string; user_id: string | null; method: string; args: unknown }>(
+      'select id, at, user_id, method, args from public.world_actions where world_id = $1 and id > $2 order by id',
+      [worldId, afterId],
+    );
+    return {
+      journal: j.rows.map(journalRow),
+      minCovered: Number(row.min_covered ?? 0),
+      lastDayAt: row.last_day_at ? new Date(row.last_day_at).getTime() : null,
+    };
   }
 
   async snapshot(worldId: string, save: WorldSave, lastActionId: number): Promise<void> {
@@ -164,6 +187,16 @@ export class SqlStore implements Store {
   async close(): Promise<void> {
     await this.onClose();
   }
+}
+
+function journalRow(r: { id: string | number; at: Date | string; user_id: string | null; method: string; args: unknown }): JournalEntry {
+  return {
+    id: Number(r.id),
+    at: new Date(r.at).getTime(),
+    userId: r.user_id,
+    method: r.method,
+    args: (typeof r.args === 'string' ? JSON.parse(r.args) : r.args) as unknown[],
+  };
 }
 
 export function pack(save: WorldSave): Buffer {

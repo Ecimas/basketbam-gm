@@ -84,7 +84,7 @@ async function main(): Promise<void> {
       .filter(Boolean)
       .map((s) => (s === '*' || /^https?:\/\//.test(s) ? s : `https://${s}`)),
     adminToken: env.ADMIN_TOKEN,
-    tick,
+    dueAt: () => previousGameTime(Date.now(), times, tz),
     log,
   });
   const port = Number(env.PORT ?? 8787);

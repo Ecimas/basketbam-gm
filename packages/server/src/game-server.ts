@@ -38,12 +38,14 @@ export class GameServer {
   private lastActionId = 0;
   private lastDayAt: number | null = null;
   private dirty = false;
+  /** Journal entries written since the last snapshot. */
+  private sinceSnapshot = 0;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
   private readonly log: (msg: string) => void;
 
   private constructor(
-    private readonly store: Store,
+    private store: Store,
     private readonly opts: GameServerOptions,
   ) {
     this.now = opts.now ?? Date.now;
@@ -75,9 +77,35 @@ export class GameServer {
         if (e.method === 'playDay') s.lastDayAt = e.at;
       }
       s.dirty = loaded.journal.length > 0;
+      s.sinceSnapshot = loaded.journal.length;
       s.log(`loaded world ${opts.worldId}: day ${s.g.save.day}, season ${s.g.world.season}, ${loaded.journal.length} actions replayed`);
     }
     return s;
+  }
+
+  /** Serverless: each request brings its own database connection (inside its transaction). */
+  useStore(store: Store): void {
+    this.store = store;
+  }
+
+  /**
+   * Serverless: bring a cached world up to date with what other instances wrote.
+   * Returns false when the cache is too old to catch up (load it again instead).
+   */
+  async catchUp(): Promise<boolean> {
+    const r = await this.store.since(this.opts.worldId, this.lastActionId);
+    if (r === null || this.lastActionId < r.minCovered) return false;
+    for (const e of r.journal) {
+      try {
+        this.apply(e);
+      } catch (err) {
+        this.log(`replay of action ${e.id} (${e.method}) failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      this.lastActionId = e.id;
+      this.sinceSnapshot += 1;
+    }
+    this.lastDayAt = r.lastDayAt;
+    return true;
   }
 
   get world(): GameWorld {
@@ -107,6 +135,11 @@ export class GameServer {
       return g.join(e.userId, teamId, branding, e.at);
     }
     if (e.method === 'leave') return g.leave(e.userId);
+    if (e.method === 'touch') {
+      const id = g.clubOf(e.userId);
+      if (id) g.session(id).m.lastActive = e.at;
+      return undefined;
+    }
     if (!ACTIONS.has(e.method)) throw new Error(`unknown journal method ${e.method}`);
     const teamId = g.clubOf(e.userId);
     if (!teamId) return { ok: false, reason: 'noClub' };
@@ -121,7 +154,11 @@ export class GameServer {
     const id = await this.store.append(this.opts.worldId, entry);
     this.lastActionId = id;
     this.dirty = true;
-    return this.apply(entry);
+    this.sinceSnapshot += 1;
+    const result = this.apply(entry);
+    // Keep the journal short so a cold start replays little.
+    if (this.sinceSnapshot >= 200) await this.snapshotNow();
+    return result;
   }
 
   info(): ServerInfo {
@@ -165,9 +202,9 @@ export class GameServer {
       if (!teamId) throw new ApiError(409, 'noClub');
       const session = g.session(teamId);
       if (QUERIES.has(method)) {
-        // Being active counts even without changes; saved with the next snapshot.
-        if (this.now() - session.m.lastActive > 3_600_000) this.dirty = true;
-        session.m.lastActive = this.now();
+        // Being active counts even without changes (written down at most every 6 hours).
+        if (this.now() - session.m.lastActive > 6 * 3_600_000) await this.change(userId, 'touch', []);
+        else session.m.lastActive = this.now();
         return (session as unknown as Record<string, (...a: unknown[]) => unknown>)[method]!(...args);
       }
       if (ACTIONS.has(method)) return this.change(userId, method, args);
@@ -216,6 +253,7 @@ export class GameServer {
   private async snapshotNow(): Promise<void> {
     await this.store.snapshot(this.opts.worldId, this.g.save, this.lastActionId);
     this.dirty = false;
+    this.sinceSnapshot = 0;
   }
 
   private async syncManagers(): Promise<void> {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useI18n, type Lang } from '../i18n';
+import { useI18n, type Key, type Lang } from '../i18n';
 import { TopBar } from '../ui/components';
 import { getAuth } from '../game/online';
 
@@ -19,7 +19,10 @@ export function LoginScreen({ lang, setLang }: { lang: Lang; setLang: (l: Lang) 
     setMsg(null);
     try {
       const r = mode === 'in' ? await auth.signIn(email, password) : await auth.signUp(email, password);
-      if (!r.ok) setMsg({ tone: 'bad', text: t('auth.failed', { msg: r.message }) });
+      if (!r.ok) {
+        const key = `auth.err.${r.message}` as Key;
+        setMsg({ tone: 'bad', text: t(key) === key ? t('auth.failed', { msg: r.message }) : t(key) });
+      }
       else if (r.needsConfirm) {
         setMsg({ tone: 'good', text: t('auth.checkEmail', { email: email.trim() }) });
         setMode('in');
@@ -52,25 +55,25 @@ export function LoginScreen({ lang, setLang }: { lang: Lang; setLang: (l: Lang) 
         </section>
         <form className="card full" style={{ display: 'flex', flexDirection: 'column', gap: 14 }} onSubmit={submit}>
           <label className="field">
-            {auth.dev ? t('auth.devName') : t('auth.email')}
+            {auth.kind === 'email' ? t('auth.email') : auth.kind === 'dev' ? t('auth.devName') : t('auth.name')}
             <input
               className="input"
-              type={auth.dev ? 'text' : 'email'}
-              autoComplete={auth.dev ? 'username' : 'email'}
+              type={auth.kind === 'email' ? 'email' : 'text'}
+              autoComplete={auth.kind === 'email' ? 'email' : 'username'}
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
           </label>
-          {!auth.dev && (
+          {auth.kind !== 'dev' && (
             <label className="field">
-              {t('auth.password')}
+              {auth.kind === 'email' ? t('auth.password') : t('auth.passwordShort')}
               <input
                 className="input"
                 type="password"
                 autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
                 required
-                minLength={8}
+                minLength={auth.kind === 'email' ? 8 : 6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -80,7 +83,7 @@ export function LoginScreen({ lang, setLang }: { lang: Lang; setLang: (l: Lang) 
           <button className="btn primary big" type="submit" disabled={busy}>
             {mode === 'in' ? t('auth.signIn') : t('auth.signUp')}
           </button>
-          {!auth.dev && (
+          {auth.kind !== 'dev' && (
             <button type="button" className="linkbtn" onClick={() => setMode(mode === 'in' ? 'up' : 'in')}>
               {mode === 'in' ? t('auth.toSignUp') : t('auth.toSignIn')}
             </button>
