@@ -35,6 +35,7 @@ export function RosterLine({ p, onClick, right, highlight, controls, slot }: { p
       <div className="grow">
         <div className="name">
           {p.name}
+          <span className="age">{t('pl.age', { n: p.age })}</span>
           {p.form && (
             <span className={`form ${p.form}`} title={t(`ro.form.${p.form}`)} aria-label={t(`ro.form.${p.form}`)}>
               {p.form === 'up' ? '▲' : p.form === 'down' ? '▼' : '▬'}

@@ -205,7 +205,8 @@ describe('playoffs in every division', () => {
     r = g.playDay();
     expect(g.save.allPlayoffs).toBe(true);
     const c = g.session(a!.id);
-    expect(c.overview().upByPlayoffs).toBe(true);
+    // (Her club may have gone up into the top league, where nobody is promoted.)
+    expect(c.overview().upByPlayoffs).toBe(c.overview().division.tier > 0);
     expect(c.standings().rows.filter((x) => x.zone === 'playoff')).toHaveLength(8);
     const lastDay = new Map<string, number>();
     let champs: string[] = [];
@@ -330,4 +331,55 @@ describe('mentors, positions, camp and grumbling', () => {
     expect(tr.players.find((p) => p.id === worker)!.grumbling).toBe(true);
     expect(g.save.managers[a!.id]!.news.some((n) => n.kind === 'retrained')).toBe(true);
   }, 120_000);
+});
+
+describe('second team (academy games)', () => {
+  it('academy plays on game days, a first-team player can be sent down and called back', () => {
+    const g = GameWorld.create(9, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    const before = c.youth();
+    expect(before.games.length).toBeGreaterThan(10);
+    expect(before.games.every((x) => x.result === null)).toBe(true);
+
+    // Send the last first-team player down.
+    const r0 = c.roster();
+    const down = r0.rotation[r0.rotation.length - 1]!;
+    expect(c.setSecondTeam(down.id, true).ok).toBe(true);
+    const r1 = c.roster();
+    expect(r1.rotation.some((p) => p.id === down.id)).toBe(false);
+    expect(r1.secondTeam.map((p) => p.id)).toContain(down.id);
+    expect(c.player(down.id)!.sentDown).toBe(true);
+    expect(c.youth().players.find((p) => p.id === down.id)?.kind).toBe('sentDown');
+
+    // The first team keeps at least 10 players.
+    for (const p of r1.rotation) c.setSecondTeam(p.id, true);
+    expect(c.roster().rotation.length).toBe(10);
+
+    // A query never changes the world.
+    const snap = JSON.stringify(g.save);
+    c.youth();
+    c.roster();
+    expect(JSON.stringify(g.save)).toBe(snap);
+
+    for (let i = 0; i < 3; i++) g.playDay();
+    const y = c.youth();
+    const played = y.games.filter((x) => x.result);
+    expect(played.length).toBe(3);
+    expect(played.every((x) => x.hasReport)).toBe(true);
+    const rep = c.gameReport(played[0]!.id)!;
+    expect(rep.youth).toBe(true);
+    const side = rep.home.isMine ? 0 : 1;
+    expect(rep.box[side].reduce((s, b) => s + b.pts, 0)).toBe(rep.score[side]);
+    expect(y.players.find((p) => p.id === down.id)!.gp).toBeGreaterThan(0);
+    expect(c.player(down.id)!.youth!.gp).toBeGreaterThan(0);
+    expect(y.table.reduce((s, r) => s + r.w + r.l, 0)).toBe(y.table.length * 3);
+    // Players sent down never play for the first team.
+    const first = c.gameReport(c.schedule().fixtures.filter((f) => f.result).at(-1)!.gameId)!;
+    expect(first.box[first.home.isMine ? 0 : 1].some((b) => b.playerId === down.id)).toBe(false);
+
+    expect(c.setSecondTeam(down.id, false).ok).toBe(true);
+    expect(c.roster().rotation.some((p) => p.id === down.id)).toBe(true);
+  }, 60_000);
 });

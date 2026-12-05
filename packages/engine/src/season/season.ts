@@ -1,4 +1,5 @@
 import { Rng } from '../rng.js';
+import { RULES } from '../constants.js';
 import { fatigueInjuryFactor, fitnessCost, fitnessOf, recoverTeams } from '../condition.js';
 import type { AttributeKey, League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team, TrainingLogEntry } from '../types.js';
 import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/simulate.js';
@@ -6,7 +7,8 @@ import { addStats, efficiency, emptyStats } from '../stats.js';
 import { homeGameRevenue, settleSeasonFinances, updateMood } from '../finance.js';
 import { IN_SEASON_SHARE, developPlayer, injuryChance, injuryLength } from '../progression.js';
 import { chemistryOf, injuryMods, progressionMods, stableMinutesShare, trainingStep, updateChemistry } from '../staff.js';
-import { autoRotation, autoTactics, rosterOf } from '../ai/rotation.js';
+import { autoRotation, autoTactics, isSentDown, rosterOf } from '../ai/rotation.js';
+import { playYouthRound, youthMinutes } from './youth.js';
 import { runAiTransferWindow } from '../ai/market.js';
 import { runAiTrades } from '../ai/trades.js';
 import { fillMinimumRosters, runFreeAgency } from '../ai/freeAgency.js';
@@ -32,9 +34,11 @@ function matchInput(league: League, team: Team): MatchTeamInput {
   if (team.controller === 'ai') autoRotation(league, team);
   const players = team.rotation
     .map((id) => league.players[id])
-    .filter((p): p is Player => p !== undefined && p.teamId === team.id && p.status === 'roster' && p.injuryGames === 0);
+    .filter((p): p is Player => p !== undefined && p.teamId === team.id && p.status === 'roster' && p.injuryGames === 0 && !isSentDown(team, p));
   // Safety: a human rotation may be stale; append missing healthy players.
-  for (const p of rosterOf(league, team.id)) if (p.injuryGames === 0 && !players.includes(p)) players.push(p);
+  for (const p of rosterOf(league, team.id)) if (p.injuryGames === 0 && !isSentDown(team, p) && !players.includes(p)) players.push(p);
+  // Only the game squad is registered; the rest watch from the stands.
+  players.length = Math.min(players.length, RULES.gameSquad);
   return { team, players, tactics: team.tactics, chemistry: chemistryOf(team) };
 }
 
@@ -51,10 +55,15 @@ export interface PlayedGame {
 export interface GameObserver {
   wants(league: League, game: ScheduledGame): boolean;
   played(league: League, pg: PlayedGame): void;
+  /** Second-team games of the same clubs (`extra` = trialists who are not in the league). */
+  youthPlayed?(league: League, pg: PlayedGame, extra: Record<string, Player>): void;
 }
 let observer: GameObserver | null = null;
 export function setGameObserver(o: GameObserver | null): void {
   observer = o;
+}
+export function gameObserver(): GameObserver | null {
+  return observer;
 }
 
 export function playGame(league: League, game: ScheduledGame, rng: Rng, log = false): PlayedGame {
@@ -128,6 +137,8 @@ export function playRound(league: League): PlayedGame[] {
   const rng = rngOf(league);
   const games = league.schedule.filter((g) => !g.playoff && g.round === league.round);
   const played = games.map((g) => playGame(league, g, rng));
+  // Second teams play the same pairings with their own dice, so first-team results never change.
+  playYouthRound(league, played);
   healTeams(league, games.flatMap((g) => [g.homeId, g.awayId]));
   recoverTeams(league, games.flatMap((g) => [g.homeId, g.awayId]));
   if (league.round === league.config.midSeasonWindowRound && league.config.marketScope === 'division') midSeasonMarket(league, rng);
@@ -159,7 +170,7 @@ export function weeklyDevelopment(league: League, rng: Rng): void {
     const track = team?.training !== undefined;
     if (track && p.seasonStart?.season !== league.season) p.seasonStart = { season: league.season, ovr: p.ovr, attrs: { ...p.attrs } };
     const before = track ? { ovr: p.ovr, attrs: { ...p.attrs } } : null;
-    developPlayer(p, rng, p.stats.min * 2, 0, share, false, progressionMods(league, team, p));
+    developPlayer(p, rng, (p.stats.min + youthMinutes(p)) * 2, 0, share, false, progressionMods(league, team, p));
     if (before && team) {
       let log = logs.get(team.id);
       if (!log) logs.set(team.id, (log = { season: league.season, round: league.round, players: [] }));

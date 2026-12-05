@@ -235,7 +235,7 @@ function PlayersTab({ tr }: { tr: TrainingDto }) {
           <div className="grow">
             <div className="name">{p.name}</div>
             <div className="small muted">
-              {p.position} · {t(`tr.load.${p.load}` as Key)}
+              {p.position} · {t('pl.age', { n: p.age })} · {t(`tr.load.${p.load}` as Key)}
               {p.ownFocus && <> · {t(`tr.focus.${p.focus}` as Key)}</>}
               {p.topAttrs.length > 0 && <> · {p.topAttrs.map((a) => `${t(`attr.${a.key}` as Key)} ${a.delta > 0 ? '+' : ''}${a.delta}`).join(', ')}</>}
             </div>

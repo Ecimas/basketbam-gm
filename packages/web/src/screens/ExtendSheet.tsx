@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useI18n, type Key } from '../i18n';
-import { useApp } from '../ui/app-context';
+import { useApp, useData } from '../ui/app-context';
+import { PlayerReportView } from '../ui/PlayerReport';
 import { Sheet, Stepper, moneyStep } from '../ui/components';
 import type { ExtensionDto } from '../game/dto';
 
 export function ExtendSheet({ playerId }: { playerId: string }) {
-  const { t, money } = useI18n();
-  const { api, act, close, toast } = useApp();
+  const { t, money, num } = useI18n();
+  const { api, act, close, toast, open } = useApp();
+  const pc = useData((a) => a.player(playerId), [playerId]);
   const [q, setQ] = useState<ExtensionDto | null>(null);
   const [salary, setSalary] = useState(0);
   const [years, setYears] = useState(2);
@@ -39,6 +41,36 @@ export function ExtendSheet({ playerId }: { playerId: string }) {
           {t('close')}
         </button>
       </div>
+      {pc && (
+        <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="ex-sum">
+            <div className="ovr">
+              <b>{pc.ovr}</b>
+              <span>POT {pc.potLo === pc.potHi ? pc.potLo : `${pc.potLo}–${pc.potHi}`}</span>
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 700 }}>
+                {pc.position} · {t(`ro.posName.${pc.position}` as Key)} · {t('pl.age', { n: pc.age })}
+                {pc.form && <span className={`form-${pc.form}`} style={{ marginLeft: 6 }}>{pc.form === 'up' ? '▲' : pc.form === 'down' ? '▼' : '▬'}</span>}
+              </div>
+              {pc.stats.gp > 0 ? (
+                <div className="stats" style={{ marginTop: 4 }}>
+                  <div><b>{num(pc.stats.min, 1)}</b><span>{t('st.min')}</span></div>
+                  <div><b>{num(pc.stats.pts, 1)}</b><span>{t('st.pts')}</span></div>
+                  <div><b>{num(pc.stats.reb, 1)}</b><span>{t('st.reb')}</span></div>
+                  <div><b>{num(pc.stats.eff, 1)}</b><span>{t('st.eff')}</span></div>
+                </div>
+              ) : (
+                <div className="small muted">{t('pl.noGames')}</div>
+              )}
+            </div>
+          </div>
+          <PlayerReportView p={pc} />
+          <button className="linkbtn" style={{ alignSelf: 'flex-start', padding: 0 }} onClick={() => { close(); setTimeout(() => open({ kind: 'player', id: playerId }), 50); }}>
+            {t('ex.fullPage')} ›
+          </button>
+        </div>
+      )}
       <div>
         <div style={{ fontSize: 13, fontWeight: 600 }}>{t('of.salary')}</div>
         <Stepper value={salary} onChange={setSalary} step={moneyStep(salary) / 5} min={30_000} unit={t('of.perSeason')} label={t('of.salary')} />

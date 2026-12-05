@@ -11,9 +11,15 @@
 import {
   balanceVenues,
   ATTRIBUTE_GROUPS,
+  POSITIONS,
+  computeOvr,
+  type Position,
   RULES,
   Rng,
   academyOf,
+  isSentDown,
+  youthSquad,
+  YOUTH,
   acceptIncomingOffer,
   aiAskingFee,
   aiOffersForPlayers,
@@ -77,8 +83,6 @@ import {
   CAMP_LEVELS,
   CAMP_LAST_ROUND,
   positionDistance,
-  POSITIONS,
-  type Position,
   type PlayedGame,
   type SponsorDeal,
   type StaffMember,
@@ -94,6 +98,9 @@ import {
   type World,
 } from '@basketbam/engine';
 import type {
+  YouthDto,
+  YouthPlayerRow,
+  YouthGameDto,
   ActionResult,
   PlayerCondition,
   StaffNote,
@@ -112,6 +119,8 @@ import type {
   PlayerCard,
   PlayerRow,
   RosterRow,
+  RosterSkills,
+  PlayerReport,
   RosterDto,
   StandingRow,
   StandingsDto,
@@ -178,6 +187,8 @@ export interface StoredReport {
   attendance: number;
   box: [BoxLine[], BoxLine[]];
   events: PlayEvent[] | null;
+  /** Second-team game. */
+  youth?: boolean;
 }
 
 export interface IncomingSaved {
@@ -201,6 +212,8 @@ export interface ManagerState {
   news: NewsItem[];
   /** Latest match reports of this club (newest last). */
   reportIds?: string[];
+  /** Latest second-team match reports (newest last). */
+  youthReportIds?: string[];
   /** Sponsor deals the person may switch to early in the season, by slot. */
   sponsorOffers?: Record<string, SponsorDeal[]>;
 }
@@ -302,6 +315,8 @@ export class GameWorld {
     // takeOverTeam keeps the city; a person's club shows only its own name.
     team.city = '';
     team.training ??= { ...DEFAULT_TRAINING };
+    // A new manager starts with everyone in the first team.
+    for (const p of rosterOf(lg, team.id)) delete p.secondTeam;
     autoRotation(lg, team);
     this.save.managers[teamId] = { userId, teamId, joinedDay: this.save.day, lastActive: now, listed: [], myOffers: [], incoming: [], news: [] };
     new ClubSession(this, this.save.managers[teamId]!).refreshSponsorOffers();
@@ -396,6 +411,9 @@ export class GameWorld {
     setGameObserver({
       wants: (_lg, game) => managed.has(game.homeId) || managed.has(game.awayId),
       played: (lg, pg) => this.storeReport(lg, pg),
+      youthPlayed: (lg, pg, extra) => {
+        if (managed.has(pg.game.homeId) || managed.has(pg.game.awayId)) this.storeReport(lg, pg, extra);
+      },
     });
     let played: boolean;
     try {
@@ -418,8 +436,8 @@ export class GameWorld {
         const back = this.endLoan(loan);
         const from = s.managers[loan.fromTeamId];
         const to = s.managers[loan.toTeamId];
-        if (back && from) new ClubSession(this, from).addNews('loanEnded', { player: back });
-        if (back && to) new ClubSession(this, to).addNews('loanEnded', { player: back });
+        if (back && from) new ClubSession(this, from).addNews('loanEnded', { player: back, playerId: loan.playerId });
+        if (back && to) new ClubSession(this, to).addNews('loanEnded', { player: back, playerId: loan.playerId });
       }
       s.loans = [];
       const report = finishWorldSeason(world);
@@ -429,11 +447,10 @@ export class GameWorld {
         const b = before.get(me)!;
         // Newest news shows first: departures, then the season summary, then promotion and the new season on top.
         const now = new Set(rosterOf(c.myLeague, me).map((p) => p.id));
-        const gone = [...b.roster].filter(([id]) => {
+        for (const [id, name] of b.roster) {
           const p = this.findPlayer(id)?.p;
-          return !now.has(id) && (!p || p.teamId !== me);
-        });
-        if (gone.length) fresh.get(me)!.push(c.addNews('contractEnded', { player: gone.map(([, name]) => name).join(', ') }));
+          if (!now.has(id) && (!p || p.teamId !== me)) fresh.get(me)!.push(c.addNews('contractEnded', { player: name, playerId: id }));
+        }
         fresh.get(me)!.push(c.addNews('seasonEnd', { season: b.season, rank: b.rank, tier: b.div.tier, index: b.div.index }));
         const mv = report.movements.find((x) => x.teamId === me);
         const to = c.divRef(c.myLeague);
@@ -478,13 +495,13 @@ export class GameWorld {
       else if (o.kind === 'loan') res = this.resolveAiLoan(m.teamId, o);
       else res = withMarketView(world, (view) => resolveHumanOffer(view, m.teamId, o.playerId, { fee: o.fee, salary: o.salary, years: o.years }, this.rng()));
       if (o.kind === 'loan') {
-        fresh.get(m.teamId)!.push(c.addNews(res.ok ? 'loanIn' : 'loanRefused', { player: name, team: fromTeam ? teamName(fromTeam) : '' }));
+        fresh.get(m.teamId)!.push(c.addNews(res.ok ? 'loanIn' : 'loanRefused', { player: name, playerId: o.playerId, team: fromTeam ? teamName(fromTeam) : '' }));
         continue;
       }
       if (res.ok) {
-        fresh.get(m.teamId)!.push(c.addNews('offerAccepted', { player: name, team: fromTeam ? teamName(fromTeam) : '', fee: o.fee }));
+        fresh.get(m.teamId)!.push(c.addNews('offerAccepted', { player: name, playerId: o.playerId, team: fromTeam ? teamName(fromTeam) : '', fee: o.fee }));
       } else {
-        fresh.get(m.teamId)!.push(c.addNews('offerRejected', { player: name, team: fromTeam ? teamName(fromTeam) : '', reason: res.reason ?? 'rejected' }));
+        fresh.get(m.teamId)!.push(c.addNews('offerRejected', { player: name, playerId: o.playerId, team: fromTeam ? teamName(fromTeam) : '', reason: res.reason ?? 'rejected' }));
       }
     }
 
@@ -507,23 +524,27 @@ export class GameWorld {
 
   // ---------- match reports ----------
 
-  private storeReport(lg: League, pg: PlayedGame): void {
+  /** `trialists` given = a second-team game (kept under its own id, without play-by-play). */
+  private storeReport(lg: League, pg: PlayedGame, trialists?: Record<string, Player>): void {
     const s = this.save;
     s.reports ??= {};
     const g = pg.game;
     const r = pg.result;
+    const youth = trialists !== undefined;
+    const reportId = youth ? `y${g.id}` : g.id;
     const nameOf = (id: string) => {
-      const p = lg.players[id] ?? this.findPlayer(id)?.p;
+      const p = lg.players[id] ?? trialists?.[id] ?? this.findPlayer(id)?.p;
       return p ? `${p.firstName[0] ?? ''}. ${p.lastName}` : '?';
     };
     const sides = [g.homeId, g.awayId] as const;
     const box = sides.map((teamId, side) => {
       const t = lg.teams.find((x) => x.id === teamId);
-      const starters = new Set((t?.rotation ?? []).slice(0, 5));
+      // Box lines follow the lineup order: the first five started.
+      const starters = new Set(youth ? Object.keys(r.box[side] ?? {}).slice(0, 5) : (t?.rotation ?? []).slice(0, 5));
       return Object.entries(r.box[side] ?? {})
         .filter(([, l]) => l.min > 0)
         .map(([pid, l]): BoxLine => {
-          const p = lg.players[pid];
+          const p = lg.players[pid] ?? trialists?.[pid];
           return {
             playerId: pid,
             name: p ? `${p.firstName} ${p.lastName}` : '?',
@@ -548,20 +569,20 @@ export class GameWorld {
         })
         .sort((a, b) => Number(b.starter) - Number(a.starter) || b.min - a.min);
     }) as [BoxLine[], BoxLine[]];
-    const events: PlayEvent[] = r.events
+    const events: PlayEvent[] = (youth ? [] : r.events)
       .filter((e) => e.type !== 'sub' || e.playerId)
       .map((e) => ({
         period: e.period,
         clock: Math.round(e.clock),
         side: e.side,
         type: e.type,
-        ...(e.playerId ? { player: nameOf(e.playerId) } : {}),
+        ...(e.playerId ? { player: nameOf(e.playerId), playerId: e.playerId } : {}),
         ...(e.otherId ? { other: nameOf(e.otherId) } : {}),
         ...(e.shot ? { shot: e.shot } : {}),
         score: e.score,
       }));
-    s.reports[g.id] = {
-      gameId: g.id,
+    s.reports[reportId] = {
+      gameId: reportId,
       season: lg.season,
       round: g.round,
       playoff: g.playoff,
@@ -572,12 +593,14 @@ export class GameWorld {
       overtimes: r.overtimes,
       attendance: g.result?.attendance ?? 0,
       box,
-      events,
+      events: youth ? null : events,
+      ...(youth ? { youth: true } : {}),
     };
     for (const teamId of sides) {
       const m = s.managers[teamId];
       if (!m) continue;
-      m.reportIds = [...(m.reportIds ?? []).filter((id) => id !== g.id), g.id];
+      if (youth) m.youthReportIds = [...(m.youthReportIds ?? []).filter((id) => id !== reportId), reportId];
+      else m.reportIds = [...(m.reportIds ?? []).filter((id) => id !== g.id), g.id];
     }
     this.trimReports();
   }
@@ -591,6 +614,8 @@ export class GameWorld {
       m.reportIds = (m.reportIds ?? []).slice(-40);
       for (const id of m.reportIds) keep.add(id);
       for (const id of m.reportIds.slice(-6)) keepEvents.add(id);
+      m.youthReportIds = (m.youthReportIds ?? []).slice(-12);
+      for (const id of m.youthReportIds) keep.add(id);
     }
     for (const id of Object.keys(s.reports ?? {})) {
       const r = s.reports![id]!;
@@ -772,37 +797,65 @@ export class ClubSession {
     };
   }
 
-  private rosterRow(p: Player): RosterRow {
+  private skillsOf(p: Player): RosterSkills {
     const a = p.attrs;
     const avg = (...v: number[]) => Math.round(v.reduce((x, y) => x + y, 0) / v.length);
+    return {
+      sht: avg(a.mid, a.three, a.ft),
+      ins: avg(a.inside, a.dunk, a.strength),
+      ply: avg(a.handling, a.passing, a.offIq),
+      def: avg(a.perimDef, a.intDef, a.steal, a.block, a.defIq),
+      reb: Math.round(a.rebound),
+      sta: Math.round(a.stamina),
+    };
+  }
+
+  /** The coaches' view of a player: career direction, and character for own players. */
+  private reportOf(p: Player): PlayerReport {
+    const age = p.age;
+    const pot = scoutedPotential(this.myTeam, p, this.scoutSkill());
+    const outlook: PlayerReport['outlook'] =
+      age < 28 ? (pot - p.ovr >= 4 ? 'grow' : 'nearPeak') : age < 31 ? 'peak' : age < 33 ? 'decline' : 'declineFast';
+    // Character in broad strokes, as far as my scout can read it (own players are easier).
+    const seen = scoutedTraits(this.myTeam, p, this.scoutSkill());
+    const known = seen.length > 0;
+    const traits: PlayerReport['traits'] = [];
+    if (known) {
+      for (const { key: k, level: lv } of seen) {
+        const level = lv === 'mid' ? null : lv;
+        if (!level) continue;
+        const goodHigh = k !== 'injuryProne';
+        const tone = k === 'ambition' ? 'info' : (level === 'high') === goodHigh ? 'good' : 'bad';
+        traits.push({ key: k, level, tone });
+      }
+    }
+    return { outlook, traits, known };
+  }
+
+  /** Recent games compared with the season: a real hot or cold streak, or steady. */
+  private formOf(p: Player): RosterRow['form'] {
+    const recentEff = p.recentEff ?? [];
+    const s = p.stats;
+    if (recentEff.length < 3 || s.gp < 3) return null;
+    const recent = recentEff.reduce((x, y) => x + y, 0) / recentEff.length;
+    const season = efficiency(s) / s.gp;
+    // A few points of efficiency either way is noise; beyond that it is a real streak.
+    const band = Math.max(2, Math.abs(season) * 0.2);
+    return recent - season > band ? 'up' : recent - season < -band ? 'down' : 'flat';
+  }
+
+  private rosterRow(p: Player): RosterRow {
     const s = p.stats;
     const gp = s.gp;
     const per = (v: number) => (gp ? round1(v / gp) : 0);
-    const recentEff = [...(p.recentEff ?? [])];
-    let form: RosterRow['form'] = null;
-    if (recentEff.length >= 3 && gp >= 3) {
-      const recent = recentEff.reduce((x, y) => x + y, 0) / recentEff.length;
-      const season = efficiency(s) / gp;
-      const diff = recent - season;
-      // A few points of efficiency either way is noise; beyond that it is a real hot or cold streak.
-      const band = Math.max(2, Math.abs(season) * 0.2);
-      form = diff > band ? 'up' : diff < -band ? 'down' : 'flat';
-    }
     return {
       ...this.row(p),
-      skills: {
-        sht: avg(a.mid, a.three, a.ft),
-        ins: avg(a.inside, a.dunk, a.strength),
-        ply: avg(a.handling, a.passing, a.offIq),
-        def: avg(a.perimDef, a.intDef, a.steal, a.block, a.defIq),
-        reb: Math.round(a.rebound),
-        sta: Math.round(a.stamina),
-      },
+      skills: this.skillsOf(p),
       mpg: per(s.min),
       rpg: per(s.orb + s.drb),
       apg: per(s.ast),
-      recentEff,
-      form,
+      recentEff: [...(p.recentEff ?? [])],
+      form: this.formOf(p),
       fitness: Math.round(fitnessOf(p)),
       injuryRisk: Math.round(injuryRisk(this.myLeague, this.myTeam, p, this.usualMinutes(p)) * 1000) / 1000,
     };
@@ -956,7 +1009,8 @@ export class ClubSession {
     roster.sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99) || b.ovr - a.ovr);
     return {
       team: this.teamRef(team),
-      rotation: roster.map((p) => this.rosterRow(p)),
+      rotation: roster.filter((p) => !isSentDown(team, p)).map((p) => this.rosterRow(p)),
+      secondTeam: roster.filter((p) => isSentDown(team, p)).map((p) => this.rosterRow(p)),
       academy: academyOf(lg, team.id)
         .sort((a, b) => b.ovr - a.ovr)
         .map((p) => this.row(p)),
@@ -999,11 +1053,34 @@ export class ClubSession {
         fgPct: s.fga ? Math.round((s.fgm / s.fga) * 1000) / 10 : 0,
         tpPct: s.tpa ? Math.round((s.tpm / s.tpa) * 1000) / 10 : 0,
         ftPct: s.fta ? Math.round((s.ftm / s.fta) * 1000) / 10 : 0,
+        tov: round1(s.tov / gp),
       },
       history: p.history.slice(-6).map((h) => {
         const t = this.g.findTeam(h.teamId ?? '');
-        return { season: h.season, ovr: Math.round(h.ovr), teamName: t ? teamName(t) : '—', gp: h.stats.gp, ppg: h.stats.gp ? round1(h.stats.pts / h.stats.gp) : 0 };
+        const hg = h.stats.gp;
+        const per = (v: number) => (hg ? round1(v / hg) : 0);
+        return { season: h.season, ovr: Math.round(h.ovr), teamName: t ? teamName(t) : '—', gp: hg, ppg: per(h.stats.pts), rpg: per(h.stats.orb + h.stats.drb), apg: per(h.stats.ast) };
       }),
+      skills: this.skillsOf(p),
+      recentEff: [...(p.recentEff ?? [])],
+      form: this.formOf(p),
+      positionOvr: Object.fromEntries(POSITIONS.map((pos) => [pos, Math.round(computeOvr(p.attrs, pos, p.heightCm, p.wingspanCm))])) as Record<Position, number>,
+      report: this.reportOf(p),
+      youth: (() => {
+        const y = p.youthStats;
+        if (!y || y.gp === 0) return null;
+        const per = (v: number) => round1(v / y.gp);
+        return { gp: y.gp, min: per(y.min), pts: per(y.pts), reb: per(y.orb + y.drb), ast: per(y.ast), eff: per(efficiency(y)) };
+      })(),
+      sentDown: !!owner && isSentDown(owner, p),
+      sendDown: p.teamId === this.m.teamId && p.status === 'roster' ? (() => {
+        const r = this.canSendDown(p);
+        return r.ok ? { ok: true as const } : { ok: false as const, reason: r.reason ?? 'invalid' };
+      })() : null,
+      rotationSpot: owner && !isSentDown(owner, p) ? (() => {
+        const i = owner.rotation.indexOf(p.id);
+        return i < 0 ? null : i;
+      })() : null,
       isMine: p.teamId === this.m.teamId,
       pendingOfferId: this.m.myOffers.find((o) => o.playerId === p.id)?.id ?? this.sentHumanOffers().find((o) => o.playerId === p.id)?.id ?? null,
       loan: (() => {
@@ -1095,7 +1172,7 @@ export class ClubSession {
   private usualMinutes(p: Player): number {
     if (p.stats.gp > 0) return p.stats.min / p.stats.gp;
     const i = this.myTeam.rotation.indexOf(p.id);
-    return i < 0 ? 5 : i < 5 ? 30 : i < 10 ? 16 : 5;
+    return i < 0 ? 5 : i < 5 ? 30 : i < 10 ? 16 : i < 12 ? 8 : 5;
   }
 
   private condition(p: Player): PlayerCondition {
@@ -1336,7 +1413,7 @@ export class ClubSession {
     const buyerTeam = this.g.findTeam(o.fromTeamId);
     const buyerSession = new ClubSession(this.g, buyer);
     if (!accept) {
-      buyerSession.addNews('dealRejected', { player: name, team: teamName(this.myTeam) });
+      buyerSession.addNews('dealRejected', { player: name, playerId: p.id, team: teamName(this.myTeam) });
       return { ok: true };
     }
     if (p.status === 'roster' && rosterOf(this.myLeague, this.m.teamId).length <= RULES.rosterMin) {
@@ -1350,11 +1427,11 @@ export class ClubSession {
       this.m.listed = this.m.listed.filter((x) => x !== p.id);
       this.m.incoming = this.m.incoming.filter((x) => x.playerId !== p.id);
       s.humanOffers = (s.humanOffers ?? []).filter((x) => x.playerId !== p.id);
-      this.addNews(o.kind === 'loan' ? 'loanOut' : 'sold', { player: name, team: buyerTeam ? teamName(buyerTeam) : '?', fee: o.fee });
-      buyerSession.addNews(o.kind === 'loan' ? 'loanIn' : 'playerBought', { player: name, team: teamName(this.myTeam), fee: o.fee });
+      this.addNews(o.kind === 'loan' ? 'loanOut' : 'sold', { player: name, playerId: p.id, team: buyerTeam ? teamName(buyerTeam) : '?', fee: o.fee });
+      buyerSession.addNews(o.kind === 'loan' ? 'loanIn' : 'playerBought', { player: name, playerId: p.id, team: teamName(this.myTeam), fee: o.fee });
       return { ok: true };
     }
-    buyerSession.addNews('dealRejected', { player: name, team: teamName(this.myTeam), reason: res.reason ?? '' });
+    buyerSession.addNews('dealRejected', { player: name, playerId: p.id, team: teamName(this.myTeam), reason: res.reason ?? '' });
     return { ok: false, reason: res.reason ?? 'playerRefused' };
   }
 
@@ -1375,7 +1452,7 @@ export class ClubSession {
     p.faRounds = 0;
     this.m.listed = this.m.listed.filter((id) => id !== p.id);
     this.m.incoming = this.m.incoming.filter((o) => o.playerId !== p.id);
-    this.addNews('released', { player: fullName(p), fee: cost });
+    this.addNews('released', { player: fullName(p), playerId: p.id, fee: cost });
     return { ok: true };
   }
 
@@ -1426,6 +1503,7 @@ export class ClubSession {
       attendance: r.attendance,
       box: r.box,
       events: r.events,
+      youth: !!r.youth,
     };
   }
 
@@ -1925,9 +2003,9 @@ export class ClubSession {
     if (ok) {
       this.m.listed = this.m.listed.filter((x) => x !== o.playerId);
       this.m.incoming = this.m.incoming.filter((x) => x.playerId !== o.playerId);
-      this.addNews('sold', { player: name, team: buyer ? teamName(buyer) : '?', fee: o.fee });
+      this.addNews('sold', { player: name, playerId: o.playerId, team: buyer ? teamName(buyer) : '?', fee: o.fee });
     } else {
-      this.addNews('saleFailed', { player: name, team: buyer ? teamName(buyer) : '?' });
+      this.addNews('saleFailed', { player: name, playerId: o.playerId, team: buyer ? teamName(buyer) : '?' });
     }
     return ok ? { ok: true } : { ok: false, reason: 'playerRefused' };
   }
@@ -1975,9 +2053,113 @@ export class ClubSession {
     if (!p || p.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
     if (this.g.loanOf(p.id)) return { ok: false, reason: 'onLoan' };
     const res = extendContract(lg, this.m.teamId, playerId, salary, Math.round(years), this.g.rng());
-    if (res.ok) this.addNews('extended', { player: fullName(p), salary: Math.round(salary), years: Math.round(years) });
-    else if (res.reason === 'playerRefused') this.addNews('extensionRefused', { player: fullName(p) });
+    if (res.ok) this.addNews('extended', { player: fullName(p), playerId: p.id, salary: Math.round(salary), years: Math.round(years) });
+    else if (res.reason === 'playerRefused') this.addNews('extensionRefused', { player: fullName(p), playerId: p.id });
     return res.ok ? { ok: true } : { ok: false, reason: res.reason };
+  }
+
+  // ---------- second team (academy games) ----------
+
+  /** The first team must keep this many players who are not sent down. */
+  static readonly FIRST_TEAM_MIN = 10;
+
+  private canSendDown(p: Player): ActionResult {
+    const team = this.myTeam;
+    if (p.teamId !== team.id || p.status !== 'roster') return { ok: false, reason: 'gone' };
+    if (isSentDown(team, p)) return { ok: true };
+    const first = rosterOf(this.myLeague, team.id).filter((x) => !isSentDown(team, x)).length;
+    if (first - 1 < ClubSession.FIRST_TEAM_MIN) return { ok: false, reason: 'firstTeamShort' };
+    return { ok: true };
+  }
+
+  /** Send a first-team player to play for the second team (on = true) or call him back. */
+  setSecondTeam(playerId: string, on: boolean): ActionResult {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const p = lg.players[playerId];
+    if (!p || p.teamId !== team.id || p.status !== 'roster') return { ok: false, reason: 'gone' };
+    if (on) {
+      const ok = this.canSendDown(p);
+      if (!ok.ok) return ok;
+      p.secondTeam = team.id;
+      team.rotation = [...team.rotation.filter((id) => id !== p.id), p.id];
+    } else {
+      delete p.secondTeam;
+      if (!team.rotation.includes(p.id)) team.rotation.push(p.id);
+    }
+    return { ok: true };
+  }
+
+  youth(): YouthDto {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const me = team.id;
+    const squad = youthSquad(lg, team);
+    const role = new Map(squad.map((p, i) => [p.id, i < 5 ? ('starter' as const) : ('bench' as const)]));
+    const pool = [...academyOf(lg, me), ...rosterOf(lg, me).filter((p) => isSentDown(team, p))];
+    const players: YouthPlayerRow[] = pool.map((p) => {
+      const y = p.youthStats;
+      const gp = y?.gp ?? 0;
+      const per = (v: number) => (gp ? round1(v / gp) : 0);
+      const r = this.row(p);
+      return {
+        id: p.id,
+        name: r.name,
+        initials: r.initials,
+        position: p.position,
+        age: r.age,
+        ovr: r.ovr,
+        potLo: r.potLo,
+        potHi: r.potHi,
+        kind: p.status === 'academy' ? 'academy' : 'sentDown',
+        injuryGames: p.injuryGames,
+        fitness: Math.round(fitnessOf(p)),
+        gp,
+        min: per(y?.min ?? 0),
+        pts: per(y?.pts ?? 0),
+        reb: per((y?.orb ?? 0) + (y?.drb ?? 0)),
+        ast: per(y?.ast ?? 0),
+        eff: per(y ? efficiency(y) : 0),
+        recentEff: [...(p.youthEff ?? [])],
+        role: role.get(p.id) ?? 'out',
+      };
+    });
+    const order = { starter: 0, bench: 1, out: 2 } as const;
+    players.sort((a, b) => order[a.role] - order[b.role] || squad.findIndex((p) => p.id === a.id) - squad.findIndex((p) => p.id === b.id) || b.ovr - a.ovr);
+    // Read only: before the first second-team game of the season the table is all zeros.
+    const live = lg.youth && lg.youth.season === lg.season ? lg.youth.standings : {};
+    const table = lg.teams
+      .map((t) => live[t.id] ?? { teamId: t.id, w: 0, l: 0, pf: 0, pa: 0 })
+      .sort((a, b) => b.w - a.w || b.pf - b.pa - (a.pf - a.pa) || b.pf - a.pf)
+      .map((r, i) => ({ rank: i + 1, team: this.teamRef(lg.teams.find((t) => t.id === r.teamId)!), w: r.w, l: r.l, diff: r.pf - r.pa }));
+    const reports = this.g.save.reports ?? {};
+    const games: YouthGameDto[] = lg.schedule
+      .filter((g) => !g.playoff && (g.homeId === me || g.awayId === me))
+      .map((g) => {
+        const home = g.homeId === me;
+        const opp = this.g.findTeam(home ? g.awayId : g.homeId);
+        const y = g.youth;
+        const my = y ? (home ? y.homeScore : y.awayScore) : 0;
+        const op = y ? (home ? y.awayScore : y.homeScore) : 0;
+        const rid = `y${g.id}`;
+        return {
+          id: reports[rid] ? rid : g.id,
+          round: g.round,
+          home,
+          opponent: opp ? this.teamRef(opp) : { id: '?', name: '?', abbrev: '?', colors: ['#888', '#fff'] as [string, string], isMine: false },
+          result: y ? { my, opp: op, won: my > op } : null,
+          hasReport: !!reports[rid],
+        };
+      });
+    return {
+      team: this.teamRef(team),
+      season: lg.season,
+      players,
+      table,
+      games,
+      trialists: Math.max(0, YOUTH.minPlayers - squad.length),
+      firstTeamMin: ClubSession.FIRST_TEAM_MIN,
+    };
   }
 
   promoteFromAcademy(playerId: string): ActionResult {
@@ -2063,6 +2245,7 @@ export const QUERY_METHODS = [
   'staffMarket',
   'loans',
   'receivedHumanOffers',
+  'youth',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
 export const ACTION_METHODS = [
@@ -2092,6 +2275,7 @@ export const ACTION_METHODS = [
   'setMentor',
   'retrainPosition',
   'trainingCamp',
+  'setSecondTeam',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];
