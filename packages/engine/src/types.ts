@@ -129,6 +129,12 @@ export interface Player {
   fitness?: number;
   /** Ratings when this season's development started (clubs run by people only). */
   seasonStart?: { season: number; ovr: number; attrs: Attributes };
+  /** Second (youth) team games this season. */
+  youthStats?: StatLine;
+  /** Efficiency in his last second-team games (newest last). */
+  youthEff?: number[];
+  /** Set to the club's id while a person sends this first-team player to play for the second team. */
+  secondTeam?: string;
 }
 
 export type Pace = 'slow' | 'normal' | 'fast';
@@ -221,6 +227,8 @@ export interface ScheduledGame {
   awayId: string;
   playoff: boolean;
   result: GameSummary | null;
+  /** The two clubs' second teams meet on the same day: their score. */
+  youth?: { homeScore: number; awayScore: number };
 }
 
 export interface GameSummary {
@@ -345,6 +353,8 @@ export interface League {
   nextId: number;
   /** All staff people (employed and in the hiring pool). Optional in Phase 0. */
   staff?: Record<string, StaffMember>;
+  /** Second-team league table of the current season (the clubs' youth teams). */
+  youth?: { season: number; standings: Record<string, TeamRecord>; rng: RngState };
   /** Only on a merged market view across divisions: which division a club plays in. */
   divisionOf?: (teamId: string) => string;
 }

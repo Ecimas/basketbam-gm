@@ -120,7 +120,7 @@ export function ReportScreen({ id }: { id: string }) {
   const teams = [r.home, r.away] as const;
   return (
     <>
-      <TopBar title={t('rep.title')} sub={r.playoff ? t('rep.playoff') : t('rep.round', { n: r.round + 1, season: r.season })} onBack={close} />
+      <TopBar title={r.youth ? t('rep.youthTitle') : t('rep.title')} sub={r.playoff ? t('rep.playoff') : t('rep.round', { n: r.round + 1, season: r.season })} onBack={close} />
       <main className="content">
         <section className="card full">
           <div className="scoreline">
@@ -152,15 +152,15 @@ export function ReportScreen({ id }: { id: string }) {
               </tbody>
             </table>
           </div>
-          <div className="small muted" style={{ marginTop: 8 }}>{t('rep.attendance', { n: num(r.attendance) })}</div>
+          {!r.youth && <div className="small muted" style={{ marginTop: 8 }}>{t('rep.attendance', { n: num(r.attendance) })}</div>}
         </section>
 
-        <div className="seg full">
+        {!r.youth && <div className="seg full">
           <button aria-pressed={view === 'box'} onClick={() => setView('box')}>{t('rep.box')}</button>
           <button aria-pressed={view === 'pbp'} onClick={() => setView('pbp')}>{t('rep.pbp')}</button>
-        </div>
+        </div>}
 
-        {view === 'box' ? (
+        {view === 'box' || r.youth ? (
           <Card className="full" tight>
             <div className="chips" style={{ marginBottom: 6 }}>
               {[0, 1].map((s) => (

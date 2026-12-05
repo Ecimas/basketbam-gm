@@ -155,7 +155,10 @@ export interface RosterRow extends PlayerRow {
 
 export interface RosterDto {
   team: TeamRef;
+  /** First team, in rotation order (players sent to the second team are not here). */
   rotation: RosterRow[];
+  /** First-team players sent down to play for the second team. */
+  secondTeam: RosterRow[];
   academy: PlayerRow[];
   tactics: Tactics;
   rosterMin: number;
@@ -200,6 +203,12 @@ export interface PlayerCard extends PlayerRow {
   borrowed: boolean;
   /** What releasing him would cost now (half the rest of his contract). */
   releaseCost: number;
+  /** Second-team games this season (per game), null if he has not played there. */
+  youth: { gp: number; min: number; pts: number; reb: number; ast: number; eff: number } | null;
+  /** Own first-team player sent down to the second team. */
+  sentDown: boolean;
+  /** Own first-team player who can be sent down now (or the reason why not). */
+  sendDown: { ok: true } | { ok: false; reason: string } | null;
   /** Own players only: freshness 0..100, injury chance next game (0..1), training and this season's changes. */
   condition: PlayerCondition | null;
 }
@@ -390,6 +399,58 @@ export interface GameReportDto {
   box: [BoxLine[], BoxLine[]];
   /** Play-by-play (kept for the latest games only). */
   events: PlayEvent[] | null;
+  /** A second-team (youth) game. */
+  youth: boolean;
+}
+
+// ---------- second team (academy games) ----------
+
+export interface YouthPlayerRow {
+  id: string;
+  name: string;
+  initials: string;
+  position: Position;
+  age: number;
+  ovr: number;
+  potLo: number;
+  potHi: number;
+  /** 'academy' youngster or a first-team player sent down. */
+  kind: 'academy' | 'sentDown';
+  injuryGames: number;
+  fitness: number;
+  /** Per game this season in the second team. */
+  gp: number;
+  min: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  eff: number;
+  /** Efficiency in his last second-team games, oldest first. */
+  recentEff: number[];
+  /** Picked by the academy coach for the next game: starter, bench, or not in the squad. */
+  role: 'starter' | 'bench' | 'out';
+}
+
+export interface YouthGameDto {
+  /** Report id (open with gameReport) or the fixture id. */
+  id: string;
+  round: number;
+  home: boolean;
+  opponent: TeamRef;
+  result: { my: number; opp: number; won: boolean } | null;
+  hasReport: boolean;
+}
+
+export interface YouthDto {
+  team: TeamRef;
+  season: number;
+  players: YouthPlayerRow[];
+  table: { rank: number; team: TeamRef; w: number; l: number; diff: number }[];
+  games: YouthGameDto[];
+  /** Empty places the coach fills with trialists if the squad is short. */
+  trialists: number;
+  /** Players the first team must keep (not sent down). */
+  firstTeamMin: number;
 }
 
 // ---------- club, money, staff ----------

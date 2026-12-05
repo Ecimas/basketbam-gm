@@ -469,3 +469,23 @@ describe('staff, training and chemistry', () => {
     expect(s.age).toBe(41);
   });
 });
+
+describe('second teams', () => {
+  it('play the same pairings every round with their own dice', () => {
+    const w = createWorld(3, 2);
+
+    for (let i = 0; i < 4; i++) playWorldDay(w);
+    for (const d of w.divisions) {
+      const lg = d.league;
+      const games = lg.schedule.filter((g) => g.result && !g.playoff);
+      expect(games.length).toBe(lg.teams.length * 2);
+      expect(games.every((g) => g.youth && g.youth.homeScore !== g.youth.awayScore)).toBe(true);
+      const rows = Object.values(lg.youth!.standings);
+      expect(rows.reduce((s, r) => s + r.w + r.l, 0)).toBe(lg.teams.length * 4);
+      // Academy players get games; trialists never join the league.
+      expect(Object.values(lg.players).some((p) => p.status === 'academy' && (p.youthStats?.min ?? 0) > 0)).toBe(true);
+      expect(Object.keys(lg.players).some((id) => id.startsWith('trial-'))).toBe(false);
+    }
+
+  }, 60_000);
+});

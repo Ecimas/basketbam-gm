@@ -7,6 +7,11 @@ export function rosterOf(league: League, teamId: string): Player[] {
   return Object.values(league.players).filter((p) => p.teamId === teamId && p.status === 'roster');
 }
 
+/** A person sent this first-team player down to play for the second team (AI clubs ignore the flag). */
+export function isSentDown(team: Pick<Team, 'id' | 'controller'> | undefined, p: Player): boolean {
+  return !!team && team.controller === 'human' && p.status === 'roster' && p.teamId === team.id && p.secondTeam === team.id;
+}
+
 export function academyOf(league: League, teamId: string): Player[] {
   return Object.values(league.players).filter((p) => p.teamId === teamId && p.status === 'academy');
 }
@@ -23,9 +28,21 @@ function rotationScore(team: Team, p: Player): number {
  * away from his natural position at a small penalty), then the bench by score.
  */
 export function autoRotation(league: League, team: Team): string[] {
-  const healthy = rosterOf(league, team.id).filter((p) => p.injuryGames === 0);
-  const injured = rosterOf(league, team.id).filter((p) => p.injuryGames > 0);
-  const byScore = [...healthy].sort((a, b) => rotationScore(team, b) - rotationScore(team, a));
+  const all = rosterOf(league, team.id);
+  const down = all.filter((p) => isSentDown(team, p));
+  const first = all.filter((p) => !isSentDown(team, p));
+  const healthy = first.filter((p) => p.injuryGames === 0);
+  const injured = first.filter((p) => p.injuryGames > 0);
+  team.rotation = [...orderLineup(healthy, (p) => rotationScore(team, p)), ...injured, ...down].map((p) => p.id);
+  return team.rotation;
+}
+
+/**
+ * Order players for a game: five starters covering PG..C (one spot away from
+ * the natural position at most, at a small penalty), then the rest by score.
+ */
+export function orderLineup(healthy: Player[], score: (p: Player) => number): Player[] {
+  const byScore = [...healthy].sort((a, b) => score(b) - score(a));
   const slots: (Player | null)[] = [null, null, null, null, null];
   const used = new Set<string>();
 
@@ -44,7 +61,7 @@ export function autoRotation(league: League, team: Team): string[] {
     if (bestSlot >= 0) {
       // Only take a starting slot if no clearly better natural fit remains unassigned.
       const pos = POSITIONS[bestSlot] as Position;
-      const rival = byScore.find((q) => !used.has(q.id) && q !== p && q.position === pos && rotationScore(team, q) > rotationScore(team, p) - 3 * bestPenalty);
+      const rival = byScore.find((q) => !used.has(q.id) && q !== p && q.position === pos && score(q) > score(p) - 3 * bestPenalty);
       if (bestPenalty > 0 && rival) continue;
       slots[bestSlot] = p;
       used.add(p.id);
@@ -62,8 +79,7 @@ export function autoRotation(league: League, team: Team): string[] {
   }
   const starters = slots.filter((p): p is Player => p !== null);
   const bench = byScore.filter((p) => !used.has(p.id));
-  team.rotation = [...starters, ...bench, ...injured].map((p) => p.id);
-  return team.rotation;
+  return [...starters, ...bench];
 }
 
 function avg(players: Player[], f: (p: Player) => number): number {
