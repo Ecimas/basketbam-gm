@@ -1,7 +1,7 @@
 import { Rng } from '../rng.js';
 import { RULES } from '../constants.js';
 import { fatigueInjuryFactor, fitnessCost, fitnessOf, recoverTeams } from '../condition.js';
-import type { AttributeKey, League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team, TrainingLogEntry } from '../types.js';
+import type { AttributeKey, League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team, TeamRecord, TrainingLogEntry } from '../types.js';
 import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/simulate.js';
 import { addStats, efficiency, emptyStats } from '../stats.js';
 import { homeGameRevenue, settleSeasonFinances, updateMood } from '../finance.js';
@@ -118,11 +118,35 @@ function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boole
         hs.l++;
       }
     }
+    if (hs && as) {
+      const totals = [teamTotals(result.box[0]), teamTotals(result.box[1])] as const;
+      addTeamGame(hs, totals[0], totals[1], result.possessions[0], result.possessions[1]);
+      addTeamGame(as, totals[1], totals[0], result.possessions[1], result.possessions[0]);
+    }
   }
   const margin = result.score[0] - result.score[1];
   updateMood(home, margin > 0, margin);
   updateMood(away, margin < 0, -margin);
   return { game, result };
+}
+
+/** Team box of one game: the sum of its players' lines. */
+export function teamTotals(box: Record<string, StatLine>): StatLine {
+  const t = emptyStats();
+  for (const line of Object.values(box)) addStats(t, line);
+  t.gp = 1;
+  t.gs = 0;
+  t.pm = 0;
+  return t;
+}
+
+/** Adds one game to a club's season team stats (kept on its standings row). */
+function addTeamGame(rec: TeamRecord, own: StatLine, opp: StatLine, poss: number, oppPoss: number): void {
+  addStats((rec.box ??= emptyStats()), own);
+  addStats((rec.opp ??= emptyStats()), opp);
+  rec.poss = (rec.poss ?? 0) + poss;
+  rec.oppPoss = (rec.oppPoss ?? 0) + oppPoss;
+  rec.games = (rec.games ?? 0) + 1;
 }
 
 /** Injured players heal one game per team game played. */

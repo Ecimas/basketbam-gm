@@ -40,6 +40,8 @@ import {
   salaryDemand,
   scoutedPotential,
   sortedStandings,
+  teamAdvancedOf,
+  playerAdvanced,
   takeOverTeam,
   teamStrength,
   wageBudget,
@@ -104,6 +106,11 @@ import type {
   RosterDto,
   StandingRow,
   StandingsDto,
+  LeagueStatsDto,
+  PlayerLeaderRow,
+  PlayerStatKey,
+  TeamStatKey,
+  TeamStatsRow,
   StarterClub,
   TeamRef,
   BoxLine,
@@ -119,6 +126,7 @@ import type {
   HumanOfferDto,
   LoanDto,
 } from './dto.js';
+import { LOWER_IS_BETTER, PLAYER_STAT_KEYS, TEAM_STAT_KEYS } from './dto.js';
 
 export interface MyOffer {
   id: string;
@@ -1137,6 +1145,63 @@ export class ClubSession {
     };
   }
 
+  /** EuroLeague-style team ratings and player leaders of one division (default: the manager's). */
+  leagueStats(divisionKey?: string): LeagueStatsDto {
+    const world = this.world;
+    const d = world.divisions.find((x) => x.league.id === divisionKey) ?? world.divisions.find((x) => x.league === this.myLeague)!;
+    const lg = d.league;
+    const rows: TeamStatsRow[] = [];
+    for (const t of lg.teams) {
+      const rec = lg.standings[t.id];
+      const adv = rec ? teamAdvancedOf(rec) : null;
+      if (!rec || !adv) continue;
+      const values = {} as Record<TeamStatKey, number>;
+      for (const k of TEAM_STAT_KEYS) values[k] = adv[k];
+      rows.push({ team: this.teamRef(t), games: adv.games, w: rec.w, l: rec.l, values, ranks: {} as Record<TeamStatKey, number> });
+    }
+    for (const k of TEAM_STAT_KEYS) {
+      const low = LOWER_IS_BETTER.includes(k);
+      const sorted = [...rows].sort((a, b) => (low ? a.values[k] - b.values[k] : b.values[k] - a.values[k]));
+      sorted.forEach((r, i) => {
+        // Ties share the better place.
+        const prev = sorted[i - 1];
+        r.ranks[k] = prev && Math.abs(prev.values[k] - r.values[k]) < 1e-9 ? prev.ranks[k] : i + 1;
+      });
+    }
+    rows.sort((a, b) => a.ranks.net - b.ranks.net);
+
+    const teamGames = rows.length ? Math.round(rows.reduce((s, r) => s + r.games, 0) / rows.length) : 0;
+    const minGames = Math.max(1, Math.ceil(teamGames / 2));
+    const teams = new Map(lg.teams.map((t) => [t.id, t]));
+    const pool = Object.values(lg.players)
+      .filter((p) => p.status === 'roster' && p.teamId && teams.has(p.teamId) && (p.stats.gp ?? 0) >= minGames)
+      .map((p) => ({ p, a: playerAdvanced(p.stats) }));
+    // Shooting leaders need enough attempts, as in EuroLeague's tables.
+    const qualifies: Partial<Record<PlayerStatKey, (a: (typeof pool)[number]['a']) => boolean>> = {
+      ts: (a) => a.fga >= 5 * a.gp,
+      efg: (a) => a.fga >= 5 * a.gp,
+      threePct: (a) => a.tpa >= 1.5 * a.gp,
+      ftPct: (a) => a.fta >= 1.2 * a.gp,
+    };
+    const leaders = {} as Record<PlayerStatKey, PlayerLeaderRow[]>;
+    for (const k of PLAYER_STAT_KEYS) {
+      const q = qualifies[k];
+      leaders[k] = pool
+        .filter((x) => x.a.mpg >= 10 && (!q || q(x.a)))
+        .sort((a, b) => b.a[k] - a.a[k])
+        .slice(0, 15)
+        .map(({ p, a }) => ({ id: p.id, name: fullName(p), team: this.teamRef(teams.get(p.teamId!)!), position: p.position, age: p.age, gp: a.gp, value: a[k] }));
+    }
+    return {
+      division: { key: lg.id, tier: d.tier, index: d.index },
+      divisions: world.divisions.map((x) => ({ key: x.league.id, tier: x.tier, index: x.index })),
+      rows,
+      leaders,
+      minGames,
+      teamGames,
+    };
+  }
+
   extension(playerId: string): ExtensionDto | null {
     const lg = this.myLeague;
     const p = lg.players[playerId];
@@ -2013,6 +2078,7 @@ export const QUERY_METHODS = [
   'market',
   'offerQuote',
   'standings',
+  'leagueStats',
   'extension',
   'schedule',
   'gameReport',

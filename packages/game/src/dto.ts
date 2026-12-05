@@ -649,3 +649,47 @@ export interface OpponentReportDto {
   plan: GamePlanDto | null;
   myTactics: Tactics;
 }
+
+// ---------- league ratings & statistics (EuroLeague style) ----------
+
+/** Team stats shown on the league statistics page. Ratings are per 100 possessions. */
+export const TEAM_STAT_KEYS = ['ortg', 'drtg', 'net', 'pace', 'ppg', 'oppPpg', 'efg', 'ts', 'threePct', 'threeRate', 'ftRate', 'tovPct', 'orbPct', 'drbPct', 'rpg', 'apg', 'astPct', 'stlPct', 'oppEfg', 'oppTovPct', 'pir'] as const;
+export type TeamStatKey = (typeof TEAM_STAT_KEYS)[number];
+/** Stats where a lower number is better (rank 1 = lowest). */
+export const LOWER_IS_BETTER: readonly TeamStatKey[] = ['drtg', 'oppPpg', 'tovPct', 'oppEfg'];
+
+export interface TeamStatsRow {
+  team: TeamRef;
+  games: number;
+  w: number;
+  l: number;
+  values: Record<TeamStatKey, number>;
+  /** Place in the division for each stat (1 = best). */
+  ranks: Record<TeamStatKey, number>;
+}
+
+export const PLAYER_STAT_KEYS = ['pir', 'ppg', 'rpg', 'apg', 'spg', 'bpg', 'tpmPg', 'ts', 'efg', 'threePct', 'ftPct', 'mpg', 'pm'] as const;
+export type PlayerStatKey = (typeof PLAYER_STAT_KEYS)[number];
+
+export interface PlayerLeaderRow {
+  id: string;
+  name: string;
+  team: TeamRef | null;
+  position: string;
+  age: number;
+  gp: number;
+  value: number;
+}
+
+export interface LeagueStatsDto {
+  division: DivisionRef;
+  divisions: DivisionRef[];
+  /** Teams with at least one counted game, sorted by net rating. */
+  rows: TeamStatsRow[];
+  /** Top players per stat in this division. */
+  leaders: Record<PlayerStatKey, PlayerLeaderRow[]>;
+  /** Games a player needs to be listed (half of his team's games). */
+  minGames: number;
+  /** Regular-season games played by the average team. */
+  teamGames: number;
+}
