@@ -141,3 +141,45 @@ describe('full club features', () => {
     expect(ana.loans().length).toBe(0);
   }, 180_000);
 });
+
+describe('training details', () => {
+  it('tracks fitness, risk, progress and individual training; staff courses', () => {
+    const g = GameWorld.create(9, 2);
+    const [a] = g.freeClubs();
+    g.join('ana', a!.id, brand('Vilkai'));
+    const c = g.session(a!.id);
+    const star = c.roster().rotation[0]!;
+    expect(c.setPlayerTraining(star.id, 'rest', 'shooting').ok).toBe(true);
+    expect(c.setPlayerTraining(star.id, 'nap', 'team').ok).toBe(false);
+    for (let i = 0; i < 7; i++) g.playDay();
+    const t = c.training();
+    expect(t.players.length).toBeGreaterThan(10);
+    const me = t.players.find((p) => p.id === star.id)!;
+    expect(me.load).toBe('rest');
+    expect(me.ownLoad).toBe(true);
+    expect(me.focus).toBe('shooting');
+    // Someone who played is less than fully fresh; the rested star recovers faster than a starter on normal load.
+    expect(t.players.some((p) => p.fitness < 100)).toBe(true);
+    expect(t.stats.avgFitness).toBeLessThanOrEqual(100);
+    expect(t.weeks.length).toBeGreaterThan(0);
+    expect(t.players.every((p) => p.injuryRisk >= 0 && p.injuryRisk < 0.2)).toBe(true);
+    expect(t.report.notes.length).toBeGreaterThan(0);
+    const card = c.player(star.id)!;
+    expect(card.condition).not.toBeNull();
+    expect(card.condition!.load).toBe('rest');
+    expect(c.setPlayerTraining(star.id, 'team', 'team').ok).toBe(true);
+    expect(c.training().players.find((p) => p.id === star.id)!.ownLoad).toBe(false);
+
+    // Courses: hire someone, then train him once this season.
+    const role = t.emptyRoles[0]!;
+    const cand = c.staffMarket(role)!.candidates[0]!;
+    expect(c.hireStaff(cand.id).ok).toBe(true);
+    const hired = c.training().staff.find((s) => s.id === cand.id)!;
+    expect(hired.courseCost).not.toBeNull();
+    expect(c.staffCourse(cand.id).ok).toBe(true);
+    const after = c.training().staff.find((s) => s.id === cand.id)!;
+    expect(after.skill).toBeGreaterThan(hired.skill);
+    expect(after.courseCost).toBeNull();
+    expect(c.staffCourse(cand.id)).toEqual({ ok: false, reason: 'late' });
+  }, 60_000);
+});

@@ -8,6 +8,7 @@ export type Overlay =
   | { kind: 'tactics' }
   | { kind: 'starter'; playerId: string }
   | { kind: 'staff'; role: string }
+  | { kind: 'playerTraining'; playerId: string }
   | { kind: 'report'; id: string }
   | { kind: 'page'; page: 'club' | 'training' | 'schedule' };
 

@@ -232,6 +232,12 @@ export class GameService {
   fireStaff(staffId: string): Promise<ActionResult> {
     return this.act(this.c.fireStaff(staffId));
   }
+  setPlayerTraining(playerId: string, load: string, focus: string): Promise<ActionResult> {
+    return this.act(this.c.setPlayerTraining(playerId, load, focus));
+  }
+  staffCourse(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.staffCourse(staffId));
+  }
 
   /** Play one game day for the whole world (or close the season when everything is played). */
   async playDay(): Promise<DayReport> {

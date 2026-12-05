@@ -8,7 +8,7 @@ export const DEFAULT_LEAGUE_CONFIG: LeagueConfig = {
   playoffTeams: 8,
   playoffWinsNeeded: 2,
   midSeasonWindowRound: 14,
-  progressionEveryRounds: 14,
+  progressionEveryRounds: 3,
   talentOffset: 0,
   marketScope: 'division',
   tvMoney: 1_100_000,

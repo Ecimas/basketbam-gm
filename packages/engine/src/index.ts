@@ -52,5 +52,7 @@ export {
   staffFairSalary,
   staffOffseason,
 } from './staff.js';
-export type { StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods } from './staff.js';
+export type { StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';
+export { playerLoadOf } from './staff.js';
 export { balanceVenues } from './season/schedule.js';
+export { fitnessOf, startEnergy, fitnessCost, recoveryRate, fatigueInjuryFactor, injuryRisk, recoverTeams } from './condition.js';

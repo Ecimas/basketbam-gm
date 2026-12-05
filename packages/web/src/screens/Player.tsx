@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, TopBar } from '../ui/components';
+import { Delta, FitnessBar } from './Training';
 
 function barColor(v: number): string {
   if (v >= 65) return 'var(--green)';
@@ -16,6 +17,7 @@ export function PlayerScreen({ id }: { id: string }) {
   const [confirmRelease, setConfirmRelease] = useState(false);
   if (!p) return <Loading />;
 
+  const deltas = new Map((p.condition?.seasonAttrs ?? []).map((x) => [x.key, x.delta]));
   const sub = p.team ? `${p.position} · ${p.team.name}` : `${p.position} · ${t('pl.freeAgent')}`;
   const pot = p.potLo === p.potHi ? `${p.potLo}` : `${p.potLo}–${p.potHi}`;
 
@@ -145,6 +147,27 @@ export function PlayerScreen({ id }: { id: string }) {
 
         {actions}
 
+        {p.condition && (
+          <Card title={t('tr.condition')} action={<button className="linkbtn" onClick={() => open({ kind: 'playerTraining', playerId: p.id })}>{t('tr.setTraining')}</button>}>
+            <div className="kv" style={{ borderTop: 0 }}>
+              <span>{t('tr.fitness')}</span>
+              <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><strong>{p.condition.fitness} %</strong><FitnessBar v={p.condition.fitness} /></span>
+            </div>
+            <div className="kv">
+              <span>{t('tr.risk')}</span>
+              <strong style={{ color: p.condition.injuryRisk >= 0.04 ? '#dc2626' : undefined }}>{(p.condition.injuryRisk * 100).toFixed(1)} %</strong>
+            </div>
+            <div className="kv">
+              <span>{t('tr.regime')}</span>
+              <strong>{t(`tr.load.${p.condition.load}` as Key)} · {t(`tr.focus.${p.condition.focus}` as Key)}</strong>
+            </div>
+            <div className="kv">
+              <span>{t('tr.thisSeasonLong')}</span>
+              <strong><Delta d={p.condition.seasonOvrDelta} size={15} /> OVR</strong>
+            </div>
+          </Card>
+        )}
+
         <Card title={t('pl.season')} tight>
           {p.stats.gp === 0 ? (
             <p className="small muted" style={{ marginTop: 0 }}>{t('pl.noGames')}</p>
@@ -203,7 +226,10 @@ export function PlayerScreen({ id }: { id: string }) {
                     <div className="bar">
                       <div style={{ width: `${p.attrs[a]}%`, background: barColor(p.attrs[a]) }} />
                     </div>
-                    <span className="v">{p.attrs[a]}</span>
+                    <span className="v">
+                      {p.attrs[a]}
+                      {deltas.get(a) ? <sup style={{ fontSize: 10, marginLeft: 2, color: deltas.get(a)! > 0 ? 'var(--green)' : '#dc2626' }}>{deltas.get(a)! > 0 ? `+${deltas.get(a)}` : deltas.get(a)}</sup> : null}
+                    </span>
                   </div>
                 ))}
               </div>

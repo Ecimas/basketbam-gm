@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
-import { Card, Loading, Sheet, TopBar } from '../ui/components';
-import type { ActionResult, StaffDto } from '../game/dto';
+import { Card, Loading, Pill, Sheet, TopBar } from '../ui/components';
+import type { ActionResult, StaffDto, StaffNote, TrainingDto } from '../game/dto';
 
 const LOADS = ['light', 'normal', 'hard'] as const;
 const FOCUSES = ['balanced', 'physical', 'shooting', 'playmaking', 'defense', 'rebounding'] as const;
@@ -28,71 +29,283 @@ function SkillBar({ v }: { v: number }) {
   );
 }
 
-export function TrainingScreen() {
-  const { t, money } = useI18n();
-  const { api, close, open } = useApp();
-  const run = useRun();
-  const tr = useData((a) => a.training());
-  if (!tr) return <><TopBar title={t('tr.title')} onBack={close} /><Loading /></>;
-  const byRole = new Map(tr.staff.map((s) => [s.role, s]));
+export function FitnessBar({ v }: { v: number }) {
+  const color = v >= 85 ? 'var(--green)' : v >= 70 ? 'var(--blue)' : v >= 55 ? 'var(--amber)' : '#dc2626';
+  return (
+    <div className="bar" style={{ width: 56, flex: 'none' }} role="img" aria-label={`${v}%`}>
+      <div style={{ width: `${v}%`, background: color }} />
+    </div>
+  );
+}
 
+export function Delta({ d, size = 13 }: { d: number; size?: number }) {
+  if (d === 0) return <span className="muted" style={{ fontSize: size }}>±0</span>;
+  return (
+    <span style={{ fontSize: size, fontWeight: 700, color: d > 0 ? 'var(--green)' : '#dc2626' }}>
+      {d > 0 ? `+${d}` : d}
+    </span>
+  );
+}
+
+const pct = (x: number) => `${(x * 100).toFixed(1)} %`;
+
+export function TrainingScreen() {
+  const { t } = useI18n();
+  const { close } = useApp();
+  const tr = useData((a) => a.training());
+  const [tab, setTab] = useState<'team' | 'players' | 'staff'>('team');
+  if (!tr) return <><TopBar title={t('tr.title')} onBack={close} /><Loading /></>;
   return (
     <>
       <TopBar title={t('tr.title')} sub={t('tr.chemistry', { n: tr.chemistry })} onBack={close} />
       <main className="content">
-        <Card title={t('tr.load')}>
-          <div className="seg">
-            {LOADS.map((l) => (
-              <button key={l} aria-pressed={tr.load === l} onClick={() => run(() => api.setTraining(l, tr.focus))}>
-                {t(`tr.load.${l}` as Key)}
-              </button>
-            ))}
-          </div>
-          <div className="small muted" style={{ marginTop: 6 }}>{t(`tr.loadHint.${tr.load}` as Key)}</div>
-        </Card>
-
-        <Card title={t('tr.focus')}>
-          <div className="chips" style={{ flexWrap: 'wrap' }}>
-            {FOCUSES.map((f) => (
-              <button key={f} className="chip" aria-pressed={tr.focus === f} onClick={() => run(() => api.setTraining(tr.load, f))}>
-                {t(`tr.focus.${f}` as Key)}
-              </button>
-            ))}
-          </div>
-          <div className="small muted" style={{ marginTop: 6 }}>{t('tr.focusHint')}</div>
-        </Card>
-
-        <Card title={t('tr.facility')}>
-          <div className="kv"><span>{t('club.level')}</span><strong>{tr.facilityLevel} / 10</strong></div>
-          {tr.facilityUpgradeCost !== null ? (
-            <button className="btn" style={{ width: '100%', marginTop: 6 }} onClick={() => run(() => api.upgradeFacility(), t('club.upgraded'))}>
-              {t('tr.facilityUp', { cost: money(tr.facilityUpgradeCost) })}
+        <div className="seg full">
+          {(['team', 'players', 'staff'] as const).map((k) => (
+            <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>
+              {t(`tr.tab.${k}` as Key)}
             </button>
-          ) : (
-            <div className="small muted">{t('club.max')}</div>
-          )}
-          <div className="small muted" style={{ marginTop: 4 }}>{t('tr.facilityHint')}</div>
-        </Card>
-
-        <Card title={t('tr.staff')} tight>
-          {ROLES.map((role) => {
-            const s = byRole.get(role);
-            return (
-              <button key={role} className="row" onClick={() => open({ kind: 'staff', role })}>
-                <div className="grow">
-                  <div className="small muted">{t(`role.${role}` as Key)}</div>
-                  <div className="name">{s ? s.name : <span className="muted">{t('tr.empty')}</span>}</div>
-                  {s && <div className="small muted">{t('tr.staffLine', { skill: s.skill, salary: money(s.salary), years: s.contractYears })}</div>}
-                </div>
-                {s && <SkillBar v={s.skill} />}
-                <span className="chev">›</span>
-              </button>
-            );
-          })}
-          <div className="small muted" style={{ marginTop: 8 }}>{t('tr.staffHint', { total: money(tr.staffBudgetNote) })}</div>
-        </Card>
+          ))}
+        </div>
+        {tab === 'team' ? <TeamTab tr={tr} /> : tab === 'players' ? <PlayersTab tr={tr} /> : <StaffTab tr={tr} />}
       </main>
     </>
+  );
+}
+
+function TeamTab({ tr }: { tr: TrainingDto }) {
+  const { t, money } = useI18n();
+  const { api } = useApp();
+  const run = useRun();
+  const st = tr.stats;
+  return (
+    <>
+      <div className="tiles full">
+        <div className="tile">
+          <div className="k">{t('tr.avgFit')}</div>
+          <div className="v">{st.avgFitness} %</div>
+          <div className="small muted">{t('tr.tiredN', { n: st.tired })}</div>
+        </div>
+        <div className="tile">
+          <div className="k">{t('tr.avgRisk')}</div>
+          <div className="v">{pct(st.avgRisk)}</div>
+          <div className="small muted">{t('tr.injuredN', { n: st.injured })}</div>
+        </div>
+        <div className="tile">
+          <div className="k">{t('tr.seasonProgress')}</div>
+          <div className="v"><Delta d={st.seasonOvr} size={22} /> OVR</div>
+          <div className="small muted">{t('tr.upDown', { up: st.improved, down: st.declined })}</div>
+        </div>
+        <div className="tile">
+          <div className="k">{t('tr.nextStep')}</div>
+          <div className="v">{st.nextStepIn > 0 ? t('tr.inRounds', { n: st.nextStepIn }) : '—'}</div>
+          <div className="small muted">{t('tr.nextStepHint')}</div>
+        </div>
+      </div>
+
+      <Card title={t('tr.load')}>
+        <div className="seg">
+          {LOADS.map((l) => (
+            <button key={l} aria-pressed={tr.load === l} onClick={() => run(() => api.setTraining(l, tr.focus))}>
+              {t(`tr.load.${l}` as Key)}
+            </button>
+          ))}
+        </div>
+        <div className="small muted" style={{ marginTop: 6 }}>{t(`tr.loadHint.${tr.load}` as Key)}</div>
+      </Card>
+
+      <Card title={t('tr.focus')}>
+        <div className="chips" style={{ flexWrap: 'wrap' }}>
+          {FOCUSES.map((f) => (
+            <button key={f} className="chip" aria-pressed={tr.focus === f} onClick={() => run(() => api.setTraining(tr.load, f))}>
+              {t(`tr.focus.${f}` as Key)}
+            </button>
+          ))}
+        </div>
+        <div className="small muted" style={{ marginTop: 6 }}>{t('tr.focusHint')}</div>
+      </Card>
+
+      <Card title={t('tr.weeks')} tight>
+        {tr.weeks.length === 0 ? (
+          <p className="small muted" style={{ marginTop: 0 }}>{t('tr.noWeeks')}</p>
+        ) : (
+          tr.weeks.map((w) => (
+            <div key={w.round} className="kv">
+              <span>{t('tr.weekRound', { n: w.round })}</span>
+              <span style={{ textAlign: 'right' }}>
+                <Delta d={w.total} /> OVR · ↑{w.up} ↓{w.down}
+                {w.best && <div className="small muted">{t('tr.weekBest', { name: w.best.name, d: w.best.delta })}</div>}
+              </span>
+            </div>
+          ))
+        )}
+      </Card>
+
+      <Card title={t('tr.facility')}>
+        <div className="kv"><span>{t('club.level')}</span><strong>{tr.facilityLevel} / 10</strong></div>
+        {tr.facilityUpgradeCost !== null ? (
+          <button className="btn" style={{ width: '100%', marginTop: 6 }} onClick={() => run(() => api.upgradeFacility(), t('club.upgraded'))}>
+            {t('tr.facilityUp', { cost: money(tr.facilityUpgradeCost) })}
+          </button>
+        ) : (
+          <div className="small muted">{t('club.max')}</div>
+        )}
+        <div className="small muted" style={{ marginTop: 4 }}>{t('tr.facilityHint')}</div>
+      </Card>
+    </>
+  );
+}
+
+function PlayersTab({ tr }: { tr: TrainingDto }) {
+  const { t } = useI18n();
+  const { open } = useApp();
+  return (
+    <Card className="full" tight>
+      <div className="small muted" style={{ marginBottom: 4 }}>{t('tr.playersHint')}</div>
+      {tr.players.map((p) => (
+        <button key={p.id} className="row" onClick={() => open({ kind: 'playerTraining', playerId: p.id })}>
+          <div className="ovr">
+            <b>{p.ovr}</b>
+            <span><Delta d={p.seasonOvrDelta} size={11} /></span>
+          </div>
+          <div className="grow">
+            <div className="name">{p.name}</div>
+            <div className="small muted">
+              {p.position} · {t(`tr.load.${p.load}` as Key)}
+              {p.ownFocus && <> · {t(`tr.focus.${p.focus}` as Key)}</>}
+              {p.topAttrs.length > 0 && <> · {p.topAttrs.map((a) => `${t(`attr.${a.key}` as Key)} ${a.delta > 0 ? '+' : ''}${a.delta}`).join(', ')}</>}
+            </div>
+            {p.injuryGames > 0 && <Pill tone="bad">{t('ro.injured', { n: p.injuryGames })}</Pill>}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+            <span className="small" style={{ fontWeight: 600 }}>{p.fitness} %</span>
+            <FitnessBar v={p.fitness} />
+            <span className="small" style={{ color: p.injuryRisk >= 0.04 ? '#dc2626' : 'var(--muted)' }}>{t('tr.riskShort', { pct: pct(p.injuryRisk) })}</span>
+          </div>
+        </button>
+      ))}
+    </Card>
+  );
+}
+
+function StaffTab({ tr }: { tr: TrainingDto }) {
+  const { t, money } = useI18n();
+  const { open } = useApp();
+  const byRole = new Map(tr.staff.map((s) => [s.role, s]));
+  return (
+    <>
+      <Card title={t('tr.report')} tight>
+        <div className="small muted" style={{ marginBottom: 6 }}>{tr.report.author ? t('tr.reportBy', { name: tr.report.author }) : t('tr.reportNoCoach')}</div>
+        {tr.report.notes.map((n, i) => (
+          <div key={i} className="kv" style={{ display: 'block' }}>
+            <Pill tone={n.tone === 'warn' ? 'warn' : n.tone === 'bad' ? 'bad' : n.tone === 'good' ? 'good' : 'info'}>{t(`note.tag.${n.tone}` as Key)}</Pill>
+            <div style={{ marginTop: 4 }}>{noteText(n, t)}</div>
+          </div>
+        ))}
+      </Card>
+      <Card title={t('tr.staff')} tight>
+        {ROLES.map((role) => {
+          const s = byRole.get(role);
+          return (
+            <button key={role} className="row" onClick={() => open({ kind: 'staff', role })}>
+              <div className="grow">
+                <div className="small muted">{t(`role.${role}` as Key)}</div>
+                <div className="name">{s ? s.name : <span className="muted">{t('tr.empty')}</span>}</div>
+                {s && <div className="small muted">{t('tr.staffLine', { skill: s.skill, salary: money(s.salary), years: s.contractYears })}</div>}
+              </div>
+              {s && <SkillBar v={s.skill} />}
+              <span className="chev">›</span>
+            </button>
+          );
+        })}
+        <div className="small muted" style={{ marginTop: 8 }}>{t('tr.staffHint', { total: money(tr.staffBudgetNote) })}</div>
+      </Card>
+    </>
+  );
+}
+
+function noteText(n: StaffNote, t: (k: Key, p?: Record<string, string | number>) => string): string {
+  const params: Record<string, string | number> = { ...n.params };
+  if (typeof n.params.role === 'string') params.role = t(`role.${n.params.role}` as Key);
+  if (typeof n.params.group === 'string') params.group = t(`tr.focus.${n.params.group}` as Key);
+  return t(`note.${n.kind}` as Key, params);
+}
+
+export function PlayerTrainingSheet({ playerId }: { playerId: string }) {
+  const { t } = useI18n();
+  const { api, close, open } = useApp();
+  const run = useRun();
+  const p = useData((a) => a.player(playerId), [playerId]);
+  const c = p?.condition;
+  return (
+    <Sheet onClose={close} label={p?.name ?? t('tr.title')}>
+      {!p || !c ? (
+        <Loading />
+      ) : (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div>
+              <div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{p.name}</div>
+              <div className="small muted">{p.position} · OVR {p.ovr} (<Delta d={c.seasonOvrDelta} size={12} /> {t('tr.thisSeason')})</div>
+            </div>
+            <button className="linkbtn" onClick={close}>{t('close')}</button>
+          </div>
+          <div className="panel">
+            <div className="kv" style={{ borderTop: 0 }}>
+              <span>{t('tr.fitness')}</span>
+              <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><strong>{c.fitness} %</strong><FitnessBar v={c.fitness} /></span>
+            </div>
+            <div className="kv">
+              <span>{t('tr.risk')}</span>
+              <strong style={{ color: c.injuryRisk >= 0.04 ? '#dc2626' : undefined }}>{pct(c.injuryRisk)}</strong>
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('tr.ownLoad')}</div>
+            <div className="chips" style={{ flexWrap: 'wrap' }}>
+              {(['team', 'rest', 'light', 'normal', 'hard'] as const).map((l) => {
+                const on = l === 'team' ? !c.ownLoad : c.ownLoad && c.load === l;
+                return (
+                  <button key={l} className="chip" aria-pressed={on} onClick={() => run(() => api.setPlayerTraining(p.id, l, c.ownFocus ? c.focus : 'team'))}>
+                    {l === 'team' ? t('tr.asTeam') : t(`tr.load.${l}` as Key)}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="small muted" style={{ marginTop: 4 }}>{t(`tr.loadHint.${c.load}` as Key)}</div>
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('tr.ownFocus')}</div>
+            <div className="chips" style={{ flexWrap: 'wrap' }}>
+              {(['team', ...FOCUSES] as const).map((f) => {
+                const on = f === 'team' ? !c.ownFocus : c.ownFocus && c.focus === f;
+                return (
+                  <button key={f} className="chip" aria-pressed={on} onClick={() => run(() => api.setPlayerTraining(p.id, c.ownLoad ? c.load : 'team', f))}>
+                    {f === 'team' ? t('tr.asTeam') : t(`tr.focus.${f}` as Key)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>{t('tr.changes')}</div>
+            {c.seasonAttrs.length === 0 ? (
+              <div className="small muted">{t('tr.noChanges')}</div>
+            ) : (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                {c.seasonAttrs.map((a) => (
+                  <Pill key={a.key} tone={a.delta > 0 ? 'good' : 'bad'}>
+                    {t(`attr.${a.key}` as Key)} {a.delta > 0 ? `+${a.delta}` : a.delta}
+                  </Pill>
+                ))}
+              </div>
+            )}
+          </div>
+          <button className="btn" onClick={() => { close(); setTimeout(() => open({ kind: 'player', id: p.id }), 50); }}>
+            {t('tr.openCard')}
+          </button>
+        </>
+      )}
+    </Sheet>
   );
 }
 
@@ -144,6 +357,14 @@ export function StaffSheet({ role }: { role: string }) {
                 }
               />
               <div className="small muted">{t('tr.fireCost', { cost: money(Math.round(m.current.salary * 0.5)) })}</div>
+              {m.current.courseCost !== null ? (
+                <button className="btn primary" style={{ width: '100%', marginTop: 8 }} onClick={() => run(() => api.staffCourse(m.current!.id), t('tr.coursed'))}>
+                  {t('tr.course', { cost: money(m.current.courseCost) })}
+                </button>
+              ) : (
+                <div className="small muted" style={{ marginTop: 8 }}>{t('tr.courseDone')}</div>
+              )}
+              <div className="small muted" style={{ marginTop: 4 }}>{t('tr.courseHint')}</div>
             </div>
           )}
           <div>

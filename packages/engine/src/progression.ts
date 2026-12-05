@@ -6,9 +6,9 @@ import { NEUTRAL_MODS, focusKeys, type ProgressionMods } from './staff.js';
 
 const PHYSICAL = new Set(['speed', 'jumping', 'stamina', 'dunk']);
 
-/** Share of a year's development applied at each in-season weekly step and in the off-season. */
-export const WEEKLY_SHARE = 0.1;
-export const OFFSEASON_SHARE = 0.8;
+/** Share of a year's development spread over the regular season (in small steps) and applied in the off-season. */
+export const IN_SEASON_SHARE = 0.4;
+export const OFFSEASON_SHARE = 0.6;
 
 /**
  * One off-season of development. Young players move towards their hidden

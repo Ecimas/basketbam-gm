@@ -54,6 +54,8 @@ export interface StaffMember {
   teamId: string | null;
   /** Set when a retired player became staff. */
   formerPlayerId?: string;
+  /** Season of the last training course (one per season). */
+  courseSeason?: number;
 }
 
 export type TrainingLoad = 'light' | 'normal' | 'hard';
@@ -66,7 +68,11 @@ export interface TeamTraining {
   facilityLevel: number;
   /** Per-player focus that overrides the team focus. */
   playerFocus?: Record<string, TrainingFocus>;
+  /** Per-player load that overrides the team load ('rest' = recovery only). */
+  playerLoad?: Record<string, PlayerLoad>;
 }
+
+export type PlayerLoad = TrainingLoad | 'rest';
 
 export const DEFAULT_TRAINING: TeamTraining = { load: 'normal', focus: 'balanced', facilityLevel: 5 };
 export const NEUTRAL_SKILL = 50;
@@ -123,7 +129,8 @@ export function progressionMods(league: League, team: Team | undefined, p: Playe
   const focus = t.playerFocus?.[p.id] ?? t.focus;
   const lead = academy ? staffSkill(league, team, 'academyHead') : staffSkill(league, team, 'headCoach');
   const group = academy ? staffSkill(league, team, 'youthCoach') : focus === 'balanced' ? NEUTRAL_SKILL : staffSkill(league, team, GROUP_COACH[focus]);
-  const loadGrowth = t.load === 'hard' ? 0.08 : t.load === 'light' ? -0.08 : 0;
+  const load = playerLoadOf(team, p.id);
+  const loadGrowth = load === 'hard' ? 0.08 : load === 'light' ? -0.08 : load === 'rest' ? -0.25 : 0;
   const growth = (lead - 50) * 0.002 + (group - 50) * 0.003 + loadGrowth + (t.facilityLevel - 5) * 0.015;
   const fitness = staffSkill(league, team, 'fitnessCoach');
   return {
@@ -134,11 +141,18 @@ export function progressionMods(league: League, team: Team | undefined, p: Playe
   };
 }
 
-/** Injury risk from training load, fitness coach and medics. */
-export function injuryMods(league: League, team: Team | undefined): InjuryMods {
-  if (!team || (!team.staff && !team.training)) return { chance: 1, length: 1 };
+/** A player's own load, or the team's. */
+export function playerLoadOf(team: Team | undefined, playerId: string): PlayerLoad {
   const t = trainingOf(team);
-  const load = t.load === 'hard' ? 1.3 : t.load === 'light' ? 0.8 : 1;
+  return t.playerLoad?.[playerId] ?? t.load;
+}
+
+const LOAD_INJURY: Record<PlayerLoad, number> = { rest: 0.6, light: 0.8, normal: 1, hard: 1.3 };
+
+/** Injury risk from training load, fitness coach and medics. */
+export function injuryMods(league: League, team: Team | undefined, playerId?: string): InjuryMods {
+  if (!team || (!team.staff && !team.training)) return { chance: 1, length: 1 };
+  const load = LOAD_INJURY[playerId ? playerLoadOf(team, playerId) : trainingOf(team).load];
   const fitness = staffSkill(league, team, 'fitnessCoach');
   const medic = staffSkill(league, team, 'medic');
   return {
