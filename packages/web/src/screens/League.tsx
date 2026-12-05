@@ -55,9 +55,9 @@ export function LeagueScreen() {
             </tbody>
           </table>
           <div className="small muted" style={{ display: 'flex', gap: 14, marginTop: 10, flexWrap: 'wrap' }}>
-            <span><span className="zone up" />{t('lg.legendUp')}</span>
-            <span><span className="zone playoff" />{t('lg.legendPlayoff')}</span>
-            <span><span className="zone down" />{t('lg.legendDown')}</span>
+            {s.rows.some((r) => r.zone === 'up') && <span><span className="zone up" />{t('lg.legendUp')}</span>}
+            {s.rows.some((r) => r.zone === 'playoff') && <span><span className="zone playoff" />{t('lg.legendPlayoff')}</span>}
+            {s.rows.some((r) => r.zone === 'down') && <span><span className="zone down" />{t('lg.legendDown')}</span>}
           </div>
         </Card>
         {s.playoffs.length > 0 && (

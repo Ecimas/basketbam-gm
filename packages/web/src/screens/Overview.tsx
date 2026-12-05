@@ -41,8 +41,11 @@ export function OverviewScreen() {
     });
 
   const wagePct = o.wageBudget > 0 ? Math.round((o.payroll / o.wageBudget) * 100) : 0;
-  const zoneHint =
-    o.division.tier === 0
+  const zoneHint = o.upByPlayoffs
+    ? o.canRelegate
+      ? t('ov.zoneHintPo', { p: o.playoffTeams, n: o.relegated })
+      : t('ov.zoneHintPoBottom', { p: o.playoffTeams })
+    : o.division.tier === 0
       ? o.canRelegate
         ? t('ov.zoneHintTop', { n: o.relegated })
         : t('ov.zoneHintTopOnly')

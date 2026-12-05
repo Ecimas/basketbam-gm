@@ -94,6 +94,10 @@ export interface Overview {
   groupSize: number;
   relegated: number;
   canPromote: boolean;
+  /** Clubs that make the playoffs in my division (0 = none). */
+  playoffTeams: number;
+  /** The playoff champion goes up (not the table winner). */
+  upByPlayoffs: boolean;
   canRelegate: boolean;
   lastResults: GameResultDto[];
   cash: number;

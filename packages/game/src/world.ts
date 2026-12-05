@@ -192,6 +192,8 @@ export interface WorldSave {
   venuesBalanced?: boolean;
   /** In-season training steps and progress tracking are on (older worlds switch on the next game day). */
   trainingV2?: boolean;
+  /** Playoffs in every division, the playoff champion goes up (switched on at the start of a season). */
+  allPlayoffs?: boolean;
 }
 
 export interface Branding {
@@ -328,6 +330,13 @@ export class GameWorld {
         if (t) t.training ??= { ...DEFAULT_TRAINING };
       }
       s.trainingV2 = true;
+    }
+    // Worlds made with playoffs only in the top league: every group gets playoffs, from the first day of a new season.
+    if (!s.allPlayoffs && world.divisions.every((d) => d.league.phase === 'regular' && !d.league.schedule.some((g) => g.result))) {
+      world.config.playoffsOnlyInTop = false;
+      world.config.promotionBy = 'playoffs';
+      for (const d of world.divisions) d.league.config.playoffTeams = world.config.group.playoffTeams;
+      s.allPlayoffs = true;
     }
     const managers = Object.values(s.managers);
     const sessions = managers.map((m) => new ClubSession(this, m));
@@ -784,8 +793,9 @@ export class ClubSession {
     return rows.map((r, i) => {
       const t = lg.teams.find((x) => x.id === r.teamId) as Team;
       let zone: StandingRow['zone'] = null;
-      if (tier > 0 && i === 0) zone = 'up';
-      else if (tier === 0 && i < lg.config.playoffTeams) zone = 'playoff';
+      const hasPlayoffs = lg.config.playoffTeams >= 2;
+      if (tier > 0 && i === 0 && (!hasPlayoffs || world.config.promotionBy === 'table')) zone = 'up';
+      else if (hasPlayoffs && i < lg.config.playoffTeams) zone = 'playoff';
       if (i >= n - down) zone = 'down';
       return { rank: i + 1, team: this.teamRef(t), w: r.w, l: r.l, diff: r.pf - r.pa, zone };
     });
@@ -817,6 +827,16 @@ export class ClubSession {
       const opp = lg.teams.find((t) => t.id === oppId) as Team;
       nextGame = { opponent: this.teamRef(opp), home: next.homeId === me, myStrength: round1(teamStrength(lg, team)), oppStrength: round1(teamStrength(lg, opp)) };
     }
+    if (!nextGame && lg.phase === 'playoffs') {
+      // Playoff games are made on the day; the next one is in my open series (games 1 and 3 at the higher seed).
+      const s = lg.playoffs.find((x) => !x.winnerId && (x.highSeedId === me || x.lowSeedId === me));
+      if (s) {
+        const oppId = s.highSeedId === me ? s.lowSeedId : s.highSeedId;
+        const opp = lg.teams.find((t) => t.id === oppId) as Team;
+        const highHome = (s.highWins + s.lowWins) % 2 === 0;
+        nextGame = { opponent: this.teamRef(opp), home: highHome === (s.highSeedId === me), myStrength: round1(teamStrength(lg, team)), oppStrength: round1(teamStrength(lg, opp)) };
+      }
+    }
     const rows = this.standingRows(lg);
     const myRank = rows.findIndex((r) => r.team.id === me) + 1;
     const tier = this.divRef(lg).tier;
@@ -838,6 +858,8 @@ export class ClubSession {
       groupSize: rows.length,
       relegated: tier < maxTier ? this.world.config.relegated : 0,
       canPromote: tier > 0,
+      playoffTeams: lg.config.playoffTeams >= 2 ? lg.config.playoffTeams : 0,
+      upByPlayoffs: tier > 0 && lg.config.playoffTeams >= 2 && this.world.config.promotionBy === 'playoffs',
       canRelegate: tier < maxTier,
       lastResults: this.myResults(lg, 5),
       cash: team.finances.cash,
@@ -1063,7 +1085,10 @@ export class ClubSession {
 
   /** My division has finished: what the world still waits for before the off-season runs. */
   private seasonWait(): Overview['seasonWait'] {
-    if (this.myLeague.phase !== 'offseason') return null;
+    const mine = this.myLeague;
+    if (mine.phase === 'regular') return null;
+    if (mine.phase === 'playoffs' && mine.schedule.some((g) => !g.result && (g.homeId === this.m.teamId || g.awayId === this.m.teamId))) return null;
+    if (mine.phase === 'playoffs' && mine.playoffs.some((s) => !s.winnerId && (s.highSeedId === this.m.teamId || s.lowSeedId === this.m.teamId))) return null;
     const busy = this.world.divisions.filter((d) => d.league.phase !== 'offseason');
     if (busy.length === 0) return { kind: 'close' };
     let maxDays = 0;
@@ -1085,6 +1110,7 @@ export class ClubSession {
         key = lg.id;
       }
     }
+    if (mine.phase === 'playoffs') key = mine.id;
     return { kind: 'playoffs', maxDays, divisionKey: key };
   }
 

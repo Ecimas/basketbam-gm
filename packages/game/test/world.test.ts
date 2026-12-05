@@ -183,3 +183,47 @@ describe('training details', () => {
     expect(c.staffCourse(cand.id)).toEqual({ ok: false, reason: 'late' });
   }, 60_000);
 });
+
+describe('playoffs in every division', () => {
+  it('old worlds switch at the start of a new season; the playoff champion goes up', () => {
+    const g = GameWorld.create(9, 2);
+    const [a] = g.freeClubs().filter((c) => c.division.tier === 1);
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    g.playDay();
+    // Pretend this world was made before: playoffs only in the top league, the table winner goes up.
+    const w = g.world;
+    delete g.save.allPlayoffs;
+    w.config.playoffsOnlyInTop = true;
+    w.config.promotionBy = 'table';
+    for (const d of w.divisions) if (d.tier > 0) d.league.config.playoffTeams = 0;
+    // The running season keeps its rules.
+    let r = g.playDay();
+    expect(g.save.allPlayoffs).toBeUndefined();
+    while (!r.seasonEnded) r = g.playDay();
+    expect(w.divisions.filter((d) => d.tier > 0).every((d) => d.league.playoffs.length === 0)).toBe(true);
+    // Next season: every group has playoffs and all finish on the same day.
+    r = g.playDay();
+    expect(g.save.allPlayoffs).toBe(true);
+    const c = g.session(a!.id);
+    expect(c.overview().upByPlayoffs).toBe(true);
+    expect(c.standings().rows.filter((x) => x.zone === 'playoff')).toHaveLength(8);
+    const lastDay = new Map<string, number>();
+    let champs: string[] = [];
+    while (!r.seasonEnded) {
+      for (const d of w.divisions) if (d.league.phase !== 'offseason') lastDay.set(d.league.id, g.save.day);
+      champs = w.divisions.filter((d) => d.tier > 0).map((d) => {
+        const fin = Math.max(-1, ...d.league.playoffs.map((s) => s.round));
+        return d.league.playoffs.find((s) => s.round === fin && s.winnerId)?.winnerId ?? '';
+      });
+      // Once my club is out, the overview explains the wait.
+      const o = c.overview();
+      if (!o.nextGame && o.phase !== 'regular') expect(o.seasonWait).not.toBeNull();
+      r = g.playDay();
+    }
+    expect(champs.filter(Boolean)).toHaveLength(2);
+    const moved = w.movements.filter((m) => m.season === w.season - 1 && m.kind === 'promoted').map((m) => m.teamId);
+    expect(moved.sort()).toEqual(champs.sort());
+    // All groups finish within a few days of each other (series can end 2:0 or 2:1).
+    expect(Math.max(...lastDay.values()) - Math.min(...lastDay.values())).toBeLessThanOrEqual(3);
+  }, 120_000);
+});
