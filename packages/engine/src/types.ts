@@ -123,6 +123,10 @@ export interface Player {
   faRounds: number;
   stats: StatLine;
   history: PlayerSeasonRecord[];
+  /** 0..100 freshness between games (missing = 100, fully rested). */
+  fitness?: number;
+  /** Ratings when this season's development started (clubs run by people only). */
+  seasonStart?: { season: number; ovr: number; attrs: Attributes };
 }
 
 export type Pace = 'slow' | 'normal' | 'fast';
@@ -197,6 +201,15 @@ export interface Team {
   training?: TeamTraining;
   /** Team chemistry 0..100. Missing = 50 (neutral). */
   chemistry?: number;
+  /** Latest weekly development steps (clubs with training settings only), newest last. */
+  trainingLog?: TrainingLogEntry[];
+}
+
+export interface TrainingLogEntry {
+  season: number;
+  round: number;
+  /** Per player: overall change and the attributes that moved most. */
+  players: { id: string; ovr: number; delta: number; attrs: [AttributeKey, number][] }[];
 }
 
 export interface ScheduledGame {

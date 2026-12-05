@@ -18,7 +18,7 @@ import { TacticsSheet } from './screens/TacticsSheet';
 import { StarterSheet } from './screens/StarterSheet';
 import { ReportScreen, SchedulePage } from './screens/Matches';
 import { ClubScreen } from './screens/Club';
-import { StaffSheet, TrainingScreen } from './screens/Training';
+import { PlayerTrainingSheet, StaffSheet, TrainingScreen } from './screens/Training';
 
 const TABS: { id: Tab; key: Key; icon: keyof typeof Icons }[] = [
   { id: 'overview', key: 'tab.overview', icon: 'home' },
@@ -217,6 +217,7 @@ export function App() {
         {sheet?.kind === 'tactics' && <TacticsSheet />}
         {sheet?.kind === 'starter' && <StarterSheet playerId={sheet.playerId} />}
         {sheet?.kind === 'staff' && <StaffSheet role={sheet.role} />}
+        {sheet?.kind === 'playerTraining' && <PlayerTrainingSheet playerId={sheet.playerId} />}
         {toastMsg && (
           <div className="toast" role="status">
             {toastMsg}

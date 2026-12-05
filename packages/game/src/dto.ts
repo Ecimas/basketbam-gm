@@ -41,7 +41,8 @@ export interface NewsItem {
     | 'loanEnded'
     | 'loanRefused'
     | 'staffHired'
-    | 'sponsorSigned';
+    | 'sponsorSigned'
+    | 'staffCourse';
   params: Record<string, string | number>;
 }
 
@@ -148,7 +149,24 @@ export interface PlayerCard extends PlayerRow {
   borrowed: boolean;
   /** What releasing him would cost now (half the rest of his contract). */
   releaseCost: number;
+  /** Own players only: freshness 0..100, injury chance next game (0..1), training and this season's changes. */
+  condition: PlayerCondition | null;
 }
+
+export interface PlayerCondition {
+  fitness: number;
+  injuryRisk: number;
+  load: PlayerLoadSetting;
+  focus: string;
+  /** Own setting (not the team's). */
+  ownLoad: boolean;
+  ownFocus: boolean;
+  seasonOvrDelta: number;
+  /** Attribute changes since the season's first training step, biggest first. */
+  seasonAttrs: { key: string; delta: number }[];
+}
+
+export type PlayerLoadSetting = 'light' | 'normal' | 'hard' | 'rest';
 
 export interface MarketRow extends PlayerRow {
   team: TeamRef | null;
@@ -341,6 +359,8 @@ export interface StaffDto {
   reputation: number;
   salary: number;
   contractYears: number;
+  /** Cost of a training course now, or null if he already had one this season. */
+  courseCost: number | null;
 }
 
 export interface ClubDto {
@@ -371,9 +391,48 @@ export interface ClubDto {
   chemistry: number;
 }
 
+export interface TrainingPlayerDto {
+  id: string;
+  name: string;
+  position: string;
+  age: number;
+  ovr: number;
+  seasonOvrDelta: number;
+  lastStepDelta: number;
+  fitness: number;
+  injuryRisk: number;
+  injuryGames: number;
+  load: PlayerLoadSetting;
+  focus: string;
+  ownLoad: boolean;
+  ownFocus: boolean;
+  /** Attributes that moved most this season. */
+  topAttrs: { key: string; delta: number }[];
+}
+
+export interface TrainingWeekDto {
+  round: number;
+  /** Sum of overall changes in the squad. */
+  total: number;
+  up: number;
+  down: number;
+  best: { name: string; delta: number } | null;
+}
+
+/** One line of the coaching staff's report. */
+export interface StaffNote {
+  kind: string;
+  tone: 'good' | 'info' | 'warn' | 'bad';
+  params: Record<string, string | number>;
+}
+
 export interface TrainingDto {
   load: 'light' | 'normal' | 'hard';
   focus: string;
+  players: TrainingPlayerDto[];
+  weeks: TrainingWeekDto[];
+  stats: { avgFitness: number; tired: number; injured: number; avgRisk: number; seasonOvr: number; improved: number; declined: number; nextStepIn: number };
+  report: { author: string | null; notes: StaffNote[] };
   facilityLevel: number;
   facilityUpgradeCost: number | null;
   chemistry: number;

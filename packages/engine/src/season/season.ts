@@ -1,9 +1,10 @@
 import { Rng } from '../rng.js';
-import type { League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team } from '../types.js';
+import { fatigueInjuryFactor, fitnessCost, fitnessOf, recoverTeams } from '../condition.js';
+import type { AttributeKey, League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team, TrainingLogEntry } from '../types.js';
 import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/simulate.js';
 import { addStats, emptyStats } from '../stats.js';
 import { homeGameRevenue, settleSeasonFinances, updateMood } from '../finance.js';
-import { WEEKLY_SHARE, developPlayer, injuryChance, injuryLength } from '../progression.js';
+import { IN_SEASON_SHARE, developPlayer, injuryChance, injuryLength } from '../progression.js';
 import { chemistryOf, injuryMods, progressionMods, stableMinutesShare, updateChemistry } from '../staff.js';
 import { autoRotation, autoTactics, rosterOf } from '../ai/rotation.js';
 import { runAiTransferWindow } from '../ai/market.js';
@@ -76,8 +77,9 @@ function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boole
       if (!p) continue;
       if (!game.playoff) addStats(p.stats, line);
       if (line.min > 0) {
-        const im = injuryMods(league, side === 0 ? home : away);
-        if (rng.chance(injuryChance(line.min, p.age, p.traits.injuryProne) * im.chance)) p.injuryGames = Math.max(1, Math.round(injuryLength(rng) * im.length));
+        const im = injuryMods(league, side === 0 ? home : away, p.id);
+        if (rng.chance(injuryChance(line.min, p.age, p.traits.injuryProne) * im.chance * fatigueInjuryFactor(p))) p.injuryGames = Math.max(1, Math.round(injuryLength(rng) * im.length));
+        p.fitness = Math.max(0, Math.round((fitnessOf(p) - fitnessCost(p, line.min)) * 10) / 10);
       }
     }
     void side;
@@ -121,6 +123,7 @@ export function playRound(league: League): PlayedGame[] {
   const games = league.schedule.filter((g) => !g.playoff && g.round === league.round);
   const played = games.map((g) => playGame(league, g, rng));
   healTeams(league, games.flatMap((g) => [g.homeId, g.awayId]));
+  recoverTeams(league, games.flatMap((g) => [g.homeId, g.awayId]));
   if (league.round === league.config.midSeasonWindowRound && league.config.marketScope === 'division') midSeasonMarket(league, rng);
   league.round += 1;
   if (league.round % league.config.progressionEveryRounds === 0) weeklyDevelopment(league, rng);
@@ -140,10 +143,31 @@ export function midSeasonMarket(league: League, rng: Rng): void {
 
 /** Small in-season development step for everyone (ratings change during the season too). */
 export function weeklyDevelopment(league: League, rng: Rng): void {
+  // Each step is its part of the in-season share (steps every few rounds).
+  const share = (IN_SEASON_SHARE * league.config.progressionEveryRounds) / Math.max(1, roundCount(league));
+  const logs = new Map<string, TrainingLogEntry>();
   for (const p of Object.values(league.players)) {
     if (p.status === 'retired') continue;
     const team = p.teamId ? league.teams.find((t) => t.id === p.teamId) : undefined;
-    developPlayer(p, rng, p.stats.min * 2, 0, WEEKLY_SHARE, false, progressionMods(league, team, p));
+    // Clubs with training settings (people's clubs) keep a record of who improved where.
+    const track = team?.training !== undefined;
+    if (track && p.seasonStart?.season !== league.season) p.seasonStart = { season: league.season, ovr: p.ovr, attrs: { ...p.attrs } };
+    const before = track ? { ovr: p.ovr, attrs: { ...p.attrs } } : null;
+    developPlayer(p, rng, p.stats.min * 2, 0, share, false, progressionMods(league, team, p));
+    if (before && team) {
+      let log = logs.get(team.id);
+      if (!log) logs.set(team.id, (log = { season: league.season, round: league.round, players: [] }));
+      const moved = (Object.keys(p.attrs) as AttributeKey[])
+        .map((k) => [k, p.attrs[k] - before.attrs[k]] as [AttributeKey, number])
+        .filter(([, d]) => d !== 0)
+        .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+        .slice(0, 3);
+      log.players.push({ id: p.id, ovr: p.ovr, delta: p.ovr - before.ovr, attrs: moved });
+    }
+  }
+  for (const [teamId, log] of logs) {
+    const team = league.teams.find((t) => t.id === teamId)!;
+    team.trainingLog = [...(team.trainingLog ?? []), log].slice(-8);
   }
   // Chemistry only for clubs that use it (Phase 0 leaves it unset = neutral).
   for (const t of league.teams) if (t.chemistry !== undefined) updateChemistry(league, t, stableMinutesShare(league, t));
@@ -205,6 +229,7 @@ export function playPlayoffDay(league: League): void {
     if (s.highWins >= need) s.winnerId = s.highSeedId;
     if (s.lowWins >= need) s.winnerId = s.lowSeedId;
     healTeams(league, [s.highSeedId, s.lowSeedId]);
+    recoverTeams(league, [s.highSeedId, s.lowSeedId]);
   }
   const roundSeries = league.playoffs.filter((s) => s.round === currentRound);
   if (roundSeries.every((s) => s.winnerId)) {

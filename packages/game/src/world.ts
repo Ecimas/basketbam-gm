@@ -48,6 +48,10 @@ import {
   STAFF_ROLES,
   DEFAULT_TRAINING,
   ECONOMY,
+  fitnessOf,
+  injuryRisk,
+  playerLoadOf,
+  type PlayerLoad,
   type PlayedGame,
   type SponsorDeal,
   type StaffMember,
@@ -64,6 +68,9 @@ import {
 } from '@basketbam/engine';
 import type {
   ActionResult,
+  PlayerCondition,
+  StaffNote,
+  TrainingPlayerDto,
   DayReport,
   Decision,
   DivisionRef,
@@ -182,6 +189,8 @@ export interface WorldSave {
   loans?: Loan[];
   /** Home and away games of the current season were spread (older worlds get it on the next game day). */
   venuesBalanced?: boolean;
+  /** In-season training steps and progress tracking are on (older worlds switch on the next game day). */
+  trainingV2?: boolean;
 }
 
 export interface Branding {
@@ -261,6 +270,7 @@ export class GameWorld {
     const team = takeOverTeam(lg, teamId, userId, { name, abbrev, colors: [color, '#FFFFFF'], city: '' });
     // takeOverTeam keeps the city; a person's club shows only its own name.
     team.city = '';
+    team.training ??= { ...DEFAULT_TRAINING };
     autoRotation(lg, team);
     this.save.managers[teamId] = { userId, teamId, joinedDay: this.save.day, lastActive: now, listed: [], myOffers: [], incoming: [], news: [] };
     new ClubSession(this, this.save.managers[teamId]!).refreshSponsorOffers();
@@ -308,6 +318,15 @@ export class GameWorld {
     if (!s.venuesBalanced) {
       for (const d of world.divisions) balanceVenues(d.league.schedule);
       s.venuesBalanced = true;
+    }
+    // Worlds made before in-season training steps: develop every few rounds, track people's clubs (once).
+    if (!s.trainingV2) {
+      for (const d of world.divisions) d.league.config.progressionEveryRounds = 3;
+      for (const m of Object.values(s.managers)) {
+        const t = this.findTeam(m.teamId);
+        if (t) t.training ??= { ...DEFAULT_TRAINING };
+      }
+      s.trainingV2 = true;
     }
     const managers = Object.values(s.managers);
     const sessions = managers.map((m) => new ClubSession(this, m));
@@ -888,6 +907,37 @@ export class ClubSession {
       loanedOut: this.g.loanOf(p.id)?.fromTeamId === this.m.teamId,
       borrowed: this.g.loanOf(p.id)?.toTeamId === this.m.teamId,
       releaseCost: Math.round(((p.contract?.salary ?? 0) * (p.contract?.yearsLeft ?? 0) * 0.5) / 1000) * 1000,
+      condition: p.teamId === this.m.teamId ? this.condition(p) : null,
+    };
+  }
+
+  /** Minutes a player usually plays (season average, or a guess from his rotation spot). */
+  private usualMinutes(p: Player): number {
+    if (p.stats.gp > 0) return p.stats.min / p.stats.gp;
+    const i = this.myTeam.rotation.indexOf(p.id);
+    return i < 0 ? 5 : i < 5 ? 30 : i < 10 ? 16 : 5;
+  }
+
+  private condition(p: Player): PlayerCondition {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const t = team.training ?? DEFAULT_TRAINING;
+    const start = p.seasonStart?.season === lg.season ? p.seasonStart : null;
+    const seasonAttrs = start
+      ? (Object.keys(p.attrs) as AttributeKey[])
+          .map((k) => ({ key: k as string, delta: p.attrs[k] - start.attrs[k] }))
+          .filter((x) => x.delta !== 0)
+          .sort((a, b) => b.delta - a.delta)
+      : [];
+    return {
+      fitness: Math.round(fitnessOf(p)),
+      injuryRisk: p.status === 'roster' ? Math.round(injuryRisk(lg, team, p, this.usualMinutes(p)) * 1000) / 1000 : 0,
+      load: playerLoadOf(team, p.id),
+      focus: t.playerFocus?.[p.id] ?? t.focus,
+      ownLoad: t.playerLoad?.[p.id] !== undefined,
+      ownFocus: t.playerFocus?.[p.id] !== undefined,
+      seasonOvrDelta: start ? p.ovr - start.ovr : 0,
+      seasonAttrs,
     };
   }
 
@@ -1256,13 +1306,70 @@ export class ClubSession {
     const t = team.training ?? DEFAULT_TRAINING;
     const staff = this.myStaff();
     const held = new Set(staff.map((s) => s.role));
+    const lg = this.myLeague;
+    const roster = rosterOf(lg, team.id);
+    const order = new Map(team.rotation.map((id, i) => [id, i]));
+    roster.sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99));
+    const lastLog = team.trainingLog?.at(-1);
+    const lastDelta = new Map((lastLog?.season === lg.season ? lastLog.players : []).map((x) => [x.id, x.delta]));
+    const players = roster.map((p) => {
+      const c = this.condition(p);
+      return {
+        id: p.id,
+        name: fullName(p),
+        position: p.position,
+        age: Math.floor(p.age),
+        ovr: Math.round(p.ovr),
+        seasonOvrDelta: c.seasonOvrDelta,
+        lastStepDelta: lastDelta.get(p.id) ?? 0,
+        fitness: c.fitness,
+        injuryRisk: c.injuryRisk,
+        injuryGames: p.injuryGames,
+        load: c.load,
+        focus: c.focus,
+        ownLoad: c.ownLoad,
+        ownFocus: c.ownFocus,
+        topAttrs: [...c.seasonAttrs.filter((x) => x.delta > 0).slice(0, 2), ...c.seasonAttrs.filter((x) => x.delta < 0).slice(-1)],
+      };
+    });
+    const weeks = (team.trainingLog ?? [])
+      .filter((w) => w.season === lg.season)
+      .map((w) => {
+        const mine = w.players.filter((x) => lg.players[x.id]?.teamId === team.id);
+        const best = mine.reduce<(typeof mine)[number] | null>((b, x) => (!b || x.delta > b.delta ? x : b), null);
+        return {
+          round: w.round,
+          total: mine.reduce((sum, x) => sum + x.delta, 0),
+          up: mine.filter((x) => x.delta > 0).length,
+          down: mine.filter((x) => x.delta < 0).length,
+          best: best && best.delta > 0 ? { name: fullName(lg.players[best.id]!), delta: best.delta } : null,
+        };
+      })
+      .reverse();
+    const healthy = players.filter((p) => p.injuryGames === 0);
+    const every = lg.config.progressionEveryRounds;
+    const stats = {
+      avgFitness: healthy.length ? Math.round(healthy.reduce((s, p) => s + p.fitness, 0) / healthy.length) : 100,
+      tired: healthy.filter((p) => p.fitness < 70).length,
+      injured: players.length - healthy.length,
+      avgRisk: healthy.length ? Math.round((healthy.reduce((s, p) => s + p.injuryRisk, 0) / healthy.length) * 1000) / 1000 : 0,
+      seasonOvr: players.reduce((s, p) => s + p.seasonOvrDelta, 0),
+      improved: players.filter((p) => p.seasonOvrDelta > 0).length,
+      declined: players.filter((p) => p.seasonOvrDelta < 0).length,
+      nextStepIn: lg.phase === 'regular' ? every - (lg.round % every) : 0,
+    };
+    const coach = staff.find((s) => s.role === 'headCoach');
     return {
       load: t.load,
       focus: t.focus,
+      players,
+      weeks,
+      stats,
+      report: { author: coach ? `${coach.firstName} ${coach.lastName}` : null, notes: this.staffNotes(players, stats, staff, held) },
       facilityLevel: t.facilityLevel,
       facilityUpgradeCost: t.facilityLevel >= 10 ? null : facilityCost(t.facilityLevel),
       chemistry: Math.round(team.chemistry ?? 50),
-      staff: staff.map(staffDto),
+      staff: staff.map((s) => staffDto(s, lg.season)),
       emptyRoles: STAFF_ROLES.filter((r) => !held.has(r)),
       staffBudgetNote: staff.reduce((s, x) => s + x.salary, 0),
     };
@@ -1274,6 +1381,85 @@ export class ClubSession {
     if (!loads.includes(load as TrainingLoad) || !focuses.includes(focus as TrainingFocus)) return { ok: false, reason: 'invalid' };
     const team = this.myTeam;
     team.training = { ...(team.training ?? DEFAULT_TRAINING), load: load as TrainingLoad, focus: focus as TrainingFocus };
+    return { ok: true };
+  }
+
+  /** What the coaching staff tells the manager: who is tired, at risk, improving, and what to change. */
+  private staffNotes(players: TrainingPlayerDto[], stats: TrainingDto['stats'], staff: StaffMember[], held: Set<string>): StaffNote[] {
+    const notes: StaffNote[] = [];
+    const t = this.myTeam.training ?? DEFAULT_TRAINING;
+    const names = (list: TrainingPlayerDto[]) => list.slice(0, 3).map((p) => p.name).join(', ');
+    const healthy = players.filter((p) => p.injuryGames === 0);
+    const exhausted = healthy.filter((p) => p.fitness < 60 && p.load !== 'rest');
+    const tired = healthy.filter((p) => p.fitness >= 60 && p.fitness < 72 && p.load !== 'rest' && p.load !== 'light');
+    if (exhausted.length) notes.push({ kind: 'exhausted', tone: 'bad', params: { players: names(exhausted) } });
+    if (tired.length) notes.push({ kind: 'tired', tone: 'warn', params: { players: names(tired) } });
+    const risky = healthy.filter((p) => p.injuryRisk >= 0.04).sort((a, b) => b.injuryRisk - a.injuryRisk);
+    if (risky.length) notes.push({ kind: 'risk', tone: 'warn', params: { players: names(risky), pct: Math.round(risky[0]!.injuryRisk * 100) } });
+    if (t.load === 'hard' && stats.avgFitness < 75) notes.push({ kind: 'hardLoad', tone: 'warn', params: { fit: stats.avgFitness } });
+    if (t.load === 'light' && stats.avgFitness >= 90) notes.push({ kind: 'lightLoad', tone: 'info', params: {} });
+    const rested = healthy.filter((p) => p.load === 'rest' && p.fitness >= 95);
+    if (rested.length) notes.push({ kind: 'rested', tone: 'info', params: { players: names(rested) } });
+    const up = [...players].filter((p) => p.seasonOvrDelta > 0).sort((a, b) => b.seasonOvrDelta - a.seasonOvrDelta);
+    if (up.length) notes.push({ kind: 'improving', tone: 'good', params: { players: up.slice(0, 3).map((p) => `${p.name} +${p.seasonOvrDelta}`).join(', ') } });
+    const down = players.filter((p) => p.seasonOvrDelta <= -2);
+    if (down.length) notes.push({ kind: 'declining', tone: 'warn', params: { players: down.slice(0, 3).map((p) => `${p.name} ${p.seasonOvrDelta}`).join(', ') } });
+    // Weakest skill group of the starting five: a hint for the team focus.
+    const lg = this.myLeague;
+    const starters = this.myTeam.rotation.slice(0, 5).map((id) => lg.players[id]).filter((p): p is Player => !!p);
+    if (starters.length === 5) {
+      const groups = (['physical', 'shooting', 'playmaking', 'defense', 'rebounding'] as const).map((g) => {
+        const keys = ATTRIBUTE_GROUPS[g]!;
+        return { g, avg: starters.reduce((s, p) => s + keys.reduce((x, k) => x + p.attrs[k], 0) / keys.length, 0) / 5 };
+      });
+      const weak = groups.reduce((a, b) => (b.avg < a.avg ? b : a));
+      if (t.focus !== weak.g) notes.push({ kind: 'focusHint', tone: 'info', params: { group: weak.g } });
+    }
+    for (const role of ['headCoach', 'fitnessCoach', 'medic'] as const) if (!held.has(role)) notes.push({ kind: 'missing', tone: 'info', params: { role } });
+    const weakStaff = staff.filter((s) => s.skill < 45);
+    if (weakStaff.length) notes.push({ kind: 'weakStaff', tone: 'info', params: { name: `${weakStaff[0]!.firstName} ${weakStaff[0]!.lastName}`, role: weakStaff[0]!.role } });
+    const chem = Math.round(this.myTeam.chemistry ?? 50);
+    if (chem < 45) notes.push({ kind: 'chemistryLow', tone: 'warn', params: { n: chem } });
+    if (notes.every((n) => n.tone === 'good' || n.tone === 'info') && !exhausted.length) notes.unshift({ kind: 'allGood', tone: 'good', params: { fit: stats.avgFitness } });
+    return notes;
+  }
+
+  /** A player's own training: load ('team' = follow the team) and focus ('team' = follow the team). */
+  setPlayerTraining(playerId: string, load: string, focus: string): ActionResult {
+    const team = this.myTeam;
+    const p = this.myLeague.players[playerId];
+    if (!p || p.teamId !== team.id) return { ok: false, reason: 'gone' };
+    const loads: (PlayerLoad | 'team')[] = ['team', 'rest', 'light', 'normal', 'hard'];
+    const focuses: (TrainingFocus | 'team')[] = ['team', 'balanced', 'physical', 'shooting', 'playmaking', 'defense', 'rebounding'];
+    if (!loads.includes(load as PlayerLoad) || !focuses.includes(focus as TrainingFocus)) return { ok: false, reason: 'invalid' };
+    const t = { ...(team.training ?? DEFAULT_TRAINING) };
+    const pl = { ...(t.playerLoad ?? {}) };
+    const pf = { ...(t.playerFocus ?? {}) };
+    if (load === 'team') delete pl[playerId];
+    else pl[playerId] = load as PlayerLoad;
+    if (focus === 'team') delete pf[playerId];
+    else pf[playerId] = focus as TrainingFocus;
+    t.playerLoad = pl;
+    t.playerFocus = pf;
+    team.training = t;
+    return { ok: true };
+  }
+
+  /** Send a staff member on a course: skill grows (more for those far from their ceiling), once a season. */
+  staffCourse(staffId: string): ActionResult {
+    const lg = this.myLeague;
+    const s = lg.staff?.[staffId];
+    const team = this.myTeam;
+    if (!s || s.teamId !== team.id) return { ok: false, reason: 'gone' };
+    if (s.courseSeason === lg.season) return { ok: false, reason: 'late' };
+    const cost = courseCost(s);
+    if (team.finances.cash < cost) return { ok: false, reason: 'cash' };
+    addExpense(team, 'staffCourses', cost);
+    const gain = Math.max(1, Math.round((Math.max(s.potential, s.skill + 3) - s.skill) * 0.25 + 1));
+    s.skill = Math.min(99, s.skill + gain);
+    s.potential = Math.max(s.potential, s.skill);
+    s.courseSeason = lg.season;
+    this.addNews('staffCourse', { name: `${s.firstName} ${s.lastName}`, gain, skill: s.skill });
     return { ok: true };
   }
 
@@ -1321,8 +1507,8 @@ export class ClubSession {
     const current = this.myStaff().find((s) => s.role === role) ?? null;
     return {
       role,
-      candidates: this.staffCandidates(role as StaffRole).filter((s) => !s.teamId).map(staffDto),
-      current: current ? staffDto(current) : null,
+      candidates: this.staffCandidates(role as StaffRole).filter((s) => !s.teamId).map((s) => staffDto(s)),
+      current: current ? staffDto(current, this.myLeague.season) : null,
     };
   }
 
@@ -1476,8 +1662,23 @@ function sponsorDto(s: SponsorDeal): SponsorDto {
   return { slot: s.slot, company: s.company, fixed: s.fixed, bonus: s.bonus, bonusGoal: s.bonusGoal, yearsLeft: s.yearsLeft };
 }
 
-function staffDto(s: StaffMember): StaffDto {
-  return { id: s.id, name: `${s.firstName} ${s.lastName}`, age: Math.floor(s.age), role: s.role, skill: s.skill, reputation: s.reputation, salary: s.salary, contractYears: s.contractYears };
+function courseCost(s: StaffMember): number {
+  return Math.max(10_000, Math.round((s.salary * 0.3) / 1000) * 1000);
+}
+
+/** season: set for the club's own staff (shows the course offer). */
+function staffDto(s: StaffMember, season?: number): StaffDto {
+  return {
+    id: s.id,
+    name: `${s.firstName} ${s.lastName}`,
+    age: Math.floor(s.age),
+    role: s.role,
+    skill: s.skill,
+    reputation: s.reputation,
+    salary: s.salary,
+    contractYears: s.contractYears,
+    courseCost: season !== undefined && s.courseSeason !== season ? courseCost(s) : null,
+  };
 }
 
 function roundAll(r: Record<string, number>): Record<string, number> {
@@ -1522,6 +1723,8 @@ export const ACTION_METHODS = [
   'upgradeFacility',
   'hireStaff',
   'fireStaff',
+  'setPlayerTraining',
+  'staffCourse',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];

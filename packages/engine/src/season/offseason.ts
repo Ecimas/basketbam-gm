@@ -186,6 +186,7 @@ export function offseasonAfterMarket(league: League, report: OffseasonReport): v
   for (const p of Object.values(league.players)) {
     p.stats = emptyStats();
     p.injuryGames = 0;
+    p.fitness = undefined;
   }
   // Drop long-retired players' heavy data could happen here; we keep them for history.
   league.season += 1;

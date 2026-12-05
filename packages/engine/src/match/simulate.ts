@@ -1,4 +1,5 @@
 import { Rng, clamp, type RngState } from '../rng.js';
+import { startEnergy } from '../condition.js';
 import type { Player, Position, StatLine, Tactics, Team } from '../types.js';
 import { POSITIONS } from '../types.js';
 import { RULES } from '../constants.js';
@@ -280,7 +281,7 @@ function initMatch(a: MatchTeamInput, b: MatchTeamInput, rng: Rng, rngState: Rng
 }
 
 function makeSide(input: MatchTeamInput): LiveSide {
-  const roster = input.players.map((p, i) => ({ p, stats: emptyStats(), energy: 1, fouls: 0, rotIndex: i }));
+  const roster = input.players.map((p, i) => ({ p, stats: emptyStats(), energy: startEnergy(p), fouls: 0, rotIndex: i }));
   const slots = roster.slice(0, 5).map((oc) => oc.rotIndex);
   for (const i of slots) (roster[i] as OnCourt).stats.gs = 1;
   return {
