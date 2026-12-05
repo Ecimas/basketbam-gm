@@ -658,6 +658,99 @@ export interface LoanDto {
   untilSeason: number;
 }
 
+// ---------- opponent scouting / game plan ----------
+
+export type DefendFocusDto = 'balanced' | 'perimeter' | 'paint';
+
+export interface GamePlanDto {
+  opponentId: string;
+  stopPlayerId: string | null;
+  defend: DefendFocusDto;
+  /** Tactics for this game only; null = the club's usual tactics. */
+  tactics: Tactics | null;
+  /** Our player the offence runs through. */
+  focusPlayerId?: string | null;
+  /** Opponent defender our plays attack. */
+  attackPlayerId?: string | null;
+  /** Our player who takes the last shots of a close game. */
+  clutchPlayerId?: string | null;
+  /** Shot volume and zone per our player (missing = normal / auto). */
+  roles?: Record<string, { volume: 'low' | 'normal' | 'high'; zone: 'auto' | 'three' | 'mid' | 'inside' }>;
+  /** Opponent player id -> our defender id. */
+  matchups?: Record<string, string>;
+}
+
+export interface PlanPlayerDto {
+  id: string;
+  name: string;
+  position: Position;
+  ovr: number;
+  three: number;
+  mid: number;
+  inside: number;
+  perimDef: number;
+  intDef: number;
+  /** Expected points per shot from each zone (rough). */
+  pps: { three: number; mid: number; inside: number };
+  starter: boolean;
+}
+
+export interface ScoutLeaderDto {
+  id: string;
+  name: string;
+  initials: string;
+  position: Position;
+  age: number;
+  /** Scout's estimate. */
+  ovr: number;
+  /** Scoring threat 1-99 (scout's estimate). */
+  threat: number;
+  ppg: number | null;
+  rpg: number | null;
+  apg: number | null;
+  injured: boolean;
+  tags: PlayerCard['tags'];
+}
+
+export interface ScoutAreaDto {
+  key: 'three' | 'inside' | 'playmaking' | 'rebounding' | 'perimDef' | 'intDef' | 'athleticism' | 'depth';
+  /** Opponent minus league average (scout's estimate). */
+  theirs: number;
+  /** Our club minus league average. */
+  mine: number;
+}
+
+export interface OpponentReportDto {
+  opponent: TeamRef;
+  home: boolean;
+  round: number;
+  playoff: boolean;
+  /** Opponent's record and points per game this season. */
+  w: number;
+  l: number;
+  rank: number;
+  ppg: number | null;
+  oppPpg: number | null;
+  lastResults: ('W' | 'L')[];
+  myStrength: number;
+  oppStrength: number;
+  tactics: Tactics;
+  /** Share of shots that are threes (opponent vs league). */
+  threeShare: number;
+  leagueThreeShare: number;
+  areas: ScoutAreaDto[];
+  leaders: ScoutLeaderDto[];
+  injured: { id: string; name: string; games: number }[];
+  scout: { name: string | null; skill: number; error: number; prep: number };
+  suggested: GamePlanDto;
+  /** The manager's own plan for this opponent, if any. */
+  plan: GamePlanDto | null;
+  myTactics: Tactics;
+  /** Our healthy rotation (exact) and theirs (scouted), for the plan. */
+  myPlayers: PlanPlayerDto[];
+  theirPlayers: PlanPlayerDto[];
+}
+
 // ---------- league ratings & statistics (EuroLeague style) ----------
 
 /** Team stats shown on the league statistics page. Ratings are per 100 possessions. */

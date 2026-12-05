@@ -227,6 +227,7 @@ export interface TeamFinances {
 }
 
 import type { StaffMember, TeamTraining } from './staff.js';
+import type { GamePlan } from './opponent.js';
 
 export interface Team {
   id: string;
@@ -252,6 +253,8 @@ export interface Team {
   trainingLog?: TrainingLogEntry[];
   /** Player id of the captain. AI clubs pick one themselves. */
   captainId?: string;
+  /** A person's game plan for one opponent (AI clubs get an automatic plan every game). */
+  gamePlan?: GamePlan;
 }
 
 export interface TrainingLogEntry {

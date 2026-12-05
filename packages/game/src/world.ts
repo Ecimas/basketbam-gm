@@ -78,8 +78,14 @@ import {
   type Tactics,
   type Team,
   type World,
+  scoutOpponent,
+  planPlayers,
+  sanitizePlan,
+  REPORT_AREAS,
 } from '@basketbam/engine';
 import type {
+  OpponentReportDto,
+  GamePlanDto,
   YouthDto,
   YouthPlayerRow,
   YouthGameDto,
@@ -1932,6 +1938,105 @@ export class ClubSession {
     return { ok: true };
   }
 
+  // ---------- opponent scouting / game plan ----------
+
+  private nextFixture(): { game: ScheduledGame; opp: Team } | null {
+    const lg = this.myLeague;
+    const me = this.m.teamId;
+    if (lg.phase === 'offseason') return null;
+    const game = lg.schedule.find((g) => !g.result && (g.homeId === me || g.awayId === me));
+    if (!game) return null;
+    const opp = lg.teams.find((t) => t.id === (game.homeId === me ? game.awayId : game.homeId));
+    return opp ? { game, opp } : null;
+  }
+
+  /** The scout's report on the next opponent, with a suggested game plan. */
+  opponentReport(): OpponentReportDto | null {
+    const next = this.nextFixture();
+    if (!next) return null;
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const { game, opp } = next;
+    const r = scoutOpponent(lg, team, opp);
+    const rows = this.standingRows(lg);
+    const rank = rows.findIndex((x) => x.team.id === opp.id) + 1;
+    const rec = lg.standings[opp.id];
+    const last = lg.schedule
+      .filter((g) => g.result && (g.homeId === opp.id || g.awayId === opp.id))
+      .slice(-5)
+      .map((g): 'W' | 'L' => {
+        const home = g.homeId === opp.id;
+        const won = home ? g.result!.homeScore > g.result!.awayScore : g.result!.awayScore > g.result!.homeScore;
+        return won ? 'W' : 'L';
+      });
+    const scoutId = (team.staff ?? []).map((id) => lg.staff?.[id]).filter((x): x is StaffMember => !!x && x.role === 'scout').sort((a, b) => b.skill - a.skill)[0];
+    const own = team.gamePlan && team.gamePlan.opponentId === opp.id ? team.gamePlan : null;
+    return {
+      opponent: this.teamRef(opp),
+      home: game.homeId === team.id,
+      round: game.round,
+      playoff: game.playoff,
+      w: rec?.w ?? 0,
+      l: rec?.l ?? 0,
+      rank,
+      ppg: r.ppg,
+      oppPpg: r.oppPpg,
+      lastResults: last,
+      myStrength: round1(teamStrength(lg, team)),
+      oppStrength: round1(teamStrength(lg, opp)),
+      tactics: r.tactics,
+      threeShare: r.threeShare,
+      leagueThreeShare: r.leagueThreeShare,
+      areas: REPORT_AREAS.map((k) => ({ key: k, theirs: r.areas[k], mine: r.mine[k] })),
+      leaders: r.leaders.map((l) => {
+        const p = lg.players[l.id] as Player;
+        return {
+          id: p.id,
+          name: fullName(p),
+          initials: `${p.firstName[0] ?? ''}${p.lastName[0] ?? ''}`,
+          position: p.position,
+          age: Math.floor(p.age),
+          ovr: l.ovr,
+          threat: l.threat,
+          ppg: l.ppg,
+          rpg: l.rpg,
+          apg: l.apg,
+          injured: l.injured,
+          tags: playerTags(p).filter((t) => t.key !== 'injured'),
+        };
+      }),
+      injured: r.injured.map((id) => {
+        const p = lg.players[id] as Player;
+        return { id, name: fullName(p), games: p.injuryGames };
+      }),
+      scout: { name: scoutId ? `${scoutId.firstName} ${scoutId.lastName}` : null, skill: r.scoutSkill, error: r.error, prep: r.prepQuality },
+      suggested: r.suggested,
+      plan: own ? (JSON.parse(JSON.stringify(own)) as GamePlanDto) : null,
+      myTactics: { ...team.tactics },
+      ...(() => {
+        const pp = planPlayers(lg, team, opp);
+        const named = (x: (typeof pp.mine)[number]) => {
+          const p = lg.players[x.id] as Player;
+          return { ...x, name: fullName(p), position: p.position };
+        };
+        return { myPlayers: pp.mine.map(named), theirPlayers: pp.theirs.map(named) };
+      })(),
+    };
+  }
+
+  /** Save a game plan for the next opponent (null clears it: the assistant plans instead). */
+  setGamePlan(plan: GamePlanDto | null): ActionResult {
+    const team = this.myTeam;
+    if (plan === null) {
+      delete team.gamePlan;
+      return { ok: true };
+    }
+    const clean = sanitizePlan(this.myLeague, team, plan);
+    if (!clean) return { ok: false, reason: 'invalid' };
+    team.gamePlan = clean;
+    return { ok: true };
+  }
+
   extend(playerId: string, salary: number, years: number): ActionResult {
     if (![salary, years].every((x) => Number.isFinite(x) && x > 0)) return { ok: false, reason: 'invalid' };
     const lg = this.myLeague;
@@ -2120,6 +2225,7 @@ export const QUERY_METHODS = [
   'receivedHumanOffers',
   'youth',
   'honours',
+  'opponentReport',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
 export const ACTION_METHODS = [
@@ -2146,6 +2252,7 @@ export const ACTION_METHODS = [
   'staffCourse',
   'setSecondTeam',
   'setCaptain',
+  'setGamePlan',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];
