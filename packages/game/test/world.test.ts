@@ -267,3 +267,38 @@ describe('captain, reminders and honours', () => {
     expect(got).toBe(true);
   }, 60_000);
 });
+
+describe('league ratings and stats', () => {
+  it('EuroLeague-style team ratings, ranks and player leaders', () => {
+    const g = GameWorld.create(3, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    expect(c.leagueStats().rows.length).toBe(0);
+    for (let i = 0; i < 6; i++) g.playDay();
+    const s = c.leagueStats();
+    expect(s.rows.length).toBe(16);
+    const mine = s.rows.find((r) => r.team.isMine)!;
+    expect(mine.games).toBe(6);
+    for (const r of s.rows) {
+      const v = r.values;
+      expect(v.ortg).toBeGreaterThan(70);
+      expect(v.ortg).toBeLessThan(150);
+      expect(v.pace).toBeGreaterThan(55);
+      expect(v.pace).toBeLessThan(95);
+      expect(v.net).toBeCloseTo(v.ortg - v.drtg, 6);
+      expect(v.efg).toBeGreaterThan(0.3);
+      expect(v.ts).toBeLessThan(0.75);
+    }
+    // Ranks: 1..16 for every stat; best ORtg is rank 1, lowest DRtg is rank 1.
+    const byOrtg = [...s.rows].sort((x, y) => y.values.ortg - x.values.ortg);
+    expect(byOrtg[0]!.ranks.ortg).toBe(1);
+    const byDrtg = [...s.rows].sort((x, y) => x.values.drtg - y.values.drtg);
+    expect(byDrtg[0]!.ranks.drtg).toBe(1);
+    expect(s.leaders.pir.length).toBeGreaterThan(5);
+    expect(s.leaders.pir[0]!.value).toBeGreaterThanOrEqual(s.leaders.pir[1]!.value);
+    // Other divisions too.
+    const other = s.divisions.find((d) => d.key !== s.division.key)!;
+    expect(c.leagueStats(other.key).division.key).toBe(other.key);
+  }, 120_000);
+});

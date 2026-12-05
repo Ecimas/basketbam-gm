@@ -1,5 +1,6 @@
 import { clamp } from '../rng.js';
 import { efficiency } from '../stats.js';
+import { pir } from '../advanced.js';
 import type { AwardKind, AwardWinner, League, Player, RoundTeam, ScheduledGame, StatLine, Team } from '../types.js';
 import type { MatchResult } from '../match/simulate.js';
 
@@ -38,11 +39,8 @@ export const BUZZ = {
   max: 0.3,
 };
 
-/** PIR (performance index rating): what a player added minus what he cost. Same formula as the league stats. */
-export function pirScore(s: StatLine): number {
-  const x = s as StatLine & { fd?: number; blka?: number };
-  return s.pts + s.orb + s.drb + s.ast + s.stl + s.blk + (x.fd ?? 0) - (s.fga - s.fgm) - (s.fta - s.ftm) - s.tov - (x.blka ?? 0) - s.pf;
-}
+/** PIR, same as the league stats (advanced.ts). */
+export const pirScore = pir;
 
 export function moraleOf(p: Player): number {
   return p.morale ?? 50;
