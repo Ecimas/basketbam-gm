@@ -1,6 +1,7 @@
 import { Rng, clamp, hash01 } from './rng.js';
-import type { AttributeKey, League, Player, Team } from './types.js';
-import { ATTRIBUTE_GROUPS } from './types.js';
+import type { AttributeKey, League, Player, Position, Team } from './types.js';
+import { ATTRIBUTE_GROUPS, POSITIONS } from './types.js';
+import { computeOvr } from './ratings.js';
 import { FIRST_NAMES, LAST_NAMES } from './names.js';
 
 /*
@@ -143,6 +144,88 @@ export interface TeamTraining {
   playerFocus?: Record<string, TrainingFocus>;
   /** Per-player load that overrides the team load ('rest' = recovery only). */
   playerLoad?: Record<string, PlayerLoad>;
+  /** Young player id -> veteran mentor id. */
+  mentors?: Record<string, string>;
+  /** Players learning a new position (progress 0..100 per training step). */
+  retrain?: Record<string, { to: Position; progress: number }>;
+  /** Training steps in a row on a hard load (players grumble from 3). */
+  hardStreak?: Record<string, number>;
+  /** Pre-season camp this season (level 1 = home, 2 = abroad). */
+  camp?: { season: number; level: number };
+}
+
+/** A mentor must be at least this old, a mentee at most this old. */
+export const MENTOR_MIN_AGE = 29;
+export const MENTEE_MAX_AGE = 23;
+/** Hard-load training steps in a row before a player grumbles. */
+export const HARD_STREAK_LIMIT = 3;
+/** Retraining progress per training step, by distance between positions (1 or 2). */
+export const RETRAIN_STEP = [0, 25, 12] as const;
+/** Pre-season camp: cost, instant chemistry and growth bonus for the season. */
+export const CAMP_LEVELS: readonly { cost: number; chemistry: number; growth: number }[] = [
+  { cost: 0, chemistry: 0, growth: 0 },
+  { cost: 60_000, chemistry: 4, growth: 0.03 },
+  { cost: 180_000, chemistry: 10, growth: 0.06 },
+];
+/** Camps are possible before this round. */
+export const CAMP_LAST_ROUND = 3;
+
+/** The mentor of a young player, if the pair is still valid. */
+export function mentorOf(league: League, team: Team | undefined, p: Player): Player | undefined {
+  const id = team?.training?.mentors?.[p.id];
+  if (!id) return undefined;
+  const m = league.players[id];
+  if (!m || m.teamId !== team!.id || m.status !== 'roster' || p.age > MENTEE_MAX_AGE + 1) return undefined;
+  return m;
+}
+
+/** Growth bonus from a mentor: more from a natural leader. */
+export function mentorBonus(m: Player): number {
+  return 0.02 + m.traits.leadership * 0.04;
+}
+
+/** Grumbling players (too long on a hard load) develop less. */
+export function grumbling(team: Team | undefined, playerId: string): boolean {
+  return (team?.training?.hardStreak?.[playerId] ?? 0) >= HARD_STREAK_LIMIT;
+}
+
+/**
+ * After a training step: count hard-load streaks, move retraining along
+ * (switching position when done) and drop mentor pairs that no longer exist.
+ * Returns the ids of players who switched position.
+ */
+export function trainingStep(league: League, team: Team): string[] {
+  const t = team.training;
+  if (!t) return [];
+  const switched: string[] = [];
+  const roster = Object.values(league.players).filter((p) => p.teamId === team.id && p.status === 'roster');
+  const ids = new Set(roster.map((p) => p.id));
+  const streak: Record<string, number> = {};
+  for (const p of roster) streak[p.id] = playerLoadOf(team, p.id) === 'hard' ? (t.hardStreak?.[p.id] ?? 0) + 1 : 0;
+  t.hardStreak = streak;
+  if (t.retrain) {
+    const next: NonNullable<TeamTraining['retrain']> = {};
+    for (const [id, r] of Object.entries(t.retrain)) {
+      const p = league.players[id];
+      if (!p || !ids.has(id) || p.position === r.to) continue;
+      const dist = Math.abs(POSITIONS.indexOf(p.position) - POSITIONS.indexOf(r.to));
+      const step = (RETRAIN_STEP[dist as 1 | 2] ?? 0) * (playerLoadOf(team, id) === 'rest' ? 0 : 1);
+      const progress = Math.min(100, r.progress + step);
+      if (progress >= 100) {
+        p.position = r.to;
+        p.ovr = computeOvr(p.attrs, p.position, p.heightCm, p.wingspanCm);
+        switched.push(id);
+      } else next[id] = { to: r.to, progress };
+    }
+    t.retrain = next;
+  }
+  if (t.mentors) {
+    for (const [mentee, mentor] of Object.entries(t.mentors)) {
+      const p = league.players[mentee];
+      if (!p || !ids.has(mentee) || !ids.has(mentor) || p.age > MENTEE_MAX_AGE + 1) delete t.mentors[mentee];
+    }
+  }
+  return switched;
 }
 
 export type PlayerLoad = TrainingLoad | 'rest';
@@ -231,8 +314,10 @@ export function progressionMods(league: League, team: Team | undefined, p: Playe
   const specFocus = spec !== null && SPECIALTY_FOCUS[spec].includes(focus) ? 0.15 : 0;
   const specGrowth = spec === 'development' && p.age <= 23 ? 0.03 : 0;
   const specDecline = spec === 'physical' ? 0.95 : 1;
+  const mentor = mentorOf(league, team, p);
+  const extra = (mentor ? mentorBonus(mentor) : 0) + (t.camp?.season === league.season ? (CAMP_LEVELS[t.camp.level]?.growth ?? 0) : 0) - (grumbling(team, p.id) ? 0.05 : 0);
   return {
-    growth: clamp(growth + specGrowth, -0.3, 0.35),
+    growth: clamp(growth + specGrowth + extra, -0.3, 0.4),
     physicalDecline: clamp((1 - (fitness - 50) * 0.004) * specDecline, 0.75, 1.2),
     focus,
     focusStrength: focus === 'balanced' ? 0 : 0.6 + (group - 50) * 0.01 + specFocus,
@@ -276,7 +361,9 @@ export function chemistryOf(team: Team | undefined): number {
  */
 export function updateChemistry(league: League, team: Team, stableShare: number): number {
   const coach = staffSkill(league, team, 'headCoach');
-  const target = clamp(30 + stableShare * 50 + (coach - 50) * 0.3, 0, 100);
+  const pairs = Object.keys(team.training?.mentors ?? {}).length;
+  const grumblers = Object.values(team.training?.hardStreak ?? {}).filter((n) => n >= HARD_STREAK_LIMIT).length;
+  const target = clamp(30 + stableShare * 50 + (coach - 50) * 0.3 + Math.min(6, pairs * 2) - Math.min(6, grumblers * 2), 0, 100);
   const cur = chemistryOf(team);
   team.chemistry = Math.round((cur + (target - cur) * 0.25) * 10) / 10;
   return team.chemistry;

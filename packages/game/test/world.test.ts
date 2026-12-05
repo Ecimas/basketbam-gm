@@ -296,3 +296,38 @@ describe('coach licences and experience', () => {
     expect(c.staffCourse(s.id)).toEqual({ ok: false, reason: 'licenceCap' });
   }, 120_000);
 });
+
+describe('mentors, positions, camp and grumbling', () => {
+  it('works through training steps', () => {
+    const g = GameWorld.create(21, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    let tr = c.training();
+    expect(tr.camp.open).toBe(true);
+    expect(c.trainingCamp(1).ok).toBe(true);
+    expect(c.trainingCamp(2).ok).toBe(false);
+    expect(c.training().camp.done).toBe(1);
+    const lg = g.world.divisions.find((d) => d.league.teams.some((t) => t.id === a!.id))!.league;
+    const roster = tr.players;
+    // Make sure there is a young player and a veteran.
+    const kid = lg.players[roster[roster.length - 1]!.id]!;
+    const vet = lg.players[roster[0]!.id]!;
+    kid.age = 20;
+    vet.age = 32;
+    expect(c.setMentor(kid.id, vet.id).ok).toBe(true);
+    expect(c.setMentor(vet.id, kid.id)).toEqual({ ok: false, reason: 'mentorAge' });
+    // Retrain the veteran one position over, and push a third player hard.
+    const POS = ['PG', 'SG', 'SF', 'PF', 'C'];
+    const to = POS[POS.indexOf(vet.position) === 4 ? 3 : POS.indexOf(vet.position) + 1]!;
+    expect(c.retrainPosition(vet.id, to).ok).toBe(true);
+    const worker = roster[1]!.id;
+    expect(c.setPlayerTraining(worker, 'hard', 'team').ok).toBe(true);
+    for (let i = 0; i < 12; i++) g.playDay(); // 4 training steps
+    tr = c.training();
+    expect(tr.players.find((p) => p.id === kid.id)!.mentor?.id).toBe(vet.id);
+    expect(lg.players[vet.id]!.position).toBe(to);
+    expect(tr.players.find((p) => p.id === worker)!.grumbling).toBe(true);
+    expect(g.save.managers[a!.id]!.news.some((n) => n.kind === 'retrained')).toBe(true);
+  }, 120_000);
+});

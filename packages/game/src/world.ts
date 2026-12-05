@@ -69,6 +69,16 @@ import {
   LICENCE_COURSE,
   LICENCE_READY_GAP,
   XP_PER_POINT,
+  mentorOf,
+  grumbling,
+  MENTOR_MIN_AGE,
+  MENTEE_MAX_AGE,
+  HARD_STREAK_LIMIT,
+  CAMP_LEVELS,
+  CAMP_LAST_ROUND,
+  positionDistance,
+  POSITIONS,
+  type Position,
   type PlayedGame,
   type SponsorDeal,
   type StaffMember,
@@ -377,6 +387,11 @@ export class GameWorld {
       }),
     );
 
+    const retraining = new Map<string, { teamId: string; from: string }>();
+    for (const c of sessions) for (const id of Object.keys(c.myTeam.training?.retrain ?? {})) {
+      const p = c.myLeague.players[id];
+      if (p) retraining.set(id, { teamId: c.teamId, from: p.position });
+    }
     const managed = new Set(managers.map((m) => m.teamId));
     setGameObserver({
       wants: (_lg, game) => managed.has(game.homeId) || managed.has(game.awayId),
@@ -428,6 +443,11 @@ export class GameWorld {
         if (c.myTeam.rotation.length === 0) autoRotation(c.myLeague, c.myTeam);
         c.refreshSponsorOffers();
       }
+    }
+    for (const [id, r] of retraining) {
+      const p = this.findPlayer(id)?.p;
+      const m = s.managers[r.teamId];
+      if (p && m && p.teamId === r.teamId && p.position !== r.from) fresh.get(r.teamId)?.push(new ClubSession(this, m).addNews('retrained', { player: fullName(p), pos: p.position }));
     }
     // People's staff: licence courses count down every day, experience grows on game days.
     for (const c of sessions) {
@@ -1058,6 +1078,9 @@ export class ClubSession {
     } else if (c.fitness < 70) {
       load = 'light';
       reasons.unshift({ key: 'tired', params: { n: c.fitness } });
+    } else if (c.load === 'hard' && (team.training?.hardStreak?.[p.id] ?? 0) >= HARD_STREAK_LIMIT - 1) {
+      load = 'normal';
+      reasons.push({ key: 'grumbling', params: {} });
     } else if (p.age >= 31) {
       load = 'light';
       reasons.push({ key: 'veteran', params: { n: Math.floor(p.age) } });
@@ -1528,6 +1551,18 @@ export class ClubSession {
         ownFocus: c.ownFocus,
         topAttrs: [...c.seasonAttrs.filter((x) => x.delta > 0).slice(0, 2), ...c.seasonAttrs.filter((x) => x.delta < 0).slice(-1)],
         advice: this.advice(p, c),
+        mentor: (() => {
+          const m = mentorOf(lg, team, p);
+          return m ? { id: m.id, name: fullName(m) } : null;
+        })(),
+        mentee: (() => {
+          const id = Object.entries(t.mentors ?? {}).find(([, v]) => v === p.id)?.[0];
+          const m = id ? lg.players[id] : undefined;
+          return m && m.teamId === team.id ? { id: m.id, name: fullName(m) } : null;
+        })(),
+        retrain: t.retrain?.[p.id] ? { to: t.retrain[p.id]!.to, progress: t.retrain[p.id]!.progress } : null,
+        grumbling: grumbling(team, p.id),
+        hardStreak: t.hardStreak?.[p.id] ?? 0,
       };
     });
     const weeks = (team.trainingLog ?? [])
@@ -1570,7 +1605,73 @@ export class ClubSession {
       staff: staff.map((s) => staffDto(s, lg.season)),
       emptyRoles: STAFF_ROLES.filter((r) => !held.has(r)),
       staffBudgetNote: staff.reduce((s, x) => s + x.salary, 0),
+      camp: {
+        done: t.camp?.season === lg.season ? t.camp.level : null,
+        open: lg.phase === 'regular' && lg.round < CAMP_LAST_ROUND && t.camp?.season !== lg.season,
+        lastRound: CAMP_LAST_ROUND,
+        options: CAMP_LEVELS.slice(1).map((c, i) => ({ level: i + 1, cost: c.cost, chemistry: c.chemistry, growth: Math.round(c.growth * 100) })),
+      },
+      mentorAges: { mentor: MENTOR_MIN_AGE, mentee: MENTEE_MAX_AGE },
     };
+  }
+
+  /** Pair a young player with a veteran ('none' ends it). One mentee per mentor. */
+  setMentor(menteeId: string, mentorId: string): ActionResult {
+    const team = this.myTeam;
+    const lg = this.myLeague;
+    const p = lg.players[menteeId];
+    if (!p || p.teamId !== team.id || p.status !== 'roster') return { ok: false, reason: 'gone' };
+    const t = { ...(team.training ?? DEFAULT_TRAINING) };
+    const mentors = { ...(t.mentors ?? {}) };
+    if (mentorId === 'none') delete mentors[menteeId];
+    else {
+      const m = lg.players[mentorId];
+      if (!m || m.teamId !== team.id || m.status !== 'roster') return { ok: false, reason: 'gone' };
+      if (p.age >= MENTEE_MAX_AGE + 1 || m.age < MENTOR_MIN_AGE) return { ok: false, reason: 'mentorAge' };
+      for (const [k, v] of Object.entries(mentors)) if (v === mentorId) delete mentors[k];
+      mentors[menteeId] = mentorId;
+    }
+    t.mentors = mentors;
+    team.training = t;
+    return { ok: true };
+  }
+
+  /** Start (or stop with 'none') learning a neighbouring position (one or two steps away). */
+  retrainPosition(playerId: string, to: string): ActionResult {
+    const team = this.myTeam;
+    const lg = this.myLeague;
+    const p = lg.players[playerId];
+    if (!p || p.teamId !== team.id || p.status !== 'roster') return { ok: false, reason: 'gone' };
+    const t = { ...(team.training ?? DEFAULT_TRAINING) };
+    const retrain = { ...(t.retrain ?? {}) };
+    if (to === 'none') delete retrain[playerId];
+    else {
+      if (!(POSITIONS as readonly string[]).includes(to) || to === p.position) return { ok: false, reason: 'invalid' };
+      const d = positionDistance(p.position, to as Position);
+      if (d > 2) return { ok: false, reason: 'tooFar' };
+      retrain[playerId] = { to: to as Position, progress: retrain[playerId]?.to === to ? retrain[playerId]!.progress : 0 };
+    }
+    t.retrain = retrain;
+    team.training = t;
+    return { ok: true };
+  }
+
+  /** Pre-season camp (early in the season, once): chemistry now, faster development all season, everyone fresh. */
+  trainingCamp(level: number): ActionResult {
+    const team = this.myTeam;
+    const lg = this.myLeague;
+    const c = CAMP_LEVELS[level];
+    if (!c || level < 1) return { ok: false, reason: 'invalid' };
+    const t = team.training ?? DEFAULT_TRAINING;
+    if (t.camp?.season === lg.season) return { ok: false, reason: 'late' };
+    if (lg.phase !== 'regular' || lg.round >= CAMP_LAST_ROUND) return { ok: false, reason: 'late' };
+    if (team.finances.cash < c.cost) return { ok: false, reason: 'cash' };
+    addExpense(team, 'trainingCamp', c.cost);
+    team.training = { ...t, camp: { season: lg.season, level } };
+    team.chemistry = Math.min(100, (team.chemistry ?? 50) + c.chemistry);
+    for (const p of rosterOf(lg, team.id)) p.fitness = 100;
+    this.addNews('trainingCamp', { level, chemistry: c.chemistry });
+    return { ok: true };
   }
 
   setTraining(load: string, focus: string): ActionResult {
@@ -1988,6 +2089,9 @@ export const ACTION_METHODS = [
   'applyAdvice',
   'staffCourse',
   'staffLicence',
+  'setMentor',
+  'retrainPosition',
+  'trainingCamp',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];

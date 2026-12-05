@@ -45,6 +45,8 @@ export interface NewsItem {
     | 'staffCourse'
     | 'licenceStart'
     | 'licenceDone'
+    | 'retrained'
+    | 'trainingCamp'
     | 'newSeason';
   params: Record<string, string | number>;
 }
@@ -487,6 +489,13 @@ export interface TrainingPlayerDto {
   /** Attributes that moved most this season. */
   topAttrs: { key: string; delta: number }[];
   advice: TrainingAdvice;
+  mentor: { id: string; name: string } | null;
+  /** The young player this veteran mentors. */
+  mentee: { id: string; name: string } | null;
+  retrain: { to: string; progress: number } | null;
+  /** Too long on a hard load: develops less and hurts chemistry. */
+  grumbling: boolean;
+  hardStreak: number;
 }
 
 export interface TrainingWeekDto {
@@ -519,6 +528,8 @@ export interface TrainingDto {
   /** Roles nobody holds: they count as an average (50) coach. */
   emptyRoles: string[];
   staffBudgetNote: number;
+  camp: { done: number | null; open: boolean; lastRound: number; options: { level: number; cost: number; chemistry: number; growth: number }[] };
+  mentorAges: { mentor: number; mentee: number };
 }
 
 export interface StaffMarketDto {

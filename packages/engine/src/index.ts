@@ -65,6 +65,16 @@ export {
   LICENCE_READY_GAP,
   XP_PER_POINT,
   SPECIALTY_FOCUS,
+  mentorOf,
+  mentorBonus,
+  grumbling,
+  trainingStep,
+  MENTOR_MIN_AGE,
+  MENTEE_MAX_AGE,
+  HARD_STREAK_LIMIT,
+  RETRAIN_STEP,
+  CAMP_LEVELS,
+  CAMP_LAST_ROUND,
   staffOffseason,
 } from './staff.js';
 export type { CoachSpecialty, StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';

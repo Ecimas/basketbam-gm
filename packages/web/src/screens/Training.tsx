@@ -102,6 +102,24 @@ function TeamTab({ tr }: { tr: TrainingDto }) {
         </div>
       </div>
 
+      {(tr.camp.open || tr.camp.done) && (
+        <Card title={t('camp.title')}>
+          {tr.camp.done ? (
+            <div className="small">{t('camp.done', { name: t(`camp.l${tr.camp.done}` as Key) })}</div>
+          ) : (
+            <>
+              <div className="small muted" style={{ marginBottom: 6 }}>{t('camp.hint', { n: tr.camp.lastRound })}</div>
+              {tr.camp.options.map((o) => (
+                <button key={o.level} className="btn" style={{ width: '100%', marginTop: 6, textAlign: 'left', display: 'block', height: 'auto', padding: '8px 12px' }} onClick={() => run(() => api.trainingCamp(o.level), t('camp.started'))}>
+                  <strong>{t(`camp.l${o.level}` as Key)}</strong> · {money(o.cost)}
+                  <div className="small muted">{t('camp.effect', { chem: o.chemistry, growth: o.growth })}</div>
+                </button>
+              ))}
+            </>
+          )}
+        </Card>
+      )}
+
       <Card title={t('tr.load')}>
         <div className="seg">
           {LOADS.map((l) => (
@@ -222,6 +240,9 @@ function PlayersTab({ tr }: { tr: TrainingDto }) {
               {p.topAttrs.length > 0 && <> · {p.topAttrs.map((a) => `${t(`attr.${a.key}` as Key)} ${a.delta > 0 ? '+' : ''}${a.delta}`).join(', ')}</>}
             </div>
             {p.injuryGames > 0 && <Pill tone="bad">{t('ro.injured', { n: p.injuryGames })}</Pill>}
+            {p.grumbling && <Pill tone="bad">{t('mor.grumbling')}</Pill>}
+            {p.retrain && <Pill tone="info">{t('rt.pill', { pos: p.retrain.to, n: p.retrain.progress })}</Pill>}
+            {p.mentor && <Pill tone="good">{t('mt.pill', { name: p.mentor.name })}</Pill>}
             {!p.advice.followed && <Pill tone="info">{t('adv.badge')}: {t(`tr.load.${p.advice.load}` as Key)} · {t(`tr.focus.${p.advice.focus}` as Key)}</Pill>}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
@@ -290,6 +311,8 @@ export function PlayerTrainingSheet({ playerId }: { playerId: string }) {
   const { api, close, open } = useApp();
   const run = useRun();
   const p = useData((a) => a.player(playerId), [playerId]);
+  const tr = useData((a) => a.training(), [playerId]);
+  const tp = tr?.players.find((x) => x.id === playerId);
   const c = p?.condition;
   return (
     <Sheet onClose={close} label={p?.name ?? t('tr.title')}>
@@ -342,6 +365,9 @@ export function PlayerTrainingSheet({ playerId }: { playerId: string }) {
               })}
             </div>
           </div>
+          {tp && tr && (
+            <MentorAndPosition p={tp} tr={tr} position={p.position} age={p.age} />
+          )}
           <div>
             <div style={{ fontSize: 13, fontWeight: 600 }}>{t('tr.changes')}</div>
             {c.seasonAttrs.length === 0 ? (
@@ -362,6 +388,58 @@ export function PlayerTrainingSheet({ playerId }: { playerId: string }) {
         </>
       )}
     </Sheet>
+  );
+}
+
+const POS = ['PG', 'SG', 'SF', 'PF', 'C'] as const;
+
+function MentorAndPosition({ p, tr, position, age }: { p: TrainingDto['players'][number]; tr: TrainingDto; position: string; age: number }) {
+  const { t } = useI18n();
+  const { api } = useApp();
+  const run = useRun();
+  const young = age <= tr.mentorAges.mentee;
+  const vets = tr.players.filter((x) => x.age >= tr.mentorAges.mentor && x.id !== p.id);
+  const i = POS.indexOf(position as (typeof POS)[number]);
+  const targets = POS.filter((x, j) => x !== position && Math.abs(j - i) <= 2);
+  return (
+    <>
+      {p.grumbling && <div className="panel small">{t('mor.hint')}</div>}
+      {young && (
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('mt.title')}</div>
+          {vets.length === 0 ? (
+            <div className="small muted">{t('mt.noVets', { n: tr.mentorAges.mentor })}</div>
+          ) : (
+            <div className="chips" style={{ flexWrap: 'wrap' }}>
+              <button className="chip" aria-pressed={!p.mentor} onClick={() => run(() => api.setMentor(p.id, 'none'))}>{t('mt.none')}</button>
+              {vets.map((v) => (
+                <button key={v.id} className="chip" aria-pressed={p.mentor?.id === v.id} onClick={() => run(() => api.setMentor(p.id, v.id), t('mt.set'))}>
+                  {v.name}{v.mentee && v.mentee.id !== p.id ? ` (${t('mt.busy')})` : ''}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="small muted" style={{ marginTop: 4 }}>{t('mt.hint')}</div>
+        </div>
+      )}
+      {p.mentee && <div className="small">{t('mt.isMentor', { name: p.mentee.name })}</div>}
+      <div>
+        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('rt.title')}</div>
+        <div className="chips" style={{ flexWrap: 'wrap' }}>
+          <button className="chip" aria-pressed={!p.retrain} onClick={() => run(() => api.retrainPosition(p.id, 'none'))}>{t('rt.none', { pos: position })}</button>
+          {targets.map((x) => (
+            <button key={x} className="chip" aria-pressed={p.retrain?.to === x} onClick={() => run(() => api.retrainPosition(p.id, x), t('rt.started', { pos: x }))}>{x}</button>
+          ))}
+        </div>
+        {p.retrain && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+            <span className="small">{t('rt.progress', { pos: p.retrain.to, n: p.retrain.progress })}</span>
+            <SkillBar v={p.retrain.progress} />
+          </div>
+        )}
+        <div className="small muted" style={{ marginTop: 4 }}>{t('rt.hint')}</div>
+      </div>
+    </>
   );
 }
 
