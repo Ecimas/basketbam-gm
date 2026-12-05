@@ -288,6 +288,10 @@ export interface LeagueConfig {
   playoffWinsNeeded: number;
   /** Regular-season round after which the mid-season transfer window runs. */
   midSeasonWindowRound: number;
+  /** Shift of generated talent (lower divisions are weaker). */
+  talentOffset: number;
+  /** 'division': the league runs its own transfer windows; 'world': a shared market across divisions does. */
+  marketScope: 'division' | 'world';
   /** Weekly development step every N rounds (2 game days a day -> 14 rounds = 1 week). */
   progressionEveryRounds: number;
   /** Equal TV money per club in this division (higher divisions earn more). */
@@ -316,4 +320,6 @@ export interface League {
   history: SeasonSummary[];
   rng: RngState;
   nextId: number;
+  /** Only on a merged market view across divisions: which division a club plays in. */
+  divisionOf?: (teamId: string) => string;
 }

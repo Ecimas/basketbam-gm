@@ -37,9 +37,21 @@ export interface OffseasonReport {
  * contracts -> development -> retirements -> academy -> strategy -> market -> free agency -> new schedule.
  */
 export function runOffseason(league: League): OffseasonReport {
+  const report = offseasonBeforeMarket(league);
+  offseasonMarket(league, report);
+  offseasonAfterMarket(league, report);
+  return report;
+}
+
+export function emptyOffseasonReport(): OffseasonReport {
+  return { retired: 0, extensions: 0, expired: 0, academyIntake: 0, academyPromoted: 0, academyReleased: 0, imports: 0, transfers: 0, trades: 0, freeAgentSignings: 0, released: 0 };
+}
+
+/** Steps 1-5: contracts, development, retirements, academy, imports. */
+export function offseasonBeforeMarket(league: League): OffseasonReport {
   if (league.phase !== 'offseason') throw new Error('not in offseason');
   const rng = rngOf(league);
-  const report: OffseasonReport = { retired: 0, extensions: 0, expired: 0, academyIntake: 0, academyPromoted: 0, academyReleased: 0, imports: 0, transfers: 0, trades: 0, freeAgentSignings: 0, released: 0 };
+  const report = emptyOffseasonReport();
 
   // 1) Expiring contracts: extend or let go.
   for (const team of league.teams) {
@@ -117,22 +129,35 @@ export function runOffseason(league: League): OffseasonReport {
   const targetPool = league.teams.length * 14;
   const imports = Math.max(6, Math.round((targetPool - active) * 0.9 + league.teams.length * 0.75));
   for (let i = 0; i < imports; i++) {
-    const p = generatePlayer(league, rng, { talent: rng.normal(43, 7), age: randomAdultAge(rng), peak: true });
+    const p = generatePlayer(league, rng, { talent: rng.normal(43 + league.config.talentOffset, 7), age: randomAdultAge(rng), peak: true });
     league.players[p.id] = p;
   }
   report.imports = imports;
+  return report;
+}
 
+/**
+ * Step 6: strategy, transfer windows, trades and free agency. With a shared
+ * market across divisions, the world calls this once on a merged view.
+ */
+export function offseasonMarket(league: League, report: OffseasonReport, opts: { updateStrategy?: boolean } = {}): void {
+  const rng = rngOf(league);
   // 6) Strategy, market windows and free agency.
   refreshMarketValues(league);
-  updateStrategies(league);
+  if (opts.updateStrategy !== false) updateStrategies(league);
   const before = league.transfers.length;
   report.transfers += runAiTransferWindow(league, rng);
   report.trades += runAiTrades(league, rng, 14);
   report.freeAgentSignings += runFreeAgency(league, rng, 6);
   report.transfers += runAiTransferWindow(league, rng);
-  report.freeAgentSignings += fillMinimumRosters(league);
   void before;
+}
 
+
+/** Steps 7-8: legal rosters, sponsors, books, new schedule. */
+export function offseasonAfterMarket(league: League, report: OffseasonReport): void {
+  const rng = rngOf(league);
+  report.freeAgentSignings += fillMinimumRosters(league);
   // 7) Trim oversized rosters (release with half the remaining salary paid).
   for (const team of league.teams) {
     const roster = rosterOf(league, team.id).sort((a, b) => playerUtility(team, a) - playerUtility(team, b));
@@ -171,7 +196,6 @@ export function runOffseason(league: League): OffseasonReport {
     if (team.controller === 'ai') team.tactics = autoTactics(league, team);
   }
   void rosterStrength;
-  return report;
 }
 
 function attendanceAverage(league: League, teamId: string): number {

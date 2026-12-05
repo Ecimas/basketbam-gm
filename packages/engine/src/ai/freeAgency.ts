@@ -5,7 +5,7 @@ import { wageRoom } from '../finance.js';
 import { signToTeam } from '../generator.js';
 import { acceptsOffer, offerScore, preferredYears, salaryDemand } from '../market/contracts.js';
 import { rosterOf } from './rotation.js';
-import { dealGain, playerUtility } from './evaluate.js';
+import { dealGain, playerUtility, rosterIndex, satiatedTeams } from './evaluate.js';
 
 interface Offer {
   team: Team;
@@ -40,19 +40,25 @@ function record(league: League, p: Player, teamId: string, kind: TransferRecord[
 export function runFreeAgency(league: League, rng: Rng, rounds = 6): number {
   let signed = 0;
   for (let r = 0; r < rounds; r++) {
-    const pool = freeAgents(league);
+    // Only the best ~80 free agents are realistic targets; this keeps big worlds fast.
+    const pool = freeAgents(league).sort((a, b) => b.ovr - a.ovr).slice(0, 80);
     if (pool.length === 0) break;
+    const rosters = rosterIndex(league);
     const offers = new Map<string, Offer[]>();
+    const satiated = satiatedTeams(league, league.divisionOf);
     for (const team of rng.shuffle(league.teams.filter((t) => t.controller === 'ai'))) {
-      const size = rosterOf(league, team.id).length;
+      const roster = rosters.get(team.id) ?? [];
+      const size = roster.length;
       if (size >= RULES.rosterMax) continue;
+      // The runaway leader only signs to fill the roster, and only cheap players.
+      if (satiated.has(team.id) && size >= RULES.rosterMin) continue;
       const room = wageRoom(league, team);
       let best: { p: Player; gain: number; salary: number } | null = null;
       for (const p of pool) {
         const demand = salaryDemand(p);
         const salary = Math.round(demand * (0.95 + team.personality.risk * 0.1));
         if (salary > room && salary > ECONOMY.minSalary) continue;
-        let gain = dealGain(league, team, [p], []);
+        let gain = dealGain(league, team, [p], [], roster);
         if (size < RULES.rosterMin) gain += 1 + playerUtility(team, p) / 100; // must fill roster
         if (gain <= 0.05) continue;
         // Value for money matters to frugal clubs.

@@ -6,7 +6,7 @@ import { listPlayer, placeBid, resolveAiListings } from '../market/transfers.js'
 import { salaryDemand } from '../market/contracts.js';
 import { scoutedPotential } from '../scouting.js';
 import { academyOf, rosterOf } from './rotation.js';
-import { dealGain, playerUtility } from './evaluate.js';
+import { dealGain, playerUtility, rosterIndex, satiatedTeams } from './evaluate.js';
 
 /**
  * Fee money an AI club may still spend this season: cash above a safety
@@ -58,15 +58,19 @@ export function aiCreateListings(league: League, rng: Rng): void {
 
 /** AI clubs bid on listed players that improve them and that they can afford. */
 export function aiBidOnListings(league: League, rng: Rng): void {
+  const satiated = satiatedTeams(league, league.divisionOf);
+  const rosters = rosterIndex(league);
   for (const listing of league.listings) {
     const p = league.players[listing.playerId] as Player;
     const interested: { team: Team; gain: number }[] = [];
     for (const team of league.teams) {
       if (team.controller !== 'ai' || team.id === listing.sellerId) continue;
-      if (rosterOf(league, team.id).length >= RULES.rosterMax) continue;
-      if (wageRoom(league, team) < salaryDemand(p)) continue;
-      const gain = dealGain(league, team, [p], []);
+      if (satiated.has(team.id)) continue;
+      const roster = rosters.get(team.id) ?? [];
+      if (roster.length >= RULES.rosterMax) continue;
+      const gain = dealGain(league, team, [p], [], roster);
       if (gain <= 0.25) continue;
+      if (wageRoom(league, team) < salaryDemand(p)) continue;
       interested.push({ team, gain });
     }
     interested.sort((a, b) => b.gain - a.gain);
@@ -89,18 +93,24 @@ export function aiBidOnListings(league: League, rng: Rng): void {
  */
 export function aiUnsolicitedBids(league: League, rng: Rng): number {
   let deals = 0;
+  const satiated = satiatedTeams(league, league.divisionOf);
   for (const team of league.teams) {
     if (team.controller !== 'ai' || team.strategy !== 'contend') continue;
+    if (satiated.has(team.id)) continue;
     if (!rng.chance(0.25 + team.personality.risk * 0.4)) continue;
     if (rosterOf(league, team.id).length >= RULES.rosterMax) continue;
     const room = wageRoom(league, team);
     const cash = spendableCash(team);
+    const roster = rosterOf(league, team.id);
+    // Only players better than the club's fifth-best can be a real upgrade.
+    const bar = [...roster].sort((a, b) => b.ovr - a.ovr)[4]?.ovr ?? 0;
     let best: { p: Player; gain: number } | null = null;
     for (const p of Object.values(league.players)) {
       if (p.status !== 'roster' || !p.teamId || p.teamId === team.id) continue;
+      if (p.ovr <= bar) continue;
       if (p.marketValue * 1.3 > cash || salaryDemand(p) > room) continue;
       if (league.listings.some((l) => l.playerId === p.id)) continue;
-      const gain = dealGain(league, team, [p], []);
+      const gain = dealGain(league, team, [p], [], roster);
       if (gain > 1.5 && (!best || gain > best.gain)) best = { p, gain };
     }
     if (!best) continue;

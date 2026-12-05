@@ -96,18 +96,21 @@ export function playRound(league: League): PlayedGame[] {
   const games = league.schedule.filter((g) => !g.playoff && g.round === league.round);
   const played = games.map((g) => playGame(league, g, rng));
   healTeams(league, games.flatMap((g) => [g.homeId, g.awayId]));
-  if (league.round === league.config.midSeasonWindowRound) {
-    refreshMarketValues(league);
-    runAiTransferWindow(league, rng);
-    runAiTrades(league, rng, 8);
-    runFreeAgency(league, rng, 2);
-    fillMinimumRosters(league);
-  }
+  if (league.round === league.config.midSeasonWindowRound && league.config.marketScope === 'division') midSeasonMarket(league, rng);
   league.round += 1;
   if (league.round % league.config.progressionEveryRounds === 0) weeklyDevelopment(league, rng);
   if (league.round % 5 === 0) refreshMarketValues(league);
   if (league.round >= roundCount(league)) startPlayoffs(league);
   return played;
+}
+
+/** Mid-season transfer window: market values, AI transfers, trades, a short free agency. */
+export function midSeasonMarket(league: League, rng: Rng): void {
+  refreshMarketValues(league);
+  runAiTransferWindow(league, rng);
+  runAiTrades(league, rng, 8);
+  runFreeAgency(league, rng, 2);
+  fillMinimumRosters(league);
 }
 
 /** Small in-season development step for everyone (ratings change during the season too). */
