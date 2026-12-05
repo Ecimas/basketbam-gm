@@ -3,11 +3,12 @@ import { useI18n } from '../i18n';
 import { useData } from '../ui/app-context';
 import { Card, Loading, TopBar } from '../ui/components';
 import { ScheduleList } from './Matches';
+import { LeagueStatsView } from './LeagueStats';
 
 export function LeagueScreen() {
   const { t, division } = useI18n();
   const [key, setKey] = useState<string | undefined>(undefined);
-  const [view, setView] = useState<'table' | 'games'>('table');
+  const [view, setView] = useState<'table' | 'games' | 'stats'>('table');
   const s = useData((a) => a.standings(key), [key]);
   const games = useData((a) => (view === 'games' ? a.schedule() : Promise.resolve(null)), [view]);
   if (!s) return <Loading />;
@@ -17,9 +18,10 @@ export function LeagueScreen() {
       <main className="content">
         <div className="seg full">
           <button aria-pressed={view === 'table'} onClick={() => setView('table')}>{t('lg.table')}</button>
+          <button aria-pressed={view === 'stats'} onClick={() => setView('stats')}>{t('lg.stats')}</button>
           <button aria-pressed={view === 'games'} onClick={() => setView('games')}>{t('lg.games')}</button>
         </div>
-        {view === 'games' ? (games ? <ScheduleList s={games} /> : <Loading />) : (
+        {view === 'stats' ? <LeagueStatsView divisionKey={key} onDivision={setKey} /> : view === 'games' ? (games ? <ScheduleList s={games} /> : <Loading />) : (
         <>
         <div className="chips full">
           {s.divisions.map((d) => (

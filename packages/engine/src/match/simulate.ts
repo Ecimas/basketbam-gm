@@ -527,8 +527,11 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
     emit({ side: (1 - sideIdx) as 0 | 1, type: 'foul', playerId: fouler.p.id, clock });
     if (def.teamFoulsPeriod > RULES.bonusFouls) {
       const shooter = rng.weighted(O, (oc) => oc.p.attrs.handling + oc.p.attrs.ft);
+      shooter.stats.fd += 1;
       return { points: freeThrows(shooter, 2, rng, sideIdx, emit, clock, O, D), dead: true };
     }
+    // No free throws: the foul was drawn by the ball handler (picked without dice, so results stay the same).
+    O.reduce((best, oc) => (oc.p.attrs.handling > best.p.attrs.handling ? oc : best)).stats.fd += 1;
   }
 
   // 3) Shot attempts (offensive rebounds keep the possession alive).
@@ -582,6 +585,7 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
       const fouler = type === 'inside' && rng.chance(0.4) ? rimProtector : matchup;
       fouler.fouls += 1;
       fouler.stats.pf += 1;
+      shooter.stats.fd += 1;
       def.teamFoulsPeriod += 1;
       emit({ side: (1 - sideIdx) as 0 | 1, type: 'foul', playerId: fouler.p.id, clock });
       // Shooting fouls lower make chance (contact).
@@ -604,6 +608,7 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
     if (rng.chance(blockP / Math.max(0.2, 1 - p))) {
       const blocker = type === 'inside' && rng.chance(0.6) ? rimProtector : rng.weighted(D, (oc) => Math.pow(oc.p.attrs.block, 2));
       blocker.stats.blk += 1;
+      shooter.stats.blka += 1;
       emit({ side: (1 - sideIdx) as 0 | 1, type: 'block', playerId: blocker.p.id, otherId: shooter.p.id, clock });
     }
     emit({ side: sideIdx, type: value === 3 ? 'miss3' : 'miss2', playerId: shooter.p.id, shot: type, clock });
