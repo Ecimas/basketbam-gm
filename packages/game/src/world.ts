@@ -57,6 +57,18 @@ import {
   playerLoadOf,
   type PlayerLoad,
   staffSkill,
+  staffMember,
+  licenceOf,
+  licenceCap,
+  licenceReady,
+  specialtyOf,
+  gainStaffXp,
+  tickLicenceCourse,
+  LICENCE_NAMES,
+  LICENCE_CAP,
+  LICENCE_COURSE,
+  LICENCE_READY_GAP,
+  XP_PER_POINT,
   type PlayedGame,
   type SponsorDeal,
   type StaffMember,
@@ -415,6 +427,14 @@ export class GameWorld {
         c.m.listed = c.m.listed.filter((id) => now.has(id));
         if (c.myTeam.rotation.length === 0) autoRotation(c.myLeague, c.myTeam);
         c.refreshSponsorOffers();
+      }
+    }
+    // People's staff: licence courses count down every day, experience grows on game days.
+    for (const c of sessions) {
+      for (const st of c.myStaffMembers()) {
+        st.licence ??= licenceOf(st);
+        if (tickLicenceCourse(st)) fresh.get(c.teamId)!.push(c.addNews('licenceDone', { name: `${st.firstName} ${st.lastName}`, licence: LICENCE_NAMES[st.licence] ?? '' }));
+        else if (played && !st.courseDaysLeft) gainStaffXp(st);
       }
     }
     s.day += 1;
@@ -988,7 +1008,7 @@ export class ClubSession {
   }
 
   private scouting(p: Player): PlayerCard['scouting'] {
-    const scout = this.myStaff().find((s) => s.role === 'scout' && s.skill === this.scoutSkill()) ?? null;
+    const scout = staffMember(this.myLeague, this.myTeam, 'scout') ?? null;
     const skill = this.scoutSkill();
     const own = p.teamId === this.m.teamId;
     const range = Math.round(scoutRange(this.myTeam, p, skill) * 0.75);
@@ -1652,14 +1672,34 @@ export class ClubSession {
     const team = this.myTeam;
     if (!s || s.teamId !== team.id) return { ok: false, reason: 'gone' };
     if (s.courseSeason === lg.season) return { ok: false, reason: 'late' };
+    if (s.courseDaysLeft) return { ok: false, reason: 'onCourse' };
+    if (s.skill >= licenceCap(s)) return { ok: false, reason: 'licenceCap' };
     const cost = courseCost(s);
     if (team.finances.cash < cost) return { ok: false, reason: 'cash' };
     addExpense(team, 'staffCourses', cost);
     const gain = Math.max(1, Math.round((Math.max(s.potential, s.skill + 3) - s.skill) * 0.25 + 1));
-    s.skill = Math.min(99, s.skill + gain);
+    s.skill = Math.min(licenceCap(s), s.skill + gain);
     s.potential = Math.max(s.potential, s.skill);
     s.courseSeason = lg.season;
     this.addNews('staffCourse', { name: `${s.firstName} ${s.lastName}`, gain, skill: s.skill });
+    return { ok: true };
+  }
+
+  /** Send a coach for the next licence: costs money, takes a few game days (works at 3/4 meanwhile), raises his ceiling. */
+  staffLicence(staffId: string): ActionResult {
+    const lg = this.myLeague;
+    const s = lg.staff?.[staffId];
+    const team = this.myTeam;
+    if (!s || s.teamId !== team.id) return { ok: false, reason: 'gone' };
+    s.licence ??= licenceOf(s);
+    if (s.licence >= 3) return { ok: false, reason: 'max' };
+    if (s.courseDaysLeft) return { ok: false, reason: 'onCourse' };
+    if (!licenceReady(s)) return { ok: false, reason: 'notReady' };
+    const c = LICENCE_COURSE[s.licence + 1]!;
+    if (team.finances.cash < c.cost) return { ok: false, reason: 'cash' };
+    addExpense(team, 'staffCourses', c.cost);
+    s.courseDaysLeft = c.days;
+    this.addNews('licenceStart', { name: `${s.firstName} ${s.lastName}`, licence: LICENCE_NAMES[s.licence + 1] ?? '', days: c.days });
     return { ok: true };
   }
 
@@ -1672,6 +1712,11 @@ export class ClubSession {
     addExpense(team, 'facility', cost);
     team.training = { ...t, facilityLevel: t.facilityLevel + 1 };
     return { ok: true };
+  }
+
+  /** My club's staff (used by the game day for experience and courses). */
+  myStaffMembers(): StaffMember[] {
+    return this.myStaff();
   }
 
   private myStaff(): StaffMember[] {
@@ -1729,6 +1774,8 @@ export class ClubSession {
     lg.staff[s.id] = s;
     s.teamId = team.id;
     s.contractYears = 2;
+    s.licence ??= licenceOf(s);
+    if (s.role === 'headCoach') s.specialty ??= specialtyOf(s);
     team.staff = [...(team.staff ?? []), s.id];
     this.addNews('staffHired', { name: `${s.firstName} ${s.lastName}`, role: s.role });
     return { ok: true };
@@ -1877,7 +1924,21 @@ function staffDto(s: StaffMember, season?: number): StaffDto {
     reputation: s.reputation,
     salary: s.salary,
     contractYears: s.contractYears,
-    courseCost: season !== undefined && s.courseSeason !== season ? courseCost(s) : null,
+    courseCost: season !== undefined && s.courseSeason !== season && !s.courseDaysLeft && s.skill < licenceCap(s) ? courseCost(s) : null,
+    licence: LICENCE_NAMES[licenceOf(s)] ?? 'C',
+    licenceCap: licenceCap(s),
+    xp: s.xp ?? 0,
+    xpNeed: XP_PER_POINT,
+    courseDaysLeft: s.courseDaysLeft ?? 0,
+    nextLicence: licenceOf(s) >= 3 ? null : {
+      name: LICENCE_NAMES[licenceOf(s) + 1] ?? '',
+      cost: LICENCE_COURSE[licenceOf(s) + 1]!.cost,
+      days: LICENCE_COURSE[licenceOf(s) + 1]!.days,
+      cap: LICENCE_CAP[licenceOf(s) + 1]!,
+      needSkill: licenceCap(s) - LICENCE_READY_GAP,
+      ready: licenceReady(s),
+    },
+    specialty: s.role === 'headCoach' ? specialtyOf(s) : null,
   };
 }
 
@@ -1926,6 +1987,7 @@ export const ACTION_METHODS = [
   'setPlayerTraining',
   'applyAdvice',
   'staffCourse',
+  'staffLicence',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];

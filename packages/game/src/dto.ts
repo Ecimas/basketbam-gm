@@ -43,6 +43,8 @@ export interface NewsItem {
     | 'staffHired'
     | 'sponsorSigned'
     | 'staffCourse'
+    | 'licenceStart'
+    | 'licenceDone'
     | 'newSeason';
   params: Record<string, string | number>;
 }
@@ -426,6 +428,17 @@ export interface StaffDto {
   contractYears: number;
   /** Cost of a training course now, or null if he already had one this season. */
   courseCost: number | null;
+  /** Coaching licence (C, B, A, Pro) and the highest skill it allows. */
+  licence: string;
+  licenceCap: number;
+  /** Experience from game days towards the next skill point. */
+  xp: number;
+  xpNeed: number;
+  /** Game days left on a licence course (0 = at work). */
+  courseDaysLeft: number;
+  nextLicence: { name: string; cost: number; days: number; cap: number; needSkill: number; ready: boolean } | null;
+  /** Head coach only: offense, defense, physical or development. */
+  specialty: string | null;
 }
 
 export interface ClubDto {

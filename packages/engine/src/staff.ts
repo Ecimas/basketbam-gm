@@ -1,4 +1,4 @@
-import { Rng, clamp } from './rng.js';
+import { Rng, clamp, hash01 } from './rng.js';
 import type { AttributeKey, League, Player, Team } from './types.js';
 import { ATTRIBUTE_GROUPS } from './types.js';
 import { FIRST_NAMES, LAST_NAMES } from './names.js';
@@ -56,6 +56,79 @@ export interface StaffMember {
   formerPlayerId?: string;
   /** Season of the last training course (one per season). */
   courseSeason?: number;
+  /** Coaching licence 0..3 (C, B, A, Pro); missing = worked out from skill. */
+  licence?: number;
+  /** Experience towards the next skill point (from game days). */
+  xp?: number;
+  /** Game days left on a licence course (works at reduced strength meanwhile). */
+  courseDaysLeft?: number;
+  /** Head coach's speciality; missing = worked out from his id. */
+  specialty?: CoachSpecialty;
+}
+
+export type CoachSpecialty = 'offense' | 'defense' | 'physical' | 'development';
+export const COACH_SPECIALTIES: readonly CoachSpecialty[] = ['offense', 'defense', 'physical', 'development'];
+
+/** Licence names and the highest skill each allows. */
+export const LICENCE_NAMES = ['C', 'B', 'A', 'Pro'] as const;
+export const LICENCE_CAP = [60, 72, 85, 99] as const;
+/** Cost and game days of the course that gives licence i (index 0 is never bought). */
+export const LICENCE_COURSE: readonly { cost: number; days: number }[] = [
+  { cost: 0, days: 0 },
+  { cost: 40_000, days: 3 },
+  { cost: 90_000, days: 4 },
+  { cost: 180_000, days: 6 },
+];
+/** Skill needed (below the current cap) before the next licence course. */
+export const LICENCE_READY_GAP = 6;
+/** Game-day experience needed for one skill point. */
+export const XP_PER_POINT = 15;
+
+export function licenceOf(s: StaffMember): number {
+  if (s.licence !== undefined) return s.licence;
+  const i = LICENCE_CAP.findIndex((c) => s.skill <= c);
+  return i < 0 ? 3 : i;
+}
+
+export function licenceCap(s: StaffMember): number {
+  return LICENCE_CAP[licenceOf(s)] as number;
+}
+
+/** Can start the next licence course now. */
+export function licenceReady(s: StaffMember): boolean {
+  const l = licenceOf(s);
+  return l < 3 && !s.courseDaysLeft && s.skill >= licenceCap(s) - LICENCE_READY_GAP;
+}
+
+export function specialtyOf(s: StaffMember): CoachSpecialty {
+  return s.specialty ?? (COACH_SPECIALTIES[Math.floor(hash01(s.id, 'specialty') * COACH_SPECIALTIES.length)] as CoachSpecialty);
+}
+
+/** Skill that counts today: a coach away on a licence course works at three quarters. */
+export function effectiveSkill(s: StaffMember): number {
+  return s.courseDaysLeft ? s.skill * 0.75 : s.skill;
+}
+
+/** One game day of experience; returns true when it turned into a skill point. */
+export function gainStaffXp(s: StaffMember, amount = 1): boolean {
+  s.xp = (s.xp ?? 0) + amount;
+  if (s.xp < XP_PER_POINT) return false;
+  s.xp -= XP_PER_POINT;
+  // Experience lifts skill up to the licence cap and a little past natural talent.
+  if (s.skill >= Math.min(licenceCap(s), s.potential + 5)) return false;
+  s.skill += 1;
+  return true;
+}
+
+/** Count down a licence course; returns true on the day it is finished. */
+export function tickLicenceCourse(s: StaffMember): boolean {
+  if (!s.courseDaysLeft) return false;
+  s.courseDaysLeft -= 1;
+  if (s.courseDaysLeft > 0) return false;
+  s.licence = Math.min(3, licenceOf(s) + 1);
+  s.potential = Math.min(99, s.potential + 4);
+  s.reputation = Math.min(100, s.reputation + 5);
+  return true;
 }
 
 export type TrainingLoad = 'light' | 'normal' | 'hard';
@@ -112,10 +185,29 @@ export function staffSkill(league: League, team: Team | undefined, role: StaffRo
   let best = -1;
   for (const id of team.staff) {
     const s = league.staff[id];
-    if (s && s.role === role && s.skill > best) best = s.skill;
+    if (s && s.role === role && effectiveSkill(s) > best) best = effectiveSkill(s);
   }
   return best < 0 ? NEUTRAL_SKILL : best;
 }
+
+/** The club's best staff member in a role, if any. */
+export function staffMember(league: League, team: Team | undefined, role: StaffRole): StaffMember | undefined {
+  if (!team?.staff || !league.staff) return undefined;
+  let best: StaffMember | undefined;
+  for (const id of team.staff) {
+    const s = league.staff[id];
+    if (s && s.role === role && (!best || effectiveSkill(s) > effectiveSkill(best))) best = s;
+  }
+  return best;
+}
+
+/** Which team focuses a head coach's speciality boosts. */
+export const SPECIALTY_FOCUS: Record<CoachSpecialty, readonly TrainingFocus[]> = {
+  offense: ['shooting', 'playmaking'],
+  defense: ['defense', 'rebounding'],
+  physical: ['physical'],
+  development: [],
+};
 
 export function trainingOf(team: Team | undefined): TeamTraining {
   return team?.training ?? DEFAULT_TRAINING;
@@ -133,11 +225,17 @@ export function progressionMods(league: League, team: Team | undefined, p: Playe
   const loadGrowth = load === 'hard' ? 0.08 : load === 'light' ? -0.08 : load === 'rest' ? -0.25 : 0;
   const growth = (lead - 50) * 0.002 + (group - 50) * 0.003 + loadGrowth + (t.facilityLevel - 5) * 0.015;
   const fitness = staffSkill(league, team, 'fitnessCoach');
+  // Head coach speciality: a matching focus works better; 'development' helps the young, 'physical' slows decline.
+  const head = academy ? undefined : staffMember(league, team, 'headCoach');
+  const spec = head ? specialtyOf(head) : null;
+  const specFocus = spec !== null && SPECIALTY_FOCUS[spec].includes(focus) ? 0.15 : 0;
+  const specGrowth = spec === 'development' && p.age <= 23 ? 0.03 : 0;
+  const specDecline = spec === 'physical' ? 0.95 : 1;
   return {
-    growth: clamp(growth, -0.3, 0.35),
-    physicalDecline: clamp(1 - (fitness - 50) * 0.004, 0.8, 1.2),
+    growth: clamp(growth + specGrowth, -0.3, 0.35),
+    physicalDecline: clamp((1 - (fitness - 50) * 0.004) * specDecline, 0.75, 1.2),
     focus,
-    focusStrength: focus === 'balanced' ? 0 : 0.6 + (group - 50) * 0.01,
+    focusStrength: focus === 'balanced' ? 0 : 0.6 + (group - 50) * 0.01 + specFocus,
   };
 }
 
@@ -255,7 +353,8 @@ export function developStaff(s: StaffMember, rng: Rng): void {
   if (s.age < 45) d = (s.potential - s.skill) * 0.25 + rng.normal(0.5, 1.5);
   else if (s.age < 60) d = rng.normal(0, 1);
   else d = rng.normal(-1.2, 1.2);
-  s.skill = Math.round(clamp(s.skill + d, 1, Math.max(s.potential, s.skill)));
+  // Natural growth stops at the licence cap; a course opens the next level.
+  s.skill = Math.round(clamp(s.skill + d, 1, Math.max(Math.min(s.potential, licenceCap(s)), s.skill)));
   s.age += 1;
 }
 

@@ -259,6 +259,13 @@ function StaffTab({ tr }: { tr: TrainingDto }) {
                 <div className="small muted">{t(`role.${role}` as Key)}</div>
                 <div className="name">{s ? s.name : <span className="muted">{t('tr.empty')}</span>}</div>
                 {s && <div className="small muted">{t('tr.staffLine', { skill: s.skill, salary: money(s.salary), years: s.contractYears })}</div>}
+                {s && (
+                  <div className="small muted">
+                    {t('lic.line', { licence: s.licence, cap: s.licenceCap })}
+                    {s.specialty && <> · {t(`spec.${s.specialty}` as Key)}</>}
+                    {s.courseDaysLeft > 0 && <> · <strong>{t('lic.onCourse', { n: s.courseDaysLeft }).split('.')[0]}</strong></>}
+                  </div>
+                )}
               </div>
               {s && <SkillBar v={s.skill} />}
               <span className="chev">›</span>
@@ -369,6 +376,10 @@ function StaffLine({ s, action }: { s: StaffDto; action?: React.ReactNode }) {
       <div className="grow">
         <div className="name">{s.name}</div>
         <div className="small muted">{t('tr.candLine', { age: s.age, rep: s.reputation, salary: money(s.salary) })}</div>
+        <div className="small muted">
+          {t('lic.line', { licence: s.licence, cap: s.licenceCap })}
+          {s.specialty && <> · {t(`spec.${s.specialty}` as Key)}</>}
+        </div>
       </div>
       {action}
     </div>
@@ -414,6 +425,39 @@ export function StaffSheet({ role }: { role: string }) {
                 <div className="small muted" style={{ marginTop: 8 }}>{t('tr.courseDone')}</div>
               )}
               <div className="small muted" style={{ marginTop: 4 }}>{t('tr.courseHint')}</div>
+              <div className="panel" style={{ marginTop: 10 }}>
+                <div style={{ fontWeight: 600 }}>{t('lic.title')}</div>
+                <div className="kv">
+                  <span>{t('lic.line', { licence: m.current.licence, cap: m.current.licenceCap })}</span>
+                  <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <span className="small">{t('lic.xp', { xp: m.current.xp, need: m.current.xpNeed })}</span>
+                    <SkillBar v={Math.round((m.current.xp / m.current.xpNeed) * 100)} />
+                  </span>
+                </div>
+                <div className="small muted">{t('lic.xpHint', { need: m.current.xpNeed })}</div>
+                {m.current.specialty && (
+                  <div className="kv">
+                    <span>{t('spec.title')}: <strong>{t(`spec.${m.current.specialty}` as Key)}</strong></span>
+                  </div>
+                )}
+                {m.current.specialty && <div className="small muted">{t(`spec.hint.${m.current.specialty}` as Key)}</div>}
+                {m.current.courseDaysLeft > 0 ? (
+                  <div className="small" style={{ marginTop: 8 }}>{t('lic.onCourse', { n: m.current.courseDaysLeft })}</div>
+                ) : !m.current.nextLicence ? (
+                  <div className="small muted" style={{ marginTop: 8 }}>{t('lic.max')}</div>
+                ) : m.current.nextLicence.ready ? (
+                  <>
+                    <button className="btn primary" style={{ width: '100%', marginTop: 8 }} onClick={() => run(() => api.staffLicence(m.current!.id), t('lic.started'))}>
+                      {t('lic.next', { name: m.current.nextLicence.name, cost: money(m.current.nextLicence.cost), days: m.current.nextLicence.days })}
+                    </button>
+                    <div className="small muted" style={{ marginTop: 4 }}>{t('lic.nextHint', { name: m.current.nextLicence.name, cap: m.current.nextLicence.cap })}</div>
+                  </>
+                ) : (
+                  <div className="small muted" style={{ marginTop: 8 }}>
+                    {t('lic.notReady', { name: m.current.nextLicence.name, need: m.current.nextLicence.needSkill })} {t('lic.nextHint', { name: m.current.nextLicence.name, cap: m.current.nextLicence.cap })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
           <div>

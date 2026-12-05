@@ -261,3 +261,38 @@ describe('scouts and coach advice', () => {
     if (best.skill > 50) expect(sharp.scouting.potRange).toBeLessThanOrEqual(plain.scouting.potRange);
   }, 60_000);
 });
+
+describe('coach licences and experience', () => {
+  it('experience on game days, licence course raises the limit', () => {
+    const g = GameWorld.create(17, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    const cand = c.staffMarket('headCoach')!.candidates[0]!;
+    expect(c.hireStaff(cand.id).ok).toBe(true);
+    const lg = g.world.divisions.find((d) => d.league.teams.some((t) => t.id === a!.id))!.league;
+    const s = lg.staff![cand.id]!;
+    expect(s.licence).toBeDefined();
+    expect(c.staffMarket('headCoach')!.current!.specialty).not.toBeNull();
+    // Put him right under his limit with a C licence.
+    s.licence = 0;
+    s.skill = 58;
+    s.potential = 80;
+    g.save.managers[a!.id]!.myOffers = [];
+    const dto = c.staffMarket('headCoach')!.current!;
+    expect(dto.nextLicence?.ready).toBe(true);
+    expect(c.staffLicence(s.id).ok).toBe(true);
+    expect(c.staffLicence(s.id).ok).toBe(false); // already on a course
+    for (let i = 0; i < 3; i++) g.playDay();
+    expect(s.courseDaysLeft).toBe(0);
+    expect(s.licence).toBe(1);
+    expect(c.staffMarket('headCoach')!.current!.licenceCap).toBe(72);
+    // Experience: 15 game days give a point.
+    const before = s.skill;
+    for (let i = 0; i < 15; i++) g.playDay();
+    expect(s.skill).toBe(before + 1);
+    // Ordinary course stops at the licence limit.
+    s.skill = 72;
+    expect(c.staffCourse(s.id)).toEqual({ ok: false, reason: 'licenceCap' });
+  }, 120_000);
+});

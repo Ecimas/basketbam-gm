@@ -51,9 +51,23 @@ export {
   staffFromRetiredPlayer,
   developStaff,
   staffFairSalary,
+  staffMember,
+  licenceOf,
+  licenceCap,
+  licenceReady,
+  specialtyOf,
+  effectiveSkill,
+  gainStaffXp,
+  tickLicenceCourse,
+  LICENCE_NAMES,
+  LICENCE_CAP,
+  LICENCE_COURSE,
+  LICENCE_READY_GAP,
+  XP_PER_POINT,
+  SPECIALTY_FOCUS,
   staffOffseason,
 } from './staff.js';
-export type { StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';
+export type { CoachSpecialty, StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';
 export { playerLoadOf } from './staff.js';
 export { balanceVenues } from './season/schedule.js';
 export { fitnessOf, startEnergy, fitnessCost, recoveryRate, fatigueInjuryFactor, injuryRisk, recoverTeams } from './condition.js';
