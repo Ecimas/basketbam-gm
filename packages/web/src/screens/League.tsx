@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useI18n } from '../i18n';
+import { useI18n, type Key } from '../i18n';
 import { useData } from '../ui/app-context';
 import { Card, Loading, TopBar } from '../ui/components';
 import { ScheduleList } from './Matches';
@@ -60,6 +60,23 @@ export function LeagueScreen() {
             <span><span className="zone down" />{t('lg.legendDown')}</span>
           </div>
         </Card>
+        {s.playoffs.length > 0 && (
+          <Card className="full" title={s.phase === 'playoffs' ? t('lg.playoffsLive') : t('lg.playoffs')} tight>
+            {[...new Set(s.playoffs.map((x) => x.round))].reverse().map((r) => (
+              <div key={r}>
+                <div className="small muted" style={{ fontWeight: 600, marginTop: 6 }}>{t(`lg.po.${Math.max(0, Math.ceil(Math.log2(s.playoffs.filter((x) => x.round === 0).length * 2)) - 1 - r)}` as Key)}</div>
+                {s.playoffs.filter((x) => x.round === r).map((x, i) => (
+                  <div key={i} className="kv">
+                    <span style={{ fontWeight: x.winnerId === x.high.id ? 700 : 400, color: 'var(--ink)' }}>{x.high.name}</span>
+                    <strong className="num" style={{ fontSize: 17 }}>{x.highWins}:{x.lowWins}</strong>
+                    <span style={{ fontWeight: x.winnerId === x.low.id ? 700 : 400, textAlign: 'right' }}>{x.low.name}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+            <div className="small muted" style={{ marginTop: 6 }}>{t('lg.playoffsHint')}</div>
+          </Card>
+        )}
         </>
         )}
       </main>

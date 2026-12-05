@@ -384,17 +384,18 @@ export class GameWorld {
       for (const c of sessions) {
         const me = c.teamId;
         const b = before.get(me)!;
+        // Newest news shows first: departures, then the season summary, then promotion and the new season on top.
+        const now = new Set(rosterOf(c.myLeague, me).map((p) => p.id));
+        const gone = [...b.roster].filter(([id]) => {
+          const p = this.findPlayer(id)?.p;
+          return !now.has(id) && (!p || p.teamId !== me);
+        });
+        if (gone.length) fresh.get(me)!.push(c.addNews('contractEnded', { player: gone.map(([, name]) => name).join(', ') }));
         fresh.get(me)!.push(c.addNews('seasonEnd', { season: b.season, rank: b.rank, tier: b.div.tier, index: b.div.index }));
         const mv = report.movements.find((x) => x.teamId === me);
-        if (mv) {
-          const to = c.divRef(c.myLeague);
-          fresh.get(me)!.push(c.addNews(mv.kind === 'promoted' ? 'promoted' : 'relegated', { tier: to.tier, index: to.index }));
-        }
-        const now = new Set(rosterOf(c.myLeague, me).map((p) => p.id));
-        for (const [id, name] of b.roster) {
-          const p = this.findPlayer(id)?.p;
-          if (!now.has(id) && (!p || p.teamId !== me)) fresh.get(me)!.push(c.addNews('contractEnded', { player: name }));
-        }
+        const to = c.divRef(c.myLeague);
+        if (mv) fresh.get(me)!.push(c.addNews(mv.kind === 'promoted' ? 'promoted' : 'relegated', { tier: to.tier, index: to.index }));
+        fresh.get(me)!.push(c.addNews('newSeason', { season: c.myLeague.season, tier: to.tier, index: to.index }));
         c.m.listed = c.m.listed.filter((id) => now.has(id));
         if (c.myTeam.rotation.length === 0) autoRotation(c.myLeague, c.myTeam);
         c.refreshSponsorOffers();
@@ -792,6 +793,7 @@ export class ClubSession {
       round: lg.round,
       totalRounds: this.totalRounds(lg),
       phase: lg.phase,
+      seasonWait: this.seasonWait(),
       nextGame,
       decisions: this.decisions(),
       standings: rows.slice(from, from + 3),
@@ -1010,7 +1012,43 @@ export class ClubSession {
       rows: this.standingRows(d.league),
       round: d.league.round,
       totalRounds: this.totalRounds(d.league),
+      phase: d.league.phase,
+      playoffs: d.league.playoffs.map((s) => ({
+        round: s.round,
+        high: this.teamRef(this.g.findTeam(s.highSeedId)!),
+        low: this.teamRef(this.g.findTeam(s.lowSeedId)!),
+        highWins: s.highWins,
+        lowWins: s.lowWins,
+        winnerId: s.winnerId,
+      })),
     };
+  }
+
+  /** My division has finished: what the world still waits for before the off-season runs. */
+  private seasonWait(): Overview['seasonWait'] {
+    if (this.myLeague.phase !== 'offseason') return null;
+    const busy = this.world.divisions.filter((d) => d.league.phase !== 'offseason');
+    if (busy.length === 0) return { kind: 'close' };
+    let maxDays = 0;
+    let key = busy[0]!.league.id;
+    for (const d of busy) {
+      const lg = d.league;
+      const w = lg.config.playoffWinsNeeded;
+      const perRound = 2 * w - 1;
+      const totalRounds = Math.ceil(Math.log2(Math.max(2, lg.config.playoffTeams)));
+      let days: number;
+      if (lg.phase === 'regular') days = this.totalRounds(lg) - lg.round + totalRounds * perRound;
+      else {
+        const cur = Math.max(0, ...lg.playoffs.map((s) => s.round));
+        const left = Math.max(0, ...lg.playoffs.filter((s) => s.round === cur && !s.winnerId).map((s) => perRound - s.highWins - s.lowWins));
+        days = left + (totalRounds - 1 - cur) * perRound;
+      }
+      if (days + 1 > maxDays) {
+        maxDays = days + 1;
+        key = lg.id;
+      }
+    }
+    return { kind: 'playoffs', maxDays, divisionKey: key };
   }
 
   extension(playerId: string): ExtensionDto | null {

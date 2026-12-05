@@ -42,7 +42,8 @@ export interface NewsItem {
     | 'loanRefused'
     | 'staffHired'
     | 'sponsorSigned'
-    | 'staffCourse';
+    | 'staffCourse'
+    | 'newSeason';
   params: Record<string, string | number>;
 }
 
@@ -84,6 +85,8 @@ export interface Overview {
   round: number;
   totalRounds: number;
   phase: 'regular' | 'playoffs' | 'offseason';
+  /** When my division is done: still waiting for other divisions' playoffs (with at most this many game days left), or the next day closes the season. */
+  seasonWait: { kind: 'playoffs'; maxDays: number; divisionKey: string } | { kind: 'close' } | null;
   nextGame: { opponent: TeamRef; home: boolean; myStrength: number; oppStrength: number } | null;
   decisions: Decision[];
   standings: StandingRow[];
@@ -227,6 +230,9 @@ export interface StandingsDto {
   rows: StandingRow[];
   round: number;
   totalRounds: number;
+  /** Playoff series (top league), newest round last. */
+  playoffs: { round: number; high: TeamRef; low: TeamRef; highWins: number; lowWins: number; winnerId: string | null }[];
+  phase: 'regular' | 'playoffs' | 'offseason';
 }
 
 export interface ExtensionDto {
