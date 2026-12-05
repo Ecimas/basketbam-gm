@@ -41,11 +41,18 @@ curl -X POST -H "X-Admin-Token: $ADMIN_TOKEN" http://localhost:8787/api/admin/pl
 - API: `POST /api/call {method, args}` with `Authorization: Bearer <token>`; method names are the
   same as the browser's `GameService`, so the screens work unchanged. `GET /api/info` is public.
 
-Free hosting: `render.yaml` (Render Blueprint: server + static client, free plan, Frankfurt) and
-`.github/workflows/game-days.yml` (wakes the sleeping free server at game-day hours; server address from the repo variable
-`SERVER_URL`, default `https://basketbam-server.onrender.com`). `POST /api/admin/tick` (no token)
-plays a game day only if one is due,
-so timers, pings and restarts never play the same slot twice.
+Free hosting (live at https://basketbam-gm.vercel.app):
+
+- Vercel Hobby, project `basketbam-gm`, linked to this repo. `npm run build:vercel`
+  (`scripts/vercel-build.mjs`) writes `.vercel/output`: the web client plus one Node function
+  (`packages/server/src/vercel.ts`). Each request runs in a transaction with a Postgres advisory
+  lock; a warm instance keeps the world in memory and catches up from the journal.
+- Database: Supabase project `qpgqjocxwlnozfjkyfpl` (eu-central-1). The function logs in as the
+  `basketbam_server` role through the shared pooler (cluster found automatically).
+- Game days: Supabase `pg_cron` job `basketbam-game-day` pings `POST /api/admin/tick` at
+  09/10/17/18 UTC; the server plays a day only when one is due (12:00 and 20:00 Vilnius).
+- Sign-in: name + password accounts on the game server (`accounts.ts`, `VITE_AUTH=accounts`), no
+  email needed. Supabase Auth tokens are still accepted for later.
 
 Client build for online mode: `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`
 (publishable key). Without `VITE_API_URL` the client stays the offline single-player game.
