@@ -17,6 +17,8 @@ export interface GameServerOptions {
   inactiveDays: number;
   /** When the next game day will run (shown to players). */
   nextDayAt?: () => number | null;
+  /** Testing: any person with a club may play the next game day right away. */
+  playNow?: boolean;
   now?: () => number;
   log?: (msg: string) => void;
 }
@@ -163,7 +165,7 @@ export class GameServer {
 
   info(): ServerInfo {
     const next = this.opts.nextDayAt?.() ?? null;
-    return { mode: 'online', day: this.g.save.day, season: this.g.world.season, nextDayAt: next ? new Date(next).toISOString() : null, managers: this.g.managerCount() };
+    return { mode: 'online', day: this.g.save.day, season: this.g.world.season, nextDayAt: next ? new Date(next).toISOString() : null, managers: this.g.managerCount(), playNow: !!this.opts.playNow };
   }
 
   /**
@@ -195,8 +197,14 @@ export class GameServer {
           await this.syncManagers();
           return undefined;
         }
-        case 'playDay':
-          throw new ApiError(403, 'scheduled');
+        case 'playDay': {
+          if (!this.opts.playNow) throw new ApiError(403, 'scheduled');
+          const myTeam = g.clubOf(userId);
+          if (!myTeam) throw new ApiError(409, 'noClub');
+          const r = await this.playDayNow();
+          const report = r.reports[myTeam];
+          return report ?? { played: r.played, seasonEnded: r.seasonEnded, news: [], myGame: null };
+        }
       }
       const teamId = g.clubOf(userId);
       if (!teamId) throw new ApiError(409, 'noClub');
@@ -214,7 +222,10 @@ export class GameServer {
 
   /** Play the next game day for everyone (called by the scheduler or an admin). */
   playDay(): Promise<{ played: boolean; seasonEnded: boolean; day: number }> {
-    return this.serial(() => this.playDayNow());
+    return this.serial(async () => {
+      const { reports: _r, ...rest } = await this.playDayNow();
+      return rest;
+    });
   }
 
   /**
@@ -225,11 +236,12 @@ export class GameServer {
   playDueDay(dueAt: number): Promise<{ played: boolean; seasonEnded: boolean; day: number; skipped: boolean }> {
     return this.serial(async () => {
       if (this.lastDayAt !== null && this.lastDayAt >= dueAt) return { played: false, seasonEnded: false, day: this.g.save.day, skipped: true };
-      return { ...(await this.playDayNow()), skipped: false };
+      const { reports: _r, ...rest } = await this.playDayNow();
+      return { ...rest, skipped: false };
     });
   }
 
-  private async playDayNow(): Promise<{ played: boolean; seasonEnded: boolean; day: number }> {
+  private async playDayNow(): Promise<{ played: boolean; seasonEnded: boolean; day: number; reports: ReturnType<GameWorld['playDay']>['reports'] }> {
     {
       const t0 = this.now();
       const before = this.g.managerCount();
@@ -239,7 +251,7 @@ export class GameServer {
       await this.snapshotNow();
       if (this.g.managerCount() !== before) await this.syncManagers();
       this.log(`game day ${this.g.save.day} played (season ${this.g.world.season}${r.seasonEnded ? ', season closed' : ''})`);
-      return { played: r.played, seasonEnded: r.seasonEnded, day: this.g.save.day };
+      return { played: r.played, seasonEnded: r.seasonEnded, day: this.g.save.day, reports: r.reports };
     }
   }
 

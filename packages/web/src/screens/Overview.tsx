@@ -93,6 +93,16 @@ export function OverviewScreen() {
               <div className="small" style={{ opacity: 0.7, marginTop: 4 }}>
                 {t('ov.nextDayHint')}
               </div>
+              {info?.playNow && (
+                <>
+                  <button className="btn primary" style={{ width: '100%', marginTop: 10 }} onClick={playDay}>
+                    {t('ov.playNow')}
+                  </button>
+                  <div className="small" style={{ opacity: 0.7, marginTop: 4 }}>
+                    {t('ov.playNowHint')}
+                  </div>
+                </>
+              )}
             </>
           ) : (
             <>

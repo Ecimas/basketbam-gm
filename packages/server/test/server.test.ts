@@ -129,6 +129,21 @@ describe('serverless (many short-lived instances)', () => {
   });
 });
 
+describe('play now (testing)', () => {
+  it('lets a person with a club play the next day when turned on', async () => {
+    const s = await GameServer.start(new MemoryStore(), { ...opts, playNow: true });
+    expect(s.info().playNow).toBe(true);
+    await expect(s.call('ana', 'playDay', [])).rejects.toThrow('noClub');
+    const free = (await s.call('ana', 'starterClubs', [])) as { id: string }[];
+    await s.call('ana', 'startGame', [free[0]!.id, brand('Vilkai')]);
+    const day = s.info().day;
+    const r = (await s.call('ana', 'playDay', [])) as { played: boolean; news: unknown[] };
+    expect(r.played).toBe(true);
+    expect(Array.isArray(r.news)).toBe(true);
+    expect(s.info().day).toBe(day + 1);
+  });
+});
+
 describe('scheduled game days', () => {
   it('plays each due slot once, however often it is asked', async () => {
     let now = Date.UTC(2026, 11, 5, 9);

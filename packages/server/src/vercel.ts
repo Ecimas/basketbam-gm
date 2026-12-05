@@ -93,6 +93,7 @@ const opts: GameServerOptions = {
   tiers: Number(env.WORLD_TIERS ?? 3),
   inactiveDays: Number(env.INACTIVE_DAYS ?? 14),
   nextDayAt: () => nextGameTime(Date.now(), times, tz),
+  playNow: env.PLAY_NOW === '1',
   log,
 };
 
