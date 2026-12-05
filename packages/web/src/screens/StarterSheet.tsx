@@ -1,8 +1,7 @@
 import { useI18n } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
-import { Loading, PlayerLine, Sheet } from '../ui/components';
-
-const SLOTS = ['PG', 'SG', 'SF', 'PF', 'C'];
+import { Loading, Sheet } from '../ui/components';
+import { RosterLine, SLOTS } from '../ui/RosterLine';
 
 /** Put a player into the starting five: pick whose place he takes (they swap places). */
 export function StarterSheet({ playerId }: { playerId: string }) {
@@ -42,9 +41,10 @@ export function StarterSheet({ playerId }: { playerId: string }) {
       {me && me.injuryGames > 0 && <div className="bad small">{t('st5.injured')}</div>}
       <div>
         {r.rotation.slice(0, 5).map((p, i) => (
-          <PlayerLine
+          <RosterLine
             key={p.id}
             p={p}
+            slot={SLOTS[i]}
             highlight={p.id === playerId}
             onClick={() => p.id !== playerId && swap(p.id)}
             right={<span className="num muted" style={{ width: 28, textAlign: 'right', fontSize: 16 }}>{SLOTS[i]}</span>}

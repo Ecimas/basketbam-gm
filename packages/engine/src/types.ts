@@ -122,6 +122,8 @@ export interface Player {
   /** Free agents: rounds spent unsigned, lowers their demands. */
   faRounds: number;
   stats: StatLine;
+  /** Efficiency in each of the player's last few games (newest last), for showing form. */
+  recentEff?: number[];
   history: PlayerSeasonRecord[];
   /** 0..100 freshness between games (missing = 100, fully rested). */
   fitness?: number;

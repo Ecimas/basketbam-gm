@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useI18n } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, PlayerLine, TopBar } from '../ui/components';
-import type { PlayerRow } from '../game/dto';
+import type { RosterRow } from '../game/dto';
+import { RosterLine, SLOTS, slotDistance } from '../ui/RosterLine';
 
 export function RosterScreen() {
   const { t } = useI18n();
@@ -13,7 +14,7 @@ export function RosterScreen() {
   if (!r) return <Loading />;
 
   const ids = r.rotation.map((p) => p.id);
-  const tap = (p: PlayerRow) => {
+  const tap = (p: RosterRow) => {
     if (!reorder) return open({ kind: 'player', id: p.id });
     if (!picked) return setPicked(p.id);
     if (picked === p.id) return setPicked(null);
@@ -37,7 +38,7 @@ export function RosterScreen() {
     void act(() => api.setRotation(next));
   };
 
-  const arrows = (p: PlayerRow) => {
+  const arrows = (p: RosterRow) => {
     const k = ids.indexOf(p.id);
     const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
     return (
@@ -52,19 +53,29 @@ export function RosterScreen() {
     );
   };
 
-  const section = (title: string, list: PlayerRow[], offset: number) =>
+  const slotLabel = (p: RosterRow, slot: (typeof SLOTS)[number]) => {
+    const d = slotDistance(p.position, slot);
+    return <span className={`num slot${d > 1 ? ' bad' : d === 1 ? ' warn' : ' muted'}`}>{slot}</span>;
+  };
+
+  const section = (title: string, list: RosterRow[], offset: number, hint?: string) =>
     list.length > 0 && (
       <Card title={title} tight className={offset === 0 ? 'full' : undefined}>
-        {list.map((p, k) => (
-          <PlayerLine
-            key={p.id}
-            p={p}
-            onClick={() => tap(p)}
-            highlight={picked === p.id}
-            controls={reorder}
-            right={reorder ? arrows(p) : offset === 0 ? <span className="num muted" style={{ width: 24, textAlign: 'right', fontSize: 16 }}>{['PG', 'SG', 'SF', 'PF', 'C'][k]}</span> : undefined}
-          />
-        ))}
+        {hint && <p className="small muted" style={{ margin: '0 0 4px' }}>{hint}</p>}
+        {list.map((p, k) => {
+          const slot = offset === 0 ? SLOTS[k] : undefined;
+          return (
+            <RosterLine
+              key={p.id}
+              p={p}
+              slot={slot}
+              onClick={() => tap(p)}
+              highlight={picked === p.id}
+              controls={reorder}
+              right={reorder ? arrows(p) : slot ? slotLabel(p, slot) : undefined}
+            />
+          );
+        })}
       </Card>
     );
 
@@ -93,7 +104,7 @@ export function RosterScreen() {
         {reorder && <p className="small muted full" style={{ margin: 0 }}>{t('ro.reorderHint')}</p>}
         {section(t('ro.starters'), r.rotation.slice(0, 5), 0)}
         {section(t('ro.bench'), r.rotation.slice(5, 10), 5)}
-        {section(t('ro.deep'), r.rotation.slice(10), 10)}
+        {section(t('ro.deep'), r.rotation.slice(10), 10, t('ro.deepHint'))}
         {r.academy.length > 0 && (
           <Card title={t('ro.academy')} tight>
             {r.academy.map((p) => (
@@ -101,6 +112,7 @@ export function RosterScreen() {
             ))}
           </Card>
         )}
+        <p className="small muted full" style={{ margin: 0 }}>{t('ro.legend')}</p>
       </main>
     </>
   );
