@@ -2,10 +2,14 @@
   "name": "basketbam-gm",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "test": "npm run test -w @basketbam/engine",
-    "typecheck": "npm run typecheck -w @basketbam/engine",
+    "dev": "npm run dev -w @basketbam/web",
+    "build": "npm run build -w @basketbam/web",
+    "test": "npm run test -w @basketbam/engine && npm run test -w @basketbam/web",
+    "typecheck": "npm run typecheck -w @basketbam/engine && npm run typecheck -w @basketbam/web",
     "sim": "npm run sim -w @basketbam/engine --",
     "sim:world": "npm run sim:world -w @basketbam/engine --"
   }

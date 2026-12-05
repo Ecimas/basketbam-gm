@@ -3,8 +3,35 @@
 Original online multiplayer basketball general-manager game (working title).
 Fictional players and clubs; AI clubs fill every empty slot and are taken over by new managers.
 
-This repository currently holds **phase 0: the game engine** (`packages/engine`), a pure
-TypeScript package with no UI and no database. The server and the browser client will use it.
+Packages:
+
+- `packages/engine` – the game engine, pure TypeScript, no UI and no database.
+- `packages/web` – the mobile-first browser client (React + Vite), LT and EN.
+
+## Browser client (`packages/web`)
+
+```bash
+npm install
+npm run dev        # http://localhost:5173, open it on a phone in the same network with --host
+npm run build      # static files in packages/web/dist (any static host, e.g. GitHub Pages)
+```
+
+For now there is no server: the whole world (3 tiers, 112 clubs) runs in a Web Worker in the
+browser and is saved in IndexedDB. The person starts each game day with a button.
+
+- `src/game/service.ts` is the local "server": game actions and queries, returning plain DTOs
+  (`src/game/dto.ts`). The UI only talks to it through `src/game/client.ts`, so the same screens
+  can later talk to a real server (Supabase + scheduled game days) without changes.
+- Screens: start (pick a club in the lowest division, name and colour), Overview (next game,
+  decisions, table, last results, finances), Roster (starting five, bench, academy, reorder,
+  tactics), player card, Market (all players or free agents, filters, offer sheet with fee, wage,
+  years and wage-budget bar), League tables for every division, More (language, sim, reset).
+- Transfers by a person: offers go to the club and player and are answered on the next game day;
+  AI clubs make offers for the person's players (far more when listed for sale); contract
+  extensions; academy promotions. Engine side: `packages/engine/src/market/human.ts`.
+- Strings: `src/i18n.ts` (Lithuanian and English, money as "2,84 mln. €" / "€2.84M").
+- Layout: phone first (bottom tab bar, cards, bottom sheets, 44 px touch targets). From 900 px the
+  tab bar becomes a dark side rail and cards flow in two columns.
 
 ## What the engine does
 
