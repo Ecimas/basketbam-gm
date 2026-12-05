@@ -181,6 +181,7 @@ export function ReportScreen({ id }: { id: string }) {
 
 function PlayByPlay({ r }: { r: GameReportDto }) {
   const { t } = useI18n();
+  const { open } = useApp();
   if (!r.events) return <Card className="full"><p className="small muted" style={{ margin: 0 }}>{t('rep.noPbp')}</p></Card>;
   const teams = [r.home, r.away];
   const periods = [...new Set(r.events.map((e) => e.period))];
@@ -193,7 +194,14 @@ function PlayByPlay({ r }: { r: GameReportDto }) {
             .map((e, i) => {
               const made = e.type === 'made2' || e.type === 'made3' || e.type === 'ft';
               return (
-                <div key={i} className={`pbp${made ? ' made' : ''}`}>
+                <div
+                  key={i}
+                  className={`pbp${made ? ' made' : ''}`}
+                  role={e.playerId ? 'button' : undefined}
+                  tabIndex={e.playerId ? 0 : undefined}
+                  style={e.playerId ? { cursor: 'pointer' } : undefined}
+                  onClick={e.playerId ? () => open({ kind: 'player', id: e.playerId! }) : undefined}
+                >
                   <span className="clk">{mmss(e.clock)}</span>
                   <Pill tone={teams[e.side]!.isMine ? 'info' : 'neutral'}>{teams[e.side]!.abbrev}</Pill>
                   <span className="tx" style={{ flex: 1 }}>{eventText(e, t)}</span>

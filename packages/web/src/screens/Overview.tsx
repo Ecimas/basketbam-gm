@@ -220,11 +220,19 @@ export function OverviewScreen() {
 
         {o.news.length > 0 && (
           <Card title={t('ov.news')} tight>
-            {o.news.map((n) => (
-              <div key={n.id} className="kv" style={{ display: 'block' }}>
-                {newsText(n, i)}
-              </div>
-            ))}
+            {o.news.map((n) => {
+              const pid = typeof n.params.playerId === 'string' ? n.params.playerId : null;
+              return pid ? (
+                <button key={n.id} className="kv newslink" onClick={() => open({ kind: 'player', id: pid })}>
+                  <span>{newsText(n, i)}</span>
+                  <span className="chev">›</span>
+                </button>
+              ) : (
+                <div key={n.id} className="kv" style={{ display: 'block' }}>
+                  {newsText(n, i)}
+                </div>
+              );
+            })}
           </Card>
         )}
       </main>

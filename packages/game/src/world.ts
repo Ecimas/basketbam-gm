@@ -376,8 +376,8 @@ export class GameWorld {
         const back = this.endLoan(loan);
         const from = s.managers[loan.fromTeamId];
         const to = s.managers[loan.toTeamId];
-        if (back && from) new ClubSession(this, from).addNews('loanEnded', { player: back });
-        if (back && to) new ClubSession(this, to).addNews('loanEnded', { player: back });
+        if (back && from) new ClubSession(this, from).addNews('loanEnded', { player: back, playerId: loan.playerId });
+        if (back && to) new ClubSession(this, to).addNews('loanEnded', { player: back, playerId: loan.playerId });
       }
       s.loans = [];
       const report = finishWorldSeason(world);
@@ -394,7 +394,7 @@ export class GameWorld {
         const now = new Set(rosterOf(c.myLeague, me).map((p) => p.id));
         for (const [id, name] of b.roster) {
           const p = this.findPlayer(id)?.p;
-          if (!now.has(id) && (!p || p.teamId !== me)) fresh.get(me)!.push(c.addNews('contractEnded', { player: name }));
+          if (!now.has(id) && (!p || p.teamId !== me)) fresh.get(me)!.push(c.addNews('contractEnded', { player: name, playerId: id }));
         }
         c.m.listed = c.m.listed.filter((id) => now.has(id));
         if (c.myTeam.rotation.length === 0) autoRotation(c.myLeague, c.myTeam);
@@ -422,13 +422,13 @@ export class GameWorld {
       else if (o.kind === 'loan') res = this.resolveAiLoan(m.teamId, o);
       else res = withMarketView(world, (view) => resolveHumanOffer(view, m.teamId, o.playerId, { fee: o.fee, salary: o.salary, years: o.years }, this.rng()));
       if (o.kind === 'loan') {
-        fresh.get(m.teamId)!.push(c.addNews(res.ok ? 'loanIn' : 'loanRefused', { player: name, team: fromTeam ? teamName(fromTeam) : '' }));
+        fresh.get(m.teamId)!.push(c.addNews(res.ok ? 'loanIn' : 'loanRefused', { player: name, playerId: o.playerId, team: fromTeam ? teamName(fromTeam) : '' }));
         continue;
       }
       if (res.ok) {
-        fresh.get(m.teamId)!.push(c.addNews('offerAccepted', { player: name, team: fromTeam ? teamName(fromTeam) : '', fee: o.fee }));
+        fresh.get(m.teamId)!.push(c.addNews('offerAccepted', { player: name, playerId: o.playerId, team: fromTeam ? teamName(fromTeam) : '', fee: o.fee }));
       } else {
-        fresh.get(m.teamId)!.push(c.addNews('offerRejected', { player: name, team: fromTeam ? teamName(fromTeam) : '', reason: res.reason ?? 'rejected' }));
+        fresh.get(m.teamId)!.push(c.addNews('offerRejected', { player: name, playerId: o.playerId, team: fromTeam ? teamName(fromTeam) : '', reason: res.reason ?? 'rejected' }));
       }
     }
 
@@ -499,7 +499,7 @@ export class GameWorld {
         clock: Math.round(e.clock),
         side: e.side,
         type: e.type,
-        ...(e.playerId ? { player: nameOf(e.playerId) } : {}),
+        ...(e.playerId ? { player: nameOf(e.playerId), playerId: e.playerId } : {}),
         ...(e.otherId ? { other: nameOf(e.otherId) } : {}),
         ...(e.shot ? { shot: e.shot } : {}),
         score: e.score,
@@ -1153,7 +1153,7 @@ export class ClubSession {
     const buyerTeam = this.g.findTeam(o.fromTeamId);
     const buyerSession = new ClubSession(this.g, buyer);
     if (!accept) {
-      buyerSession.addNews('dealRejected', { player: name, team: teamName(this.myTeam) });
+      buyerSession.addNews('dealRejected', { player: name, playerId: p.id, team: teamName(this.myTeam) });
       return { ok: true };
     }
     if (p.status === 'roster' && rosterOf(this.myLeague, this.m.teamId).length <= RULES.rosterMin) {
@@ -1167,11 +1167,11 @@ export class ClubSession {
       this.m.listed = this.m.listed.filter((x) => x !== p.id);
       this.m.incoming = this.m.incoming.filter((x) => x.playerId !== p.id);
       s.humanOffers = (s.humanOffers ?? []).filter((x) => x.playerId !== p.id);
-      this.addNews(o.kind === 'loan' ? 'loanOut' : 'sold', { player: name, team: buyerTeam ? teamName(buyerTeam) : '?', fee: o.fee });
-      buyerSession.addNews(o.kind === 'loan' ? 'loanIn' : 'playerBought', { player: name, team: teamName(this.myTeam), fee: o.fee });
+      this.addNews(o.kind === 'loan' ? 'loanOut' : 'sold', { player: name, playerId: p.id, team: buyerTeam ? teamName(buyerTeam) : '?', fee: o.fee });
+      buyerSession.addNews(o.kind === 'loan' ? 'loanIn' : 'playerBought', { player: name, playerId: p.id, team: teamName(this.myTeam), fee: o.fee });
       return { ok: true };
     }
-    buyerSession.addNews('dealRejected', { player: name, team: teamName(this.myTeam), reason: res.reason ?? '' });
+    buyerSession.addNews('dealRejected', { player: name, playerId: p.id, team: teamName(this.myTeam), reason: res.reason ?? '' });
     return { ok: false, reason: res.reason ?? 'playerRefused' };
   }
 
@@ -1192,7 +1192,7 @@ export class ClubSession {
     p.faRounds = 0;
     this.m.listed = this.m.listed.filter((id) => id !== p.id);
     this.m.incoming = this.m.incoming.filter((o) => o.playerId !== p.id);
-    this.addNews('released', { player: fullName(p), fee: cost });
+    this.addNews('released', { player: fullName(p), playerId: p.id, fee: cost });
     return { ok: true };
   }
 
@@ -1614,9 +1614,9 @@ export class ClubSession {
     if (ok) {
       this.m.listed = this.m.listed.filter((x) => x !== o.playerId);
       this.m.incoming = this.m.incoming.filter((x) => x.playerId !== o.playerId);
-      this.addNews('sold', { player: name, team: buyer ? teamName(buyer) : '?', fee: o.fee });
+      this.addNews('sold', { player: name, playerId: o.playerId, team: buyer ? teamName(buyer) : '?', fee: o.fee });
     } else {
-      this.addNews('saleFailed', { player: name, team: buyer ? teamName(buyer) : '?' });
+      this.addNews('saleFailed', { player: name, playerId: o.playerId, team: buyer ? teamName(buyer) : '?' });
     }
     return ok ? { ok: true } : { ok: false, reason: 'playerRefused' };
   }
@@ -1664,8 +1664,8 @@ export class ClubSession {
     if (!p || p.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
     if (this.g.loanOf(p.id)) return { ok: false, reason: 'onLoan' };
     const res = extendContract(lg, this.m.teamId, playerId, salary, Math.round(years), this.g.rng());
-    if (res.ok) this.addNews('extended', { player: fullName(p), salary: Math.round(salary), years: Math.round(years) });
-    else if (res.reason === 'playerRefused') this.addNews('extensionRefused', { player: fullName(p) });
+    if (res.ok) this.addNews('extended', { player: fullName(p), playerId: p.id, salary: Math.round(salary), years: Math.round(years) });
+    else if (res.reason === 'playerRefused') this.addNews('extensionRefused', { player: fullName(p), playerId: p.id });
     return res.ok ? { ok: true } : { ok: false, reason: res.reason };
   }
 

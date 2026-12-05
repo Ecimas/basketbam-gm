@@ -350,6 +350,8 @@ export interface PlayEvent {
   side: 0 | 1;
   type: string;
   player?: string;
+  /** The main player, so the line can open his page. */
+  playerId?: string;
   other?: string;
   shot?: string;
   score: [number, number];
