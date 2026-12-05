@@ -1,4 +1,5 @@
 import { Rng } from '../rng.js';
+import { RULES } from '../constants.js';
 import { fatigueInjuryFactor, fitnessCost, fitnessOf, recoverTeams } from '../condition.js';
 import type { AttributeKey, League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team, TrainingLogEntry } from '../types.js';
 import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/simulate.js';
@@ -35,6 +36,8 @@ function matchInput(league: League, team: Team): MatchTeamInput {
     .filter((p): p is Player => p !== undefined && p.teamId === team.id && p.status === 'roster' && p.injuryGames === 0);
   // Safety: a human rotation may be stale; append missing healthy players.
   for (const p of rosterOf(league, team.id)) if (p.injuryGames === 0 && !players.includes(p)) players.push(p);
+  // Only the game squad is registered; the rest watch from the stands.
+  players.length = Math.min(players.length, RULES.gameSquad);
   return { team, players, tactics: team.tactics, chemistry: chemistryOf(team) };
 }
 

@@ -97,7 +97,7 @@ export function PlayerScreen({ id }: { id: string }) {
   const spot = p.rotationSpot;
   const slot = spot !== null && spot < 5 ? SLOTS[spot]! : null;
   const roleText =
-    p.status === 'academy' ? t('ro.academy') : spot === null ? null : spot < 5 ? t('pl.spotStarter', { slot: slot! }) : spot < 10 ? t('ro.bench') : t('ro.deep');
+    p.status === 'academy' ? t('ro.academy') : spot === null ? null : spot < 5 ? t('pl.spotStarter', { slot: slot! }) : spot < 12 ? t('ro.bench') : t('ro.deep');
   const bestPos = SLOTS.reduce((a, b) => (p.positionOvr[b] > p.positionOvr[a] ? b : a), p.position);
   const s = p.stats;
   const statCells: [string, string][] = [
