@@ -12,7 +12,9 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { GameApi } from './client';
 
 const env = import.meta.env as Record<string, string | undefined>;
-export const API_URL = env.VITE_API_URL?.replace(/\/+$/, '') ?? '';
+// A bare host (as Render's blueprint passes it) gets https:// in front.
+const rawApi = env.VITE_API_URL?.trim().replace(/\/+$/, '') ?? '';
+export const API_URL = rawApi && !/^https?:\/\//.test(rawApi) ? `https://${rawApi}` : rawApi;
 export const ONLINE = API_URL !== '';
 const DEV_AUTH = env.VITE_AUTH_DEV === '1';
 
