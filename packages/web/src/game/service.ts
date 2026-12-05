@@ -14,6 +14,7 @@ import type {
   GamePlanDto,
   LeagueStatsDto,
   YouthDto,
+  HonoursDto,
   ActionResult,
   ClubDto,
   GameReportDto,
@@ -229,6 +230,12 @@ export class GameService {
   }
   setSecondTeam(playerId: string, on: boolean): Promise<ActionResult> {
     return this.act(this.c.setSecondTeam(playerId, on));
+  }
+  honours(divisionKey?: string): HonoursDto {
+    return this.c.honours(divisionKey);
+  }
+  setCaptain(playerId: string): Promise<ActionResult> {
+    return this.act(this.c.setCaptain(playerId));
   }
   receivedHumanOffers(): HumanOfferDto[] {
     return this.c.receivedHumanOffers();

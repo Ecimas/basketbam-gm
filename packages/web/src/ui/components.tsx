@@ -45,6 +45,19 @@ export function Card({ title, action, children, tight, className }: { title?: Re
   );
 }
 
+/** Market value change at the latest update: ▲ +40 k€ (green) or ▼ −25 k€ (red); nothing when unchanged. */
+export function ValueDelta({ d, size = 12 }: { d: number; size?: number }) {
+  const { money, t } = useI18n();
+  if (!d) return null;
+  const up = d > 0;
+  return (
+    <span className="num" title={t('val.deltaHint')} style={{ fontSize: size, fontWeight: 700, color: up ? 'var(--green)' : '#dc2626', whiteSpace: 'nowrap' }}>
+      {up ? '▲' : '▼'} {up ? '+' : '−'}
+      {money(Math.abs(d))}
+    </span>
+  );
+}
+
 export function Pill({ tone, children }: { tone: 'good' | 'info' | 'bad' | 'warn' | 'neutral'; children: ReactNode }) {
   return <span className={`pill ${tone}`}>{children}</span>;
 }

@@ -11,7 +11,7 @@ export type Overlay =
   | { kind: 'staff'; role: string }
   | { kind: 'playerTraining'; playerId: string }
   | { kind: 'report'; id: string }
-  | { kind: 'page'; page: 'club' | 'training' | 'schedule' | 'youth' | 'opponent' | 'scout' };
+  | { kind: 'page'; page: 'club' | 'training' | 'schedule' | 'youth' | 'opponent' | 'scout' | 'honours' };
 
 export interface AppCtx {
   api: GameApi;
