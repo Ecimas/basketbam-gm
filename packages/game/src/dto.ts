@@ -752,6 +752,21 @@ export interface PlanPlayerDto {
   /** Expected points per shot from each zone (rough). */
   pps: { three: number; mid: number; inside: number };
   starter: boolean;
+  heightCm: number;
+  strength: number;
+  /** Share of the starting five's shots he takes (rough). */
+  usage: number;
+  /** Where his shots come from (shares). */
+  shotMix: { three: number; mid: number; inside: number };
+  /** Season averages; null before his first game. */
+  stats: { gp: number; ppg: number; rpg: number; apg: number; spg: number; bpg: number } | null;
+}
+
+/** For one opponent player: our defenders, best first, and the assistant's pick. */
+export interface MatchupAdviceDto {
+  attackerId: string;
+  options: { defenderId: string; pps: number; mismatch: 'tooBig' | 'tooSmall' | null }[];
+  suggested: string | null;
 }
 
 export interface ScoutLeaderDto {
@@ -808,6 +823,8 @@ export interface OpponentReportDto {
   /** Our healthy rotation (exact) and theirs (scouted), for the plan. */
   myPlayers: PlanPlayerDto[];
   theirPlayers: PlanPlayerDto[];
+  /** Who should guard whom, per opponent player (our usual defence: man or zone). */
+  matchupAdvice: MatchupAdviceDto[];
 }
 
 // ---------- league ratings & statistics (EuroLeague style) ----------

@@ -105,6 +105,7 @@ import {
   type World,
   scoutOpponent,
   planPlayers,
+  suggestMatchups,
   sanitizePlan,
   REPORT_AREAS,
   SCOUT_FOLLOW_MAX,
@@ -2370,16 +2371,23 @@ export class ClubSession {
         return { id, name: fullName(p), games: p.injuryGames };
       }),
       scout: { name: scoutId ? `${scoutId.firstName} ${scoutId.lastName}` : null, skill: r.scoutSkill, error: r.error, prep: r.prepQuality },
-      suggested: r.suggested,
       plan: own ? (JSON.parse(JSON.stringify(own)) as GamePlanDto) : null,
       myTactics: { ...team.tactics },
       ...(() => {
-        const pp = planPlayers(lg, team, opp);
+        const tac = own?.tactics ?? team.tactics;
+        const pp = planPlayers(lg, team, opp, tac);
         const named = (x: (typeof pp.mine)[number]) => {
           const p = lg.players[x.id] as Player;
           return { ...x, name: fullName(p), position: p.position };
         };
-        return { myPlayers: pp.mine.map(named), theirPlayers: pp.theirs.map(named) };
+        const m = suggestMatchups(pp.mine, pp.theirs, tac.defense === 'zone');
+        return {
+          myPlayers: pp.mine.map(named),
+          theirPlayers: pp.theirs.map(named),
+          matchupAdvice: m.advice,
+          // The assistant's plan now also pairs up the defenders.
+          suggested: { ...r.suggested, matchups: m.matchups },
+        };
       })(),
     };
   }

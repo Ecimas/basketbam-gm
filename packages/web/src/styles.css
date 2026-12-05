@@ -313,3 +313,40 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .remind { border-left: 4px solid #d97706; }
 .ovr.best { background: var(--accent); }
 .ovr.best b, .ovr.best span { color: #fff; }
+
+/* Opponent scouting / game plan. */
+.op-tabs { margin-bottom: 12px; }
+.op-tabs button { min-height: 44px; }
+.warnc { color: #b45309; font-weight: 600; }
+.op-save { position: sticky; bottom: calc(env(safe-area-inset-bottom) + 72px); z-index: 2; background: rgba(255,255,255,.97); border: 1px solid var(--line2); border-radius: 14px; padding: 6px 8px; margin-top: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); display: flex; gap: 8px; align-items: center; }
+.op-save .op-state { flex: 1; min-width: 0; line-height: 1.2; }
+.op-save .btn { min-height: 42px; padding: 0 12px; white-space: nowrap; }
+.op-court.theirs .tok .dot { background: var(--red); }
+.op-court .tok .dot { width: 46px; height: 46px; position: relative; }
+.op-court .tok { width: 110px; }
+.op-badge { position: absolute; top: -8px; right: -10px; font-size: 13px; background: #fff; border-radius: 10px; padding: 0 3px; line-height: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.25); color: var(--ink); }
+.op-below { margin-top: 2px; font-size: 11.5px; font-weight: 700; background: #fff; border: 2px solid var(--line); border-radius: 8px; padding: 1px 6px; white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.op-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; color: var(--muted); }
+.op-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; }
+.op-note { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.op-skills { display: flex; flex-direction: column; gap: 6px; }
+.op-skills.compact { gap: 3px; margin-top: 6px; }
+.op-skill { display: grid; grid-template-columns: 96px 1fr 92px; gap: 8px; align-items: center; font-size: 13px; }
+.op-skills.compact .op-skill { grid-template-columns: 112px 1fr 88px; font-size: 12px; }
+.op-skill .bar { height: 7px; }
+.op-skill b { text-align: right; font-weight: 600; }
+.op-mix { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--line2); }
+.op-pick { text-align: left; padding: 10px 8px; border-radius: 10px; align-items: flex-start; }
+.op-pick[aria-pressed='true'] { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+.op-fit { flex: none; font-size: 11px; font-weight: 700; border: 1.5px solid; border-radius: 6px; padding: 0 5px; line-height: 1.5; white-space: nowrap; }
+.op-star { color: #b45309; font-size: 12px; font-weight: 700; }
+.op-toggle { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 10px; background: var(--line2); cursor: pointer; }
+.op-toggle input { width: 22px; height: 22px; margin-top: 1px; flex: none; accent-color: var(--accent); }
+.op-vs { margin-bottom: 10px; }
+.op-vs-legend { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 6px; }
+.op-vs-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-top: 4px; }
+.op-vs-bars > div { height: 9px; background: var(--line2); display: flex; }
+.op-vs-bars .l { justify-content: flex-end; border-radius: 5px 0 0 5px; }
+.op-vs-bars .r { border-radius: 0 5px 5px 0; }
+.op-vs-bars .l > div { background: var(--blue); border-radius: 5px 0 0 5px; }
+.op-vs-bars .r > div { background: var(--red); border-radius: 0 5px 5px 0; }

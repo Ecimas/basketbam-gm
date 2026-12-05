@@ -2,7 +2,7 @@ import { clamp, hash01 } from './rng.js';
 import { finishing, heightRating, offensiveRating } from './ratings.js';
 import { staffSkill } from './staff.js';
 import { isSentDown, rosterOf } from './ai/rotation.js';
-import type { League, Player, Tactics, Team } from './types.js';
+import { POSITIONS, type League, type Player, type Position, type Tactics, type Team } from './types.js';
 
 /*
  * Opponent scouting and the game plan for one opponent.
@@ -375,16 +375,25 @@ export function planForGame(league: League, team: Team, opp: Team): { plan: Matc
 
 export interface PlanPlayer {
   id: string;
+  position: Position;
+  heightCm: number;
   ovr: number;
   three: number;
   mid: number;
   inside: number;
   perimDef: number;
   intDef: number;
+  strength: number;
+  /** Share of the team's shots he takes when on the floor (rough). */
+  usage: number;
+  /** Where his shots come from (shares, sum 1), from ratings and tactics. */
+  shotMix: { three: number; mid: number; inside: number };
   /** Rough expected points per shot from each zone against the other team's starting five. */
   pps: { three: number; mid: number; inside: number };
   /** In the usual starting five. */
   starter: boolean;
+  /** Season averages (public box scores, exact for both teams); null before his first game. */
+  stats: { gp: number; ppg: number; rpg: number; apg: number; spg: number; bpg: number } | null;
 }
 
 /** Average perimeter and interior defence of a starting five (same formulas as the match). */
@@ -392,25 +401,51 @@ function fiveDefence(players: Player[]): { perim: number; int: number } {
   const five = players.slice(0, 5);
   const n = Math.max(1, five.length);
   return {
-    perim: five.reduce((s, p) => s + p.attrs.perimDef * 0.82 + p.attrs.defIq * 0.18, 0) / n,
-    int: five.reduce((s, p) => s + p.attrs.intDef * 0.75 + p.attrs.defIq * 0.15 + (heightRating(p.heightCm, p.wingspanCm) - 50) * 0.1 + 5, 0) / n,
+    perim: five.reduce((s, p) => s + perimDefOf(p), 0) / n,
+    int: five.reduce((s, p) => s + intDefOf(p), 0) / n,
   };
 }
 
-function planPlayer(p: Player, starter: boolean, err: number, noiseOf: (k: string) => number, vs: { perim: number; int: number }): PlanPlayer {
+const perimDefOf = (p: Player) => p.attrs.perimDef * 0.82 + p.attrs.defIq * 0.18;
+const intDefOf = (p: Player) => p.attrs.intDef * 0.75 + p.attrs.defIq * 0.15 + (heightRating(p.heightCm, p.wingspanCm) - 50) * 0.1 + 5;
+
+/** Shot choice weights, the same formula the match uses. */
+function shotMixOf(three: number, mid: number, inside: number, tactics: Tactics): { three: number; mid: number; inside: number } {
+  const w3 = Math.pow(three / 50, 2.4) * 0.3 * (tactics.focus === 'three' ? 1.35 : tactics.focus === 'inside' ? 0.8 : 1);
+  const wm = Math.pow(mid / 50, 2) * 0.2;
+  const wi = Math.pow(inside / 50, 2) * 0.42 * (tactics.focus === 'inside' ? 1.3 : tactics.focus === 'three' ? 0.85 : 1);
+  const s = w3 + wm + wi || 1;
+  const r = (x: number) => Math.round((x / s) * 100) / 100;
+  return { three: r(w3), mid: r(wm), inside: r(wi) };
+}
+
+function seasonLine(p: Player): PlanPlayer['stats'] {
+  const s = p.stats;
+  if (!s.gp) return null;
+  const g = (x: number) => Math.round((x / s.gp) * 10) / 10;
+  return { gp: s.gp, ppg: g(s.pts), rpg: g(s.orb + s.drb), apg: g(s.ast), spg: g(s.stl), bpg: g(s.blk) };
+}
+
+function planPlayer(p: Player, starter: boolean, err: number, noiseOf: (k: string) => number, vs: { perim: number; int: number }, tactics: Tactics): PlanPlayer {
   const a = p.attrs;
   const r = (v: number, k: string) => clamp(Math.round(v + noiseOf(k) * err), 1, 99);
   const three = r(a.three, '3');
   const mid = r(a.mid, 'm');
   const inside = r(finishing(a), 'i');
+  const off = 0.3 * inside + 0.22 * mid + 0.26 * three + 0.1 * a.handling + 0.12 * a.offIq;
   return {
     id: p.id,
+    position: p.position,
+    heightCm: p.heightCm,
     ovr: r(p.ovr, 'o'),
     three,
     mid,
     inside,
-    perimDef: r(a.perimDef * 0.82 + a.defIq * 0.18, 'pd'),
-    intDef: r(a.intDef * 0.75 + a.defIq * 0.15 + (heightRating(p.heightCm, p.wingspanCm) - 50) * 0.1 + 5, 'id'),
+    perimDef: r(perimDefOf(p), 'pd'),
+    intDef: r(intDefOf(p), 'id'),
+    strength: r(a.strength, 'st'),
+    usage: Math.pow(off / 50, 2.2),
+    shotMix: shotMixOf(three, mid, inside, tactics),
     pps: {
       three: Math.round(3 * clamp(0.32 + (three - 50) * 0.003 - (vs.perim - 50) * 0.0032, 0.12, 0.82) * 100) / 100,
       mid: Math.round(2 * clamp(0.39 + (mid - 50) * 0.003 - (vs.perim - 50) * 0.0032, 0.12, 0.82) * 100) / 100,
@@ -418,16 +453,121 @@ function planPlayer(p: Player, starter: boolean, err: number, noiseOf: (k: strin
       inside: Math.round(2.15 * clamp(0.54 + (inside - 50) * 0.0034 - (vs.int - 50) * 0.003, 0.12, 0.82) * 100) / 100,
     },
     starter,
+    stats: seasonLine(p),
   };
 }
 
 /** Both rotations for the plan screen: ours exact, theirs as the scout sees them. */
-export function planPlayers(league: League, team: Team, opp: Team): { mine: PlanPlayer[]; theirs: PlanPlayer[] } {
+export function planPlayers(league: League, team: Team, opp: Team, myTactics: Tactics = team.tactics): { mine: PlanPlayer[]; theirs: PlanPlayer[] } {
   const err = scoutError(staffSkill(league, team, 'scout'));
   const ours = healthyRotation(league, team);
   const their = healthyRotation(league, opp);
   // Expected points are against the other side's starting five (theirs as the scout sees it).
-  const mine = ours.slice(0, 10).map((p, i) => planPlayer(p, i < 5, 0, () => 0, fiveDefence(their)));
-  const theirs = their.slice(0, 10).map((p, i) => planPlayer(p, i < 5, err * 0.6, (k) => noise(team, league.season, p.id, k), fiveDefence(ours)));
+  const mine = ours.slice(0, 10).map((p, i) => planPlayer(p, i < 5, 0, () => 0, fiveDefence(their), myTactics));
+  const theirs = their.slice(0, 10).map((p, i) => planPlayer(p, i < 5, err * 0.6, (k) => noise(team, league.season, p.id, k), fiveDefence(ours), opp.tactics));
+  // Usage as a share of the starting five's shots, so it reads as "about 1 in 4 shots".
+  for (const side of [mine, theirs]) {
+    const five = side.slice(0, 5).reduce((s, x) => s + x.usage, 0) || 1;
+    for (const x of side) x.usage = Math.round((x.usage / five) * 100) / 100;
+  }
   return { mine, theirs };
+}
+
+// ---------- defensive matchups ----------
+
+export type Mismatch = 'tooBig' | 'tooSmall' | null;
+
+export interface MatchupOption {
+  defenderId: string;
+  /** Points per shot the attacker is expected to score against him (lower is better for us). */
+  pps: number;
+  /** A size mismatch the match punishes (man-to-man only). */
+  mismatch: Mismatch;
+}
+
+export interface MatchupAdvice {
+  attackerId: string;
+  /** Our defenders, best first. */
+  options: MatchupOption[];
+  /** The defender the assistant picks in the best overall set of pairs. */
+  suggested: string | null;
+}
+
+/** The same size mismatch rule as the match: two positions apart. */
+function mismatchOf(att: Position, def: Position): Mismatch {
+  const d = POSITIONS.indexOf(def) - POSITIONS.indexOf(att);
+  if (d >= 2) return 'tooBig';
+  if (d <= -2) return 'tooSmall';
+  return null;
+}
+
+/**
+ * Expected points per shot of `att` against `def`, from the same formulas as
+ * the match (make chance by zone, the man guarding him, size mismatches).
+ * Help at the rim is taken as the defence's average, so it does not change the ranking.
+ */
+export function matchupPps(att: PlanPlayer, def: PlanPlayer, zone: boolean, rimHelp: number): { pps: number; mismatch: Mismatch } {
+  const mm = zone ? null : mismatchOf(att.position, def.position);
+  const perimK = zone ? 0.0026 : 0.0032;
+  const perim = def.perimDef - (zone ? 4 : 0);
+  const p3 = clamp(0.32 + (att.three - 50) * 0.003 - (perim - 50) * perimK + (mm === 'tooBig' ? MISMATCH : 0), 0.12, 0.82);
+  const pm = clamp(0.39 + (att.mid - 50) * 0.003 - (def.perimDef - 50) * perimK + (mm === 'tooBig' ? MISMATCH : 0), 0.12, 0.82);
+  const own = zone ? 0.5 : 0.6;
+  const d = def.intDef * own + rimHelp * (1 - own) + (zone ? 3 : 0);
+  // The shooter's own height counts the same against everyone; strength against strength differs.
+  const size = (att.strength - def.strength) * 0.0006;
+  const pi = clamp(0.54 + (att.inside - 50) * 0.0034 - (d - 50) * 0.003 + size + (mm === 'tooSmall' ? MISMATCH * 1.2 : 0), 0.12, 0.82);
+  const m = att.shotMix;
+  const pps = m.three * 3 * p3 + m.mid * 2 * pm + m.inside * 2.15 * pi;
+  return { pps: Math.round(pps * 100) / 100, mismatch: mm };
+}
+const MISMATCH = 0.025;
+
+function permutations<T>(xs: T[]): T[][] {
+  if (xs.length <= 1) return [xs];
+  const out: T[][] = [];
+  xs.forEach((x, i) => {
+    for (const rest of permutations([...xs.slice(0, i), ...xs.slice(i + 1)])) out.push([x, ...rest]);
+  });
+  return out;
+}
+
+/** Best pairs between two groups (small groups: tries every order). Cost weighs each attacker by how often he shoots. */
+function bestPairs(atts: PlanPlayer[], defs: PlanPlayer[], cost: (a: PlanPlayer, d: PlanPlayer) => number): Record<string, string> {
+  const n = Math.min(atts.length, defs.length);
+  if (n === 0) return {};
+  const a = atts.slice(0, n);
+  let best: PlanPlayer[] = defs.slice(0, n);
+  let bestCost = Infinity;
+  for (const order of permutations(defs.slice(0, Math.min(defs.length, 6))).map((o) => o.slice(0, n))) {
+    const c = a.reduce((s, x, i) => s + cost(x, order[i] as PlanPlayer), 0);
+    if (c < bestCost - 1e-9) {
+      bestCost = c;
+      best = order;
+    }
+  }
+  return Object.fromEntries(a.map((x, i) => [x.id, (best[i] as PlanPlayer).id]));
+}
+
+/**
+ * Who should guard whom. Starters are paired with starters (that is when both
+ * are on the floor), the opponent's bench with ours. The assistant looks at
+ * their scouted ratings, so a weak scout gives weaker advice.
+ */
+export function suggestMatchups(mine: PlanPlayer[], theirs: PlanPlayer[], zone: boolean): { advice: MatchupAdvice[]; matchups: Record<string, string> } {
+  const five = mine.slice(0, 5);
+  const rimHelp = five.length ? Math.max(...five.map((p) => p.intDef)) : 50;
+  const cost = (a: PlanPlayer, d: PlanPlayer) => a.usage * matchupPps(a, d, zone, rimHelp).pps;
+  const matchups = {
+    ...bestPairs(theirs.slice(0, 5), mine.slice(0, 5), cost),
+    ...bestPairs(theirs.slice(5, 8), mine.slice(5, 8), cost),
+  };
+  const advice = theirs.slice(0, 8).map((a) => ({
+    attackerId: a.id,
+    options: mine
+      .map((d) => ({ defenderId: d.id, ...matchupPps(a, d, zone, rimHelp) }))
+      .sort((x, y) => x.pps - y.pps),
+    suggested: matchups[a.id] ?? null,
+  }));
+  return { advice, matchups };
 }

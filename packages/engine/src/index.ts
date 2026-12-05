@@ -86,8 +86,8 @@ export type { CoachSpecialty, StaffRole, StaffMember, TrainingLoad, TrainingFocu
 export { playerLoadOf } from './staff.js';
 export { balanceVenues } from './season/schedule.js';
 export { fitnessOf, startEnergy, fitnessCost, recoveryRate, fatigueInjuryFactor, injuryRisk, recoverTeams } from './condition.js';
-export { planPlayers, scoutOpponent, suggestPlan, sanitizePlan, planForGame, scoutError, prepQuality, REPORT_AREAS, AUTO_PLAN_SHARE } from './opponent.js';
-export type { PlanPlayer, GamePlan, MatchPlan, PlayerRole, ShotVolume, ShotZone, DefendFocus, ReportArea, ScoutedPlayer, OpponentScouting } from './opponent.js';
+export { planPlayers, suggestMatchups, matchupPps, scoutOpponent, suggestPlan, sanitizePlan, planForGame, scoutError, prepQuality, REPORT_AREAS, AUTO_PLAN_SHARE } from './opponent.js';
+export type { PlanPlayer, MatchupAdvice, MatchupOption, Mismatch, GamePlan, MatchPlan, PlayerRole, ShotVolume, ShotZone, DefendFocus, ReportArea, ScoutedPlayer, OpponentScouting } from './opponent.js';
 export {
   SCOUT_GROUPS,
   SCOUT_FOLLOW_MAX,
