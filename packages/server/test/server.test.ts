@@ -6,6 +6,7 @@ import type { Overview } from '@basketbam/game';
 import { GameServer } from '../src/game-server';
 import { MemoryStore, SqlStore, type Store } from '../src/store';
 import { createHttpServer } from '../src/http';
+import { Accounts } from '../src/accounts';
 import { makeVerifier } from '../src/auth';
 import { nextGameTime, parseTimes, previousGameTime } from '../src/schedule';
 
@@ -14,8 +15,9 @@ const brand = (name: string) => ({ name, abbrev: name.slice(0, 3), color: '#C241
 
 async function pgStore(): Promise<{ store: Store; db: PGlite }> {
   const db = new PGlite();
-  const sql = readFileSync(new URL('../../../supabase/migrations/20261205150000_game_server.sql', import.meta.url), 'utf8');
-  await db.exec(sql);
+  for (const f of ['20261205150000_game_server.sql', '20261205160000_accounts.sql']) {
+    await db.exec(readFileSync(new URL(`../../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
+  }
   return { store: new SqlStore(db), db };
 }
 
@@ -89,6 +91,42 @@ describe('game server', () => {
     await s.playDay();
     expect(await s.call('ana', 'hasSave', [])).toBe(false);
   }, 60_000);
+});
+
+describe('serverless (many short-lived instances)', () => {
+  it('keeps two cached instances in step through the journal', async () => {
+    const { store } = await pgStore();
+    const a = await GameServer.start(store, opts);
+    const b = await GameServer.start(store, opts);
+    const free = (await a.call('ana', 'starterClubs', [])) as { id: string }[];
+    await a.call('ana', 'startGame', [free[0]!.id, brand('Vilkai')]);
+    // b has not seen it yet; after catching up it has.
+    expect(await b.catchUp()).toBe(true);
+    expect(await b.call('ana', 'hasSave', [])).toBe(true);
+    await b.call('ben', 'startGame', [free[1]!.id, brand('Ereliai')]);
+    await b.playDay();
+    expect(await a.catchUp()).toBe(true);
+    expect(JSON.stringify(a.world.save)).toBe(JSON.stringify(b.world.save));
+  }, 60_000);
+
+  it('has name + password accounts with their own tokens', async () => {
+    const { store, db } = await pgStore();
+    void store;
+    const secret = 's'.repeat(40);
+    const acc = new Accounts((fn) => fn(db), secret);
+    const up = await acc.signUp('Jonas', 'slaptas1');
+    expect(up.ok).toBe(true);
+    expect(await acc.signUp('jonas', 'kitas123')).toEqual({ ok: false, reason: 'nameTaken' });
+    expect(await acc.signUp('a b', 'kitas123')).toEqual({ ok: false, reason: 'badName' });
+    expect(await acc.signIn('JONAS', 'blogas')).toEqual({ ok: false, reason: 'wrongLogin' });
+    const inn = await acc.signIn('jonas', 'slaptas1');
+    expect(inn.ok).toBe(true);
+    const verify = makeVerifier({ ownSecret: secret });
+    const id = await verify(inn.ok ? inn.token : '');
+    expect(id).toMatch(/^acc_/);
+    expect(await verify(up.ok ? up.token : '')).toBe(id);
+    expect(await makeVerifier({ ownSecret: 'x'.repeat(40) })(inn.ok ? inn.token : '')).toBeNull();
+  });
 });
 
 describe('scheduled game days', () => {

@@ -13,6 +13,10 @@
     "sim": "npm run sim -w @basketbam/engine --",
     "sim:world": "npm run sim:world -w @basketbam/engine --",
     "server": "npm run start -w @basketbam/server",
-    "server:dev": "npm run dev -w @basketbam/server"
+    "server:dev": "npm run dev -w @basketbam/server",
+    "build:vercel": "node scripts/vercel-build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

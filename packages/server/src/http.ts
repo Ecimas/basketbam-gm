@@ -1,16 +1,21 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { ApiError, type GameServer } from './game-server.js';
 import type { Verify } from './auth.js';
+import type { Accounts } from './accounts.js';
 
 export interface HttpOptions {
-  game: GameServer;
+  /** The running world (long-lived server), or a function that lends it for one request (serverless). */
+  game: GameServer | (<T>(fn: (g: GameServer) => Promise<T>) => Promise<T>);
+  /** Name + password accounts (optional). */
+  accounts?: Accounts;
   verify: Verify;
   /** Allowed browser origins ("*" for any). */
   corsOrigins: string[];
   /** Secret for admin calls (e.g. play a game day now). Empty = admin API off. */
   adminToken?: string;
   /** Plays a game day if one is due (for an outside scheduler that wakes a sleeping server). */
-  tick?: () => Promise<unknown>;
+  /** Latest scheduled game-day time; enables POST /api/admin/tick. */
+  dueAt?: () => number;
   log?: (msg: string) => void;
 }
 
@@ -25,12 +30,18 @@ const RATE_PER_MIN = 240;
  *   POST /api/call  {method, args} with "Authorization: Bearer <token>" → {result}
  *   POST /api/admin/play-day     with "X-Admin-Token" → plays a game day now
  *   POST /api/admin/tick         → plays a game day only if one is due (wake-up ping, no token)
+ *   POST /api/auth/sign-up | /api/auth/sign-in  {name, password} → {ok, token, name}
  */
 export function createHttpServer(o: HttpOptions): Server {
+  return createServer(createHandler(o));
+}
+
+export function createHandler(o: HttpOptions): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const withGame = <T>(fn: (g: GameServer) => Promise<T>): Promise<T> => (typeof o.game === 'function' ? o.game(fn) : fn(o.game));
   const hits = new Map<string, { n: number; reset: number }>();
   const log = o.log ?? (() => undefined);
 
-  const limited = (key: string): boolean => {
+  const limited = (key: string, max = RATE_PER_MIN): boolean => {
     const now = Date.now();
     const h = hits.get(key);
     if (!h || h.reset < now) {
@@ -39,16 +50,25 @@ export function createHttpServer(o: HttpOptions): Server {
       return false;
     }
     h.n += 1;
-    return h.n > RATE_PER_MIN;
+    return h.n > max;
   };
 
-  return createServer(async (req, res) => {
+  return async (req, res) => {
     cors(req, res, o.corsOrigins);
     if (req.method === 'OPTIONS') return send(res, 204);
     const url = new URL(req.url ?? '/', 'http://x');
     try {
       if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, 'ok');
-      if (req.method === 'GET' && url.pathname === '/api/info') return json(res, 200, o.game.info());
+      if (req.method === 'GET' && url.pathname === '/api/info') return json(res, 200, await withGame(async (g) => g.info()));
+
+      if (req.method === 'POST' && (url.pathname === '/api/auth/sign-up' || url.pathname === '/api/auth/sign-in')) {
+        if (!o.accounts) return json(res, 404, { error: 'notFound' });
+        const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '').split(',')[0]!.trim();
+        if (limited(`auth:${ip}`, 20)) return json(res, 429, { error: 'tooManyRequests' });
+        const body = (await readJson(req)) as { name?: unknown; password?: unknown };
+        const r = url.pathname.endsWith('sign-up') ? await o.accounts.signUp(body?.name, body?.password) : await o.accounts.signIn(body?.name, body?.password);
+        return json(res, 200, r);
+      }
 
       if (req.method === 'POST' && url.pathname === '/api/call') {
         const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
@@ -57,19 +77,21 @@ export function createHttpServer(o: HttpOptions): Server {
         if (limited(userId)) return json(res, 429, { error: 'tooManyRequests' });
         const body = (await readJson(req)) as { method?: unknown; args?: unknown };
         if (typeof body?.method !== 'string') return json(res, 400, { error: 'badRequest' });
-        const result = await o.game.call(userId, body.method, Array.isArray(body.args) ? body.args : []);
+        const method = body.method;
+        const result = await withGame((g) => g.call(userId, method, Array.isArray(body.args) ? body.args : []));
         return json(res, 200, { result: result ?? null });
       }
 
       if (req.method === 'POST' && url.pathname === '/api/admin/play-day') {
         if (!o.adminToken || req.headers['x-admin-token'] !== o.adminToken) return json(res, 403, { error: 'forbidden' });
-        return json(res, 200, await o.game.playDay());
+        return json(res, 200, await withGame((g) => g.playDay()));
       }
       if (req.method === 'POST' && url.pathname === '/api/admin/tick') {
         // No token needed: it only plays a day that is already due by the schedule,
         // so anyone calling it can at most make an on-time game day happen.
-        if (!o.tick) return json(res, 404, { error: 'notFound' });
-        return json(res, 200, await o.tick());
+        const dueAt = o.dueAt;
+        if (!dueAt) return json(res, 404, { error: 'notFound' });
+        return json(res, 200, await withGame((g) => g.playDueDay(dueAt())));
       }
       return json(res, 404, { error: 'notFound' });
     } catch (err) {
@@ -79,7 +101,7 @@ export function createHttpServer(o: HttpOptions): Server {
       log(`error on ${req.method} ${url.pathname}: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
       return json(res, 500, { error: 'serverError' });
     }
-  });
+  };
 }
 
 function cors(req: IncomingMessage, res: ServerResponse, allowed: string[]): void {
