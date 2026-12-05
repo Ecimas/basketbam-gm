@@ -2,7 +2,7 @@ import { Rng } from '../rng.js';
 import { fatigueInjuryFactor, fitnessCost, fitnessOf, recoverTeams } from '../condition.js';
 import type { AttributeKey, League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team, TrainingLogEntry } from '../types.js';
 import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/simulate.js';
-import { addStats, emptyStats } from '../stats.js';
+import { addStats, efficiency, emptyStats } from '../stats.js';
 import { homeGameRevenue, settleSeasonFinances, updateMood } from '../finance.js';
 import { IN_SEASON_SHARE, developPlayer, injuryChance, injuryLength } from '../progression.js';
 import { chemistryOf, injuryMods, progressionMods, stableMinutesShare, updateChemistry } from '../staff.js';
@@ -13,6 +13,9 @@ import { fillMinimumRosters, runFreeAgency } from '../ai/freeAgency.js';
 import { refreshMarketValues } from '../market/value.js';
 import { roundCount } from './schedule.js';
 import { sortedStandings } from './standings.js';
+
+/** How many recent games are kept per player for form. */
+export const RECENT_GAMES = 5;
 
 export function rngOf(league: League): Rng {
   return new Rng(league.rng);
@@ -77,6 +80,9 @@ function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boole
       if (!p) continue;
       if (!game.playoff) addStats(p.stats, line);
       if (line.min > 0) {
+        const recent = (p.recentEff ??= []);
+        recent.push(efficiency(line));
+        if (recent.length > RECENT_GAMES) recent.splice(0, recent.length - RECENT_GAMES);
         const im = injuryMods(league, side === 0 ? home : away, p.id);
         if (rng.chance(injuryChance(line.min, p.age, p.traits.injuryProne) * im.chance * fatigueInjuryFactor(p))) p.injuryGames = Math.max(1, Math.round(injuryLength(rng) * im.length));
         p.fitness = Math.max(0, Math.round((fitnessOf(p) - fitnessCost(p, line.min)) * 10) / 10);

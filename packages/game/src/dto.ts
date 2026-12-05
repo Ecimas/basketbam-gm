@@ -121,9 +121,41 @@ export interface PlayerRow {
   gp: number;
 }
 
+/** Skill groups shown on the roster, 1-99. */
+export interface RosterSkills {
+  /** Mid-range, three-point and free-throw shooting. */
+  sht: number;
+  /** Finishing inside, dunks and strength. */
+  ins: number;
+  /** Ball handling, passing and offensive IQ. */
+  ply: number;
+  /** Perimeter and interior defence, steals, blocks, defensive IQ. */
+  def: number;
+  reb: number;
+  /** Stamina: how long he can play before tiring. */
+  sta: number;
+}
+
+/** A player as the roster screen needs him: only what matters for picking a lineup. */
+export interface RosterRow extends PlayerRow {
+  skills: RosterSkills;
+  /** Per game this season. */
+  mpg: number;
+  rpg: number;
+  apg: number;
+  /** Efficiency in his last games, oldest first (up to 5). */
+  recentEff: number[];
+  /** Recent games compared with his season: 'up', 'down' or 'flat'; null with too few games. */
+  form: 'up' | 'down' | 'flat' | null;
+  /** Freshness 0-100: tired players start games with less energy. */
+  fitness: number;
+  /** Chance (0..1) of getting injured in his next game at his usual minutes. */
+  injuryRisk: number;
+}
+
 export interface RosterDto {
   team: TeamRef;
-  rotation: PlayerRow[];
+  rotation: RosterRow[];
   academy: PlayerRow[];
   tactics: Tactics;
   rosterMin: number;
