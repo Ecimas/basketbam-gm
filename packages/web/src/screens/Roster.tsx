@@ -6,6 +6,44 @@ import type { RosterRow } from '../game/dto';
 import { RosterLine, SLOTS, slotDistance } from '../ui/RosterLine';
 import { Court } from '../ui/Court';
 
+/** Pick the captain: he plays with a small edge that rises and falls with his morale, and feels the pressure. */
+function CaptainCard({ players, captainId }: { players: RosterRow[]; captainId: string | null }) {
+  const { t } = useI18n();
+  const { api, act, toast } = useApp();
+  const cap = players.find((p) => p.id === captainId);
+  return (
+    <Card title={t('cap.title')} className="full">
+      <select
+        className="input"
+        style={{ width: '100%', minHeight: 44, fontSize: 16 }}
+        value={captainId ?? ''}
+        aria-label={t('cap.title')}
+        onChange={(e) => {
+          const id = e.target.value;
+          if (!id) return;
+          void act(async () => {
+            const res = await api.setCaptain(id);
+            if (!res.ok) toast(t(`reason.${res.reason}` as never));
+            else toast(t('cap.set', { player: players.find((p) => p.id === id)?.name ?? '' }));
+          });
+        }}
+      >
+        {!cap && <option value="">{t('cap.none')}</option>}
+        {players.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name} · {p.position} · {p.ovr} · {t('cap.moraleShort', { n: p.morale })}
+          </option>
+        ))}
+      </select>
+      <p className="small muted" style={{ margin: '8px 0 0' }}>{cap ? t('cap.status', { player: cap.name, n: cap.morale }) : t('cap.pickHint')}</p>
+      <details className="posinfo">
+        <summary>{t('cap.what')}</summary>
+        <p className="small" style={{ margin: '6px 0' }}>{t('cap.hint')}</p>
+      </details>
+    </Card>
+  );
+}
+
 /** Players registered for a game (European rules). */
 const SQUAD = 12;
 
@@ -88,6 +126,7 @@ export function RosterScreen() {
               highlight={picked === p.id}
               controls={reorder}
               right={reorder ? arrows(p) : slot ? slotLabel(p, slot) : undefined}
+              captain={p.id === r.captainId}
             />
           );
         })}
@@ -117,6 +156,20 @@ export function RosterScreen() {
           </button>
         </div>
         {reorder && <p className="small muted full" style={{ margin: 0 }}>{t('ro.reorderHint')}</p>}
+        {r.squadWarnings.length > 0 && (
+          <Card className="full remind" title={t('rem.title')}>
+            {r.squadWarnings.map((w) => (
+              <p key={w.playerId} className="small" style={{ margin: '0 0 6px' }}>
+                {t(w.starter ? 'rem.starter' : 'rem.bench', { player: w.name, n: w.injuryGames })}
+              </p>
+            ))}
+            <p className="small muted" style={{ margin: '0 0 8px' }}>{t('rem.hint')}</p>
+            <button className="btn" style={{ width: '100%' }} onClick={() => act(() => api.autoLineup())}>
+              {t('rem.auto')}
+            </button>
+          </Card>
+        )}
+        <CaptainCard players={[...r.rotation, ...r.secondTeam]} captainId={r.captainId} />
         <Card title={t('ro.court')} className="full">
           <Court starters={r.rotation} picked={picked} onTap={tapCourt} />
           {pickedRow ? (

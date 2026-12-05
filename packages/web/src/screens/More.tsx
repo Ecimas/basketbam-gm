@@ -60,6 +60,13 @@ export function MoreScreen({ lang, setLang, onReset }: { lang: Lang; setLang: (l
             </div>
             <span className="chev">›</span>
           </button>
+          <button className="row" onClick={() => open({ kind: 'page', page: 'honours' })}>
+            <div className="grow">
+              <div className="name">{t('hn.title')}</div>
+              <div className="small muted">{t('more.honoursHint')}</div>
+            </div>
+            <span className="chev">›</span>
+          </button>
           <button className="row" onClick={() => open({ kind: 'page', page: 'schedule' })}>
             <div className="grow">
               <div className="name">{t('sch.title')}</div>

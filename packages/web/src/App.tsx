@@ -21,6 +21,7 @@ import { ClubScreen } from './screens/Club';
 import { YouthPage } from './screens/Youth';
 import { OpponentPage } from './screens/Opponent';
 import { ScoutPage, ScoutReportPage } from './screens/Scout';
+import { HonoursPage } from './screens/Honours';
 import { PlayerTrainingSheet, StaffSheet, TrainingScreen } from './screens/Training';
 
 const TABS: { id: Tab; key: Key; icon: keyof typeof Icons }[] = [
@@ -183,7 +184,7 @@ export function App() {
               ) : top?.kind === 'report' ? (
                 <ReportScreen key={top.id} id={top.id} />
               ) : top?.kind === 'page' ? (
-                top.page === 'club' ? <ClubScreen /> : top.page === 'training' ? <TrainingScreen /> : top.page === 'youth' ? <YouthPage /> : top.page === 'opponent' ? <OpponentPage /> : top.page === 'scout' ? <ScoutPage /> : <SchedulePage />
+                top.page === 'club' ? <ClubScreen /> : top.page === 'training' ? <TrainingScreen /> : top.page === 'youth' ? <YouthPage /> : top.page === 'opponent' ? <OpponentPage /> : top.page === 'scout' ? <ScoutPage /> : top.page === 'honours' ? <HonoursPage /> : <SchedulePage />
               ) : tab === 'overview' ? (
                 <OverviewScreen />
               ) : tab === 'roster' ? (

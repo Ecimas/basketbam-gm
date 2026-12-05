@@ -26,6 +26,7 @@ export { efficiency, emptyStats, addStats } from './stats.js';
 export { pir, efgPct, tsPct, teamAdvanced, teamAdvancedOf, playerAdvanced } from './advanced.js';
 export type { TeamAdvanced, PlayerAdvanced } from './advanced.js';
 export { teamTotals } from './season/season.js';
+export { CAPTAIN, BUZZ, moraleOf, captainOf, autoCaptain, setCaptain, playerEdges, pickRoundTeam, seasonAwards, awardRace } from './season/honours.js';
 export { createWorld, addTier, playWorldDay, playWorldSeason, finishWorldSeason, applyPromotionRelegation, divisionName, DEFAULT_WORLD_CONFIG } from './world.js';
 export type { World, WorldConfig, Division, Movement, WorldSeasonReport } from './world.js';
 export {

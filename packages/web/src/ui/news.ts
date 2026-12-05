@@ -8,6 +8,8 @@ export function newsText(n: NewsItem, i: I18n): string {
   if (typeof p.salary === 'number') params.salary = i.money(p.salary);
   if (typeof p.tier === 'number' && typeof p.index === 'number') params.division = i.division(p.tier, p.index);
   if (typeof p.reason === 'string') params.reason = i.t(`reason.${p.reason}` as Key);
+  if (n.kind === 'award' && typeof p.award === 'string') params.award = i.t(`hn.award.${p.award}` as Key);
+  if (n.kind === 'roundTeam' && p.best === 1) return i.t('news.roundTeamBest', params);
   if (n.kind === 'offerAccepted' && (!p.team || p.fee === 0)) return i.t('news.offerAcceptedFree', params);
   return i.t(`news.${n.kind}` as Key, params);
 }

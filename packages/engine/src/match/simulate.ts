@@ -8,6 +8,9 @@ import { finishing, heightRating, offensiveRating, positionDistance } from '../r
 import { NEUTRAL_CHEMISTRY, chemistryEdge } from '../staff.js';
 import type { MatchPlan, ShotZone } from '../opponent.js';
 
+/** Leadership the captain adds on court (0..1 trait scale; see season/honours.ts). */
+const CAPTAIN_LEAD = 0.2;
+
 /*
  * Match simulation, one possession at a time.
  *
@@ -36,6 +39,10 @@ export interface MatchTeamInput {
   tactics: Tactics;
   /** Team chemistry 0..100 (50 = neutral). */
   chemistry?: number;
+  /** Captain (leads on court: fewer turnovers). */
+  captainId?: string;
+  /** Small per-player shooting edge from morale and the captaincy. */
+  edges?: Record<string, number>;
   /** Game plan against this opponent (who to stop, which area to protect). */
   plan?: MatchPlan;
 }
@@ -108,6 +115,8 @@ interface OnCourt {
   fouls: number;
   /** Index in the roster (= rotation order). */
   rotIndex: number;
+  /** Shooting edge from morale / captaincy (missing = 0). */
+  edge?: number;
 }
 
 export interface LiveSide {
@@ -121,6 +130,7 @@ export interface LiveSide {
   teamFoulsPeriod: number;
   /** 'ai': the AI coach subs. 'manual': only forced subs (foul-outs). */
   control: SideControl;
+  captainId?: string;
   timeoutsLeft: number;
   pending: MatchCommand[];
   /** This side's defensive game plan. */
@@ -286,7 +296,8 @@ function initMatch(a: MatchTeamInput, b: MatchTeamInput, rng: Rng, rngState: Rng
 }
 
 function makeSide(input: MatchTeamInput): LiveSide {
-  const roster = input.players.map((p, i) => ({ p, stats: emptyStats(), energy: startEnergy(p), fouls: 0, rotIndex: i }));
+  const roster: OnCourt[] = input.players.map((p, i) => ({ p, stats: emptyStats(), energy: startEnergy(p), fouls: 0, rotIndex: i }));
+  if (input.edges) for (const oc of roster) if (input.edges[oc.p.id]) oc.edge = input.edges[oc.p.id];
   const slots = roster.slice(0, 5).map((oc) => oc.rotIndex);
   for (const i of slots) (roster[i] as OnCourt).stats.gs = 1;
   return {
@@ -297,6 +308,7 @@ function makeSide(input: MatchTeamInput): LiveSide {
     teamFoulsPeriod: 0,
     form: 0,
     control: 'ai',
+    ...(input.captainId ? { captainId: input.captainId } : {}),
     timeoutsLeft: TIMEOUTS_PER_GAME,
     pending: [],
     ...(input.plan ? { plan: { ...input.plan } } : {}),
@@ -541,7 +553,7 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
   // 1) Turnover?
   const handle = avgAttr(O, (p) => (p.attrs.handling + p.attrs.passing + p.attrs.offIq) / 3);
   const pressure = avgAttr(D, (p) => (p.attrs.steal + p.attrs.perimDef + p.attrs.defIq) / 3);
-  const leader = Math.max(...O.map((oc) => oc.p.traits.leadership));
+  const leader = Math.max(...O.map((oc) => oc.p.traits.leadership + (oc.p.id === off.captainId ? CAPTAIN_LEAD : 0)));
   let tovP = 0.155 - leader * 0.01 + (pressure - handle) * 0.0022 + (offT.pace === 'fast' ? 0.01 : 0) + (defT.defense === 'zone' ? -0.008 : 0);
   tovP = clamp(tovP, 0.06, 0.22);
   if (rng.chance(tovP)) {
@@ -629,7 +641,7 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
     if (clutch) p += (shooter.p.traits.composure - 0.5) * 0.05;
     if (assisted) p += 0.025;
     if (isHome) p += 0.02;
-    p += off.form;
+    p += off.form + (shooter.edge ?? 0);
     p = clamp(p, 0.12, 0.82);
 
     const value = type === 'three' ? 3 : 2;

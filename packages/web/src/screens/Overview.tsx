@@ -2,6 +2,7 @@ import { useI18n } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { BudgetBar, Card, Loading, Pill, TopBar } from '../ui/components';
 import { newsText } from '../ui/news';
+import { RoundTeamList, roundLabel } from './Honours';
 import type { Decision, Overview } from '../game/dto';
 
 export function phaseLine(o: Pick<Overview, 'phase' | 'round' | 'totalRounds'>, t: ReturnType<typeof useI18n>['t']): string {
@@ -149,6 +150,28 @@ export function OverviewScreen() {
           <button className="btn" onClick={() => open({ kind: 'page', page: 'schedule' })}>{t('ov.games')}</button>
         </div>
 
+        {o.phase !== 'offseason' && (o.squadWarnings.length > 0 || !o.captain) && (
+          <Card className="full remind" title={t('rem.title')}>
+            {o.squadWarnings.map((w) => (
+              <p key={w.playerId} className="small" style={{ margin: '0 0 6px' }}>
+                {t(w.starter ? 'rem.starter' : 'rem.bench', { player: w.name, n: w.injuryGames })}
+                {w.captain ? ` ${t('rem.captain')}` : ''}
+              </p>
+            ))}
+            {!o.captain && <p className="small" style={{ margin: '0 0 6px' }}>{t('rem.noCaptain')}</p>}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn primary" style={{ flex: 1 }} onClick={() => goTab('roster')}>
+                {t('rem.fix')}
+              </button>
+              {o.squadWarnings.length > 0 && (
+                <button className="btn" style={{ flex: 1 }} onClick={() => act(() => api.autoLineup())}>
+                  {t('rem.auto')}
+                </button>
+              )}
+            </div>
+          </Card>
+        )}
+
         <Card title={t('ov.decisions')} tight>
           {o.decisions.length === 0 && (
             <p className="muted small" style={{ marginTop: 0 }}>
@@ -215,6 +238,20 @@ export function OverviewScreen() {
             </div>
           )}
         </Card>
+
+        {o.roundTeam && (
+          <Card
+            title={`${t('hn.roundTeam')} · ${roundLabel(o.roundTeam, t)}`}
+            tight
+            action={
+              <button className="linkbtn" onClick={() => open({ kind: 'page', page: 'honours' })}>
+                {t('hn.all')}
+              </button>
+            }
+          >
+            <RoundTeamList team={o.roundTeam} />
+          </Card>
+        )}
 
         <div className="tiles">
           <div className="tile">
