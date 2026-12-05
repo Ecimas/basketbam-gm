@@ -42,8 +42,9 @@ curl -X POST -H "X-Admin-Token: $ADMIN_TOKEN" http://localhost:8787/api/admin/pl
   same as the browser's `GameService`, so the screens work unchanged. `GET /api/info` is public.
 
 Free hosting: `render.yaml` (Render Blueprint: server + static client, free plan, Frankfurt) and
-`.github/workflows/game-days.yml` (wakes the sleeping free server at game-day hours; needs repo
-secrets `SERVER_URL` and `ADMIN_TOKEN`). `POST /api/admin/tick` plays a game day only if one is due,
+`.github/workflows/game-days.yml` (wakes the sleeping free server at game-day hours; server address from the repo variable
+`SERVER_URL`, default `https://basketbam-server.onrender.com`). `POST /api/admin/tick` (no token)
+plays a game day only if one is due,
 so timers, pings and restarts never play the same slot twice.
 
 Client build for online mode: `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`

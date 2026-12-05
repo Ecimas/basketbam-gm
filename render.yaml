@@ -1,6 +1,6 @@
 # Render Blueprint: the game server and the web client, both on Render's free plan.
 # In Render: New → Blueprint → pick this repository. It asks for DATABASE_URL once
-# (Supabase → Connect → "Session pooler" connection string).
+# (Supabase Session pooler connection string for the basketbam_server role).
 #
 # The free server sleeps after 15 minutes without visitors and wakes on the next
 # request (about a minute). Game days still run on time: .github/workflows/game-days.yml
