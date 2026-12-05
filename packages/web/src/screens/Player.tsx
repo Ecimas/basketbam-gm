@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
-import { Card, Loading, Pill, TopBar } from '../ui/components';
+import { Card, Loading, Pill, TopBar, ValueDelta } from '../ui/components';
 import { Delta, FitnessBar } from './Training';
 import { SLOTS } from '../ui/RosterLine';
 import { PlayerReportView } from '../ui/PlayerReport';
@@ -83,6 +83,21 @@ export function PlayerScreen({ id }: { id: string }) {
             {p.sentDown ? t('yt.recallLong') : t('yt.send')}
           </button>
         )}
+        {p.status === 'roster' && !p.isCaptain && (
+          <button
+            className="btn"
+            style={{ gridColumn: 'span 2' }}
+            onClick={() =>
+              act(async () => {
+                const r = await api.setCaptain(p.id);
+                if (!r.ok) toast(t(`reason.${r.reason}` as Key));
+                else toast(t('cap.set', { player: p.name }));
+              })
+            }
+          >
+            {t('cap.make')}
+          </button>
+        )}
         {p.status !== 'academy' && !p.borrowed && (
           <button className="btn" onClick={() => open({ kind: 'extend', playerId: p.id })}>
             {t('pl.extend')}
@@ -161,9 +176,16 @@ export function PlayerScreen({ id }: { id: string }) {
               </div>
             </div>
           </div>
-          {(roleText || p.injuryGames > 0 || p.listed || p.tags.length > 0) && (
+          {(roleText || p.injuryGames > 0 || p.listed || p.tags.length > 0 || p.isCaptain || p.honours.rounds > 0 || p.honours.awards.length > 0) && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
+              {p.isCaptain && <Pill tone="warn">{t('cap.title')}</Pill>}
               {roleText && <Pill tone="info">{roleText}</Pill>}
+              {p.honours.rounds > 0 && <Pill tone="good">{t('hn.picks', { n: p.honours.rounds })}</Pill>}
+              {p.honours.awards.slice(0, 3).map((a) => (
+                <Pill key={`${a.season}${a.kind}`} tone="good">
+                  {t(`hn.award.${a.kind}` as Key)} · {t('hn.season', { n: a.season })}
+                </Pill>
+              ))}
               {p.injuryGames > 0 && <Pill tone="bad">{t('ro.injured', { n: p.injuryGames })}</Pill>}
               {p.listed && <Pill tone="warn">{t('ro.listed')}</Pill>}
               {p.tags.map((tag) => (
@@ -203,6 +225,13 @@ export function PlayerScreen({ id }: { id: string }) {
             <div className={`v form-${p.form ?? 'none'}`}>{p.form === 'up' ? '▲' : p.form === 'down' ? '▼' : p.form === 'flat' ? '▬' : '–'}</div>
             <div className="small muted">{p.form ? t(`ro.form.${p.form}` as Key) : t('pl.formNone')}</div>
           </div>
+          {p.morale !== null && (
+            <div className="tile">
+              <div className="k">{t('mor.title')}</div>
+              <div className="v" style={{ color: p.morale >= 65 ? 'var(--green)' : p.morale <= 35 ? '#d97706' : undefined }}>{p.morale}</div>
+              <div className="small muted">{t(p.morale >= 65 ? 'mor.high' : p.morale <= 35 ? 'mor.low' : 'mor.mid')}</div>
+            </div>
+          )}
           {p.condition && (
             <div className="tile">
               <div className="k">{t('pl.riskShort')}</div>
@@ -343,7 +372,9 @@ export function PlayerScreen({ id }: { id: string }) {
           </div>
           <div className="kv">
             <span>{t('pl.value')}</span>
-            <strong>{money(p.marketValue)}</strong>
+            <strong>
+              {money(p.marketValue)} <ValueDelta d={p.valueDelta} />
+            </strong>
           </div>
         </Card>
 

@@ -56,6 +56,11 @@ import {
   ECONOMY,
   fitnessOf,
   injuryRisk,
+  awardRace,
+  autoCaptain,
+  moraleOf,
+  setCaptain as engineSetCaptain,
+  type RoundTeam,
   playerLoadOf,
   type PlayerLoad,
   type PlayedGame,
@@ -113,6 +118,11 @@ import type {
   StaffMarketDto,
   HumanOfferDto,
   LoanDto,
+  HonoursDto,
+  RoundTeamDto,
+  AwardDto,
+  AwardKind,
+  SquadWarning,
 } from './dto.js';
 
 export interface MyOffer {
@@ -287,6 +297,9 @@ export class GameWorld {
     // takeOverTeam keeps the city; a person's club shows only its own name.
     team.city = '';
     team.training ??= { ...DEFAULT_TRAINING };
+    // Start with the AI's captain choice; the person can change it on the roster screen.
+    if (team.rotation.length === 0) autoRotation(lg, team);
+    autoCaptain(lg, team);
     // A new manager starts with everyone in the first team.
     for (const p of rosterOf(lg, team.id)) delete p.secondTeam;
     autoRotation(lg, team);
@@ -362,6 +375,8 @@ export class GameWorld {
             div: c.divRef(lg),
             rank: c.standingRows(lg).findIndex((r) => r.team.id === c.teamId) + 1,
             season: lg.season,
+            histLen: lg.history.length,
+            lastRoundTeam: lg.roundTeams?.at(-1),
           },
         ];
       }),
@@ -389,6 +404,19 @@ export class GameWorld {
         const was = before.get(me)!.playedIds;
         const g = lg.schedule.find((x) => x.result && !was.has(x.id) && (x.homeId === me || x.awayId === me));
         myGame.set(me, g?.result ? c.resultDto(lg, g.homeId === me, g.result.homeScore, g.result.awayScore, g.homeId === me ? g.awayId : g.homeId) : null);
+        const b = before.get(me)!;
+        // Own players in today's team of the round, and season awards when the season closed today.
+        const rt = lg.roundTeams?.at(-1);
+        if (rt && rt !== b.lastRoundTeam) {
+          rt.players.forEach((x, i) => {
+            if (x.teamId === me) fresh.get(me)!.push(c.addNews('roundTeam', { player: x.name, playerId: x.id, pir: x.pir, best: i === 0 ? 1 : 0 }));
+          });
+        }
+        if (lg.history.length > b.histLen) {
+          for (const a of lg.history.at(-1)?.awards ?? []) {
+            if (a.teamId === me) fresh.get(me)!.push(c.addNews('award', { player: a.name, playerId: a.playerId, award: a.kind, season: lg.history.at(-1)!.season }));
+          }
+        }
       }
     } else {
       // Loans end with the season: players go home before contracts and the off-season run.
@@ -739,6 +767,7 @@ export class ClubSession {
       ppg: gp ? round1(p.stats.pts / gp) : 0,
       eff: gp ? round1(efficiency(p.stats) / gp) : 0,
       gp,
+      valueDelta: p.valuePrev !== undefined ? p.marketValue - p.valuePrev : 0,
     };
   }
 
@@ -805,6 +834,7 @@ export class ClubSession {
       form: this.formOf(p),
       fitness: Math.round(fitnessOf(p)),
       injuryRisk: Math.round(injuryRisk(this.myLeague, this.myTeam, p, this.usualMinutes(p)) * 1000) / 1000,
+      morale: Math.round(moraleOf(p)),
     };
   }
 
@@ -903,6 +933,85 @@ export class ClubSession {
       followers: Math.round(team.finances.followers),
       mood: Math.round(team.finances.mood),
       news: this.m.news.slice(0, 6),
+      captain: (() => {
+        const p = team.captainId ? lg.players[team.captainId] : undefined;
+        return p && p.teamId === me && p.status === 'roster' ? { id: p.id, name: fullName(p), morale: Math.round(moraleOf(p)), injured: p.injuryGames > 0 } : null;
+      })(),
+      roundTeam: (() => {
+        const rt = lg.roundTeams?.at(-1);
+        return rt && rt.season === lg.season ? this.roundTeamDto(lg, rt) : null;
+      })(),
+      squadWarnings: lg.phase === 'offseason' ? [] : this.squadWarnings(),
+    };
+  }
+
+  /** Injured players among the planned game squad (first 12 of the rotation who are not sent down). */
+  squadWarnings(): SquadWarning[] {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const squad = team.rotation
+      .map((id) => lg.players[id])
+      .filter((p): p is Player => !!p && p.teamId === team.id && p.status === 'roster' && !isSentDown(team, p))
+      .slice(0, RULES.gameSquad);
+    return squad
+      .map((p, i) => ({ p, i }))
+      .filter(({ p }) => p.injuryGames > 0)
+      .map(({ p, i }) => ({ playerId: p.id, name: fullName(p), injuryGames: p.injuryGames, starter: i < 5, captain: p.id === team.captainId }));
+  }
+
+  private roundTeamDto(lg: League, rt: RoundTeam): RoundTeamDto {
+    const playoff = rt.round >= 100;
+    return {
+      season: rt.season,
+      round: playoff ? rt.round - 100 : rt.round + 1,
+      playoff,
+      players: rt.players.map((x) => {
+        const t = lg.teams.find((y) => y.id === x.teamId) ?? this.g.findTeam(x.teamId);
+        return { id: x.id, name: x.name, position: x.position, team: t ? this.teamRef(t) : { id: x.teamId, name: '?', abbrev: '?', colors: ['#888', '#fff'], isMine: false }, pir: x.pir, pts: x.pts, reb: x.reb, ast: x.ast };
+      }),
+    };
+  }
+
+  private awardDto(lg: League, kind: AwardKind, playerId: string, teamId: string, value: number, name?: string): AwardDto {
+    const p = this.g.findPlayer(playerId)?.p;
+    const t = lg.teams.find((y) => y.id === teamId) ?? this.g.findTeam(teamId);
+    return { kind, playerId, name: name ?? (p ? fullName(p) : '?'), team: t ? this.teamRef(t) : null, value };
+  }
+
+  /** Team of the round, award race and past winners of a division (default: the club's own). */
+  honours(divisionKey?: string): HonoursDto {
+    const lg = (divisionKey ? this.world.divisions.find((d) => d.league.id === divisionKey)?.league : undefined) ?? this.myLeague;
+    const rounds = (lg.roundTeams ?? []).filter((r) => r.season === lg.season);
+    const race = awardRace(lg, 3);
+    const counts = new Map<string, { teamId: string; name: string; count: number }>();
+    for (const r of rounds)
+      for (const x of r.players) {
+        const c = counts.get(x.id) ?? { teamId: x.teamId, name: x.name, count: 0 };
+        c.count += 1;
+        c.teamId = x.teamId;
+        counts.set(x.id, c);
+      }
+    const leaders = [...counts.entries()]
+      .sort((a, b) => b[1].count - a[1].count || (a[0] < b[0] ? -1 : 1))
+      .slice(0, 5)
+      .map(([id, c]) => {
+        const t = lg.teams.find((y) => y.id === c.teamId) ?? this.g.findTeam(c.teamId);
+        return { playerId: id, name: c.name, team: t ? this.teamRef(t) : null, count: c.count };
+      });
+    return {
+      division: this.divRef(lg),
+      season: lg.season,
+      rounds: rounds
+        .slice(-12)
+        .reverse()
+        .map((r) => this.roundTeamDto(lg, r)),
+      race: Object.fromEntries((['mvp', 'young', 'defender'] as AwardKind[]).map((k) => [k, race[k].map((w) => this.awardDto(lg, k, w.playerId, w.teamId, w.value))])) as HonoursDto['race'],
+      past: lg.history
+        .filter((h) => h.awards?.length)
+        .slice(-5)
+        .reverse()
+        .map((h) => ({ season: h.season, awards: (h.awards ?? []).map((a) => this.awardDto(lg, a.kind, a.playerId, a.teamId, a.value, a.name)) })),
+      leaders,
     };
   }
 
@@ -950,6 +1059,8 @@ export class ClubSession {
       tactics: team.tactics,
       rosterMin: RULES.rosterMin,
       rosterMax: RULES.rosterMax,
+      captainId: team.captainId && lg.players[team.captainId]?.teamId === team.id ? team.captainId : null,
+      squadWarnings: lg.phase === 'offseason' ? [] : this.squadWarnings(),
     };
   }
 
@@ -1027,6 +1138,12 @@ export class ClubSession {
       borrowed: this.g.loanOf(p.id)?.toTeamId === this.m.teamId,
       releaseCost: Math.round(((p.contract?.salary ?? 0) * (p.contract?.yearsLeft ?? 0) * 0.5) / 1000) * 1000,
       condition: p.teamId === this.m.teamId ? this.condition(p) : null,
+      morale: p.teamId === this.m.teamId ? Math.round(moraleOf(p)) : null,
+      isCaptain: !!owner && owner.captainId === p.id,
+      honours: {
+        rounds: p.honours && p.honours.season === lg.season ? p.honours.rounds : 0,
+        awards: [...(p.honours?.awards ?? [])].reverse(),
+      },
     };
   }
 
@@ -1723,6 +1840,16 @@ export class ClubSession {
     return { ok: true };
   }
 
+  setCaptain(playerId: string): ActionResult {
+    const lg = this.myLeague;
+    const p = typeof playerId === 'string' ? lg.players[playerId] : undefined;
+    if (!p || p.teamId !== this.m.teamId || p.status !== 'roster') return { ok: false, reason: 'gone' };
+    if (this.myTeam.captainId === p.id) return { ok: true };
+    engineSetCaptain(lg, this.myTeam, p.id);
+    this.addNews('captain', { player: fullName(p), playerId: p.id });
+    return { ok: true };
+  }
+
   autoLineup(): ActionResult {
     autoRotation(this.myLeague, this.myTeam);
     return { ok: true };
@@ -1926,6 +2053,7 @@ export const QUERY_METHODS = [
   'loans',
   'receivedHumanOffers',
   'youth',
+  'honours',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
 export const ACTION_METHODS = [
@@ -1951,6 +2079,7 @@ export const ACTION_METHODS = [
   'setPlayerTraining',
   'staffCourse',
   'setSecondTeam',
+  'setCaptain',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];

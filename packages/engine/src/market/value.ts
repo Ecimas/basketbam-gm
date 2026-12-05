@@ -69,13 +69,19 @@ export function marketFactor(p: Player, sales: readonly TransferRecord[], season
 
 export function computeMarketValue(p: Player, league: League): number {
   if (p.status === 'retired') return 0;
-  const v = baseValue(p) * formFactor(p) * contractFactor(p) * marketFactor(p, league.transfers, league.season);
+  const v = baseValue(p) * formFactor(p) * contractFactor(p) * marketFactor(p, league.transfers, league.season) * (1 + (p.buzz ?? 0));
   return Math.round(v / 1000) * 1000;
 }
 
 export function refreshMarketValues(league: League): void {
+  // Only recent paid transfers matter for comparable sales: filter once, not per player.
+  const recent = league.transfers.filter((s) => s.kind === 'transfer' && s.fee > 0 && s.valueAtSale > 0 && league.season - s.season <= 2);
+  const view = recent.length === league.transfers.length ? league : { ...league, transfers: recent };
   for (const p of Object.values(league.players)) {
     if (p.status === 'retired') continue;
-    p.marketValue = computeMarketValue(p, league);
+    const v = computeMarketValue(p, view);
+    if (v !== p.marketValue) p.valuePrev = p.marketValue;
+    else delete p.valuePrev;
+    p.marketValue = v;
   }
 }

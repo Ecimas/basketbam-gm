@@ -36,7 +36,7 @@ export function YouthPage() {
 }
 
 function asRow(p: YouthPlayerRow): PlayerRow {
-  return { ...p, salary: 0, yearsLeft: 0, marketValue: 0, listed: false, ppg: p.pts, eff: p.eff };
+  return { ...p, salary: 0, yearsLeft: 0, marketValue: 0, valueDelta: 0, listed: false, ppg: p.pts, eff: p.eff };
 }
 
 function Players({ y }: { y: YouthDto }) {

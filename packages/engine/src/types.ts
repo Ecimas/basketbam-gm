@@ -135,6 +135,41 @@ export interface Player {
   youthEff?: number[];
   /** Set to the club's id while a person sends this first-team player to play for the second team. */
   secondTeam?: string;
+  /** 0..100 how happy and confident he is (missing = 50). Moves with his games, results and the captaincy. */
+  morale?: number;
+  /** Market value before the latest value update (for the ▲▼ change). */
+  valuePrev?: number;
+  /** Extra market interest from honours (team of the round, awards); fades every round. */
+  buzz?: number;
+  /** Honours won: team of the round picks and season awards. */
+  honours?: PlayerHonours;
+}
+
+export interface PlayerHonours {
+  /** Team of the round picks this season. */
+  season: number;
+  rounds: number;
+  /** All season awards ever won. */
+  awards: { season: number; kind: AwardKind; leagueName: string }[];
+}
+
+export type AwardKind = 'mvp' | 'young' | 'defender';
+
+export interface AwardWinner {
+  kind: AwardKind;
+  playerId: string;
+  teamId: string;
+  name: string;
+  /** Score the award was decided by (PIR per game for MVP/young, defence score for defender). */
+  value: number;
+}
+
+/** Best five of one game day in a division (by PIR). */
+export interface RoundTeam {
+  season: number;
+  /** Regular-season round, or 100 + playoff day. */
+  round: number;
+  players: { id: string; teamId: string; name: string; position: Position; pir: number; pts: number; reb: number; ast: number }[];
 }
 
 export type Pace = 'slow' | 'normal' | 'fast';
@@ -211,6 +246,8 @@ export interface Team {
   chemistry?: number;
   /** Latest weekly development steps (clubs with training settings only), newest last. */
   trainingLog?: TrainingLogEntry[];
+  /** Player id of the captain. AI clubs pick one themselves. */
+  captainId?: string;
 }
 
 export interface TrainingLogEntry {
@@ -287,6 +324,8 @@ export interface SeasonSummary {
   transfers: number;
   trades: number;
   freeAgentSignings: number;
+  /** Season awards of this division (missing in older saves). */
+  awards?: AwardWinner[];
 }
 
 export interface TransferBid {
@@ -357,4 +396,8 @@ export interface League {
   youth?: { season: number; standings: Record<string, TeamRecord>; rng: RngState };
   /** Only on a merged market view across divisions: which division a club plays in. */
   divisionOf?: (teamId: string) => string;
+  /** Team of the round for this season's game days (newest last). */
+  roundTeams?: RoundTeam[];
+  /** Playoff game days played this season (numbers the playoff team of the round). */
+  playoffDay?: number;
 }

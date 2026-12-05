@@ -22,6 +22,7 @@ export { payroll, wageBudget, sponsorOffers, academyUpkeep, addExpense, addReven
 export { academyUpgradeCost } from './ai/academy.js';
 export { takeOverTeam, releaseToAi } from './league.js';
 export { efficiency } from './stats.js';
+export { CAPTAIN, BUZZ, moraleOf, captainOf, autoCaptain, setCaptain, playerEdges, pickRoundTeam, seasonAwards, awardRace } from './season/honours.js';
 export { createWorld, addTier, playWorldDay, playWorldSeason, finishWorldSeason, applyPromotionRelegation, divisionName, DEFAULT_WORLD_CONFIG } from './world.js';
 export type { World, WorldConfig, Division, Movement, WorldSeasonReport } from './world.js';
 export {

@@ -234,3 +234,36 @@ describe('second team (academy games)', () => {
     expect(c.roster().rotation.some((p) => p.id === down.id)).toBe(true);
   }, 60_000);
 });
+
+describe('captain, reminders and honours', () => {
+  it('picking a captain, injured-player reminder, team of the round news and honours page', () => {
+    const g = GameWorld.create(13, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    const r = c.roster();
+    const pick = r.rotation[1]!;
+    expect(c.setCaptain(pick.id).ok).toBe(true);
+    expect(c.roster().captainId).toBe(pick.id);
+    expect(c.overview().captain?.id).toBe(pick.id);
+    expect(c.player(pick.id)!.isCaptain).toBe(true);
+    expect(c.setCaptain('nobody').ok).toBe(false);
+
+    // An injured starter shows up as a reminder before the next game.
+    const starter = c.myLeague.players[c.myTeam.rotation[0]!]!;
+    starter.injuryGames = 3;
+    const warn = c.overview().squadWarnings;
+    expect(warn.some((w) => w.playerId === starter.id && w.starter && w.injuryGames === 3)).toBe(true);
+    starter.injuryGames = 0;
+
+    // Play days until one of our players makes the team of the round.
+    let got = false;
+    for (let i = 0; i < 12 && !got; i++) got = g.playDay().reports[a!.id]!.news.some((n) => n.kind === 'roundTeam');
+    const h = c.honours();
+    expect(h.rounds.length).toBeGreaterThan(0);
+    expect(h.rounds[0]!.players).toHaveLength(5);
+    expect(c.overview().roundTeam).not.toBeNull();
+    expect(h.race.mvp.length).toBeGreaterThan(0);
+    expect(got).toBe(true);
+  }, 60_000);
+});

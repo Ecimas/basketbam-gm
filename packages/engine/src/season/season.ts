@@ -15,6 +15,7 @@ import { fillMinimumRosters, runFreeAgency } from '../ai/freeAgency.js';
 import { refreshMarketValues } from '../market/value.js';
 import { roundCount } from './schedule.js';
 import { sortedStandings } from './standings.js';
+import { autoCaptain, fadeBuzz, pickRoundTeam, playerEdges, seasonAwards, updateMorale } from './honours.js';
 
 /** How many recent games are kept per player for form. */
 export const RECENT_GAMES = 5;
@@ -31,7 +32,10 @@ export function teamOf(league: League, id: string): Team {
 
 function matchInput(league: League, team: Team): MatchTeamInput {
   // AI clubs (and, later, inactive humans via the assistant) refresh the rotation before every game.
-  if (team.controller === 'ai') autoRotation(league, team);
+  if (team.controller === 'ai') {
+    autoRotation(league, team);
+    autoCaptain(league, team);
+  }
   const players = team.rotation
     .map((id) => league.players[id])
     .filter((p): p is Player => p !== undefined && p.teamId === team.id && p.status === 'roster' && p.injuryGames === 0 && !isSentDown(team, p));
@@ -39,7 +43,9 @@ function matchInput(league: League, team: Team): MatchTeamInput {
   for (const p of rosterOf(league, team.id)) if (p.injuryGames === 0 && !isSentDown(team, p) && !players.includes(p)) players.push(p);
   // Only the game squad is registered; the rest watch from the stands.
   players.length = Math.min(players.length, RULES.gameSquad);
-  return { team, players, tactics: team.tactics, chemistry: chemistryOf(team) };
+  const captainId = players.some((p) => p.id === team.captainId) ? team.captainId : undefined;
+  const edges = playerEdges(team, players);
+  return { team, players, tactics: team.tactics, chemistry: chemistryOf(team), ...(captainId ? { captainId } : {}), ...(edges ? { edges } : {}) };
 }
 
 export interface PlayedGame {
@@ -118,6 +124,8 @@ function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boole
     }
   }
   const margin = result.score[0] - result.score[1];
+  updateMorale(league, home, result.box[0], margin);
+  updateMorale(league, away, result.box[1], -margin);
   updateMood(home, margin > 0, margin);
   updateMood(away, margin < 0, -margin);
   return { game, result };
@@ -137,6 +145,8 @@ export function playRound(league: League): PlayedGame[] {
   const rng = rngOf(league);
   const games = league.schedule.filter((g) => !g.playoff && g.round === league.round);
   const played = games.map((g) => playGame(league, g, rng));
+  fadeBuzz(league);
+  pickRoundTeam(league, played, league.round);
   // Second teams play the same pairings with their own dice, so first-team results never change.
   playYouthRound(league, played);
   healTeams(league, games.flatMap((g) => [g.homeId, g.awayId]));
@@ -144,7 +154,8 @@ export function playRound(league: League): PlayedGame[] {
   if (league.round === league.config.midSeasonWindowRound && league.config.marketScope === 'division') midSeasonMarket(league, rng);
   league.round += 1;
   if (league.round % league.config.progressionEveryRounds === 0) weeklyDevelopment(league, rng);
-  if (league.round % 5 === 0) refreshMarketValues(league);
+  // Values follow form and honours every game day (the ▲▼ change shows the latest move).
+  refreshMarketValues(league);
   if (league.round >= roundCount(league)) startPlayoffs(league);
   return played;
 }
@@ -226,6 +237,7 @@ export function playPlayoffDay(league: League): void {
   const currentRound = Math.max(...league.playoffs.map((s) => s.round));
   const active = league.playoffs.filter((s) => s.round === currentRound && !s.winnerId);
   const need = league.config.playoffWinsNeeded;
+  const dayGames: PlayedGame[] = [];
   for (const s of active) {
     const gameNo = s.highWins + s.lowWins;
     const highHome = gameNo % 2 === 0; // games 1, 3, 5 at the higher seed
@@ -238,7 +250,9 @@ export function playPlayoffDay(league: League): void {
       result: null,
     };
     league.schedule.push(g);
-    const { result } = playGame(league, g, rng);
+    const pg = playGame(league, g, rng);
+    dayGames.push(pg);
+    const { result } = pg;
     const homeWon = result.score[0] > result.score[1];
     const highWon = homeWon === highHome;
     if (highWon) s.highWins++;
@@ -248,6 +262,9 @@ export function playPlayoffDay(league: League): void {
     healTeams(league, [s.highSeedId, s.lowSeedId]);
     recoverTeams(league, [s.highSeedId, s.lowSeedId]);
   }
+  league.playoffDay = (league.playoffDay ?? 0) + 1;
+  fadeBuzz(league);
+  pickRoundTeam(league, dayGames, 100 + league.playoffDay);
   const roundSeries = league.playoffs.filter((s) => s.round === currentRound);
   if (roundSeries.every((s) => s.winnerId)) {
     if (roundSeries.length === 1) {
@@ -313,7 +330,9 @@ export function endSeason(league: League): SeasonSummary {
     transfers: seasonTransfers.filter((t) => t.kind === 'transfer').length,
     trades: seasonTransfers.filter((t) => t.kind === 'trade').length,
     freeAgentSignings: seasonTransfers.filter((t) => t.kind === 'freeAgent').length,
+    awards: seasonAwards(league),
   };
+  league.playoffDay = 0;
   league.history.push(summary);
   for (const p of Object.values(league.players)) {
     if (p.stats.gp > 0) p.history.push({ season: league.season, teamId: p.teamId, ovr: p.ovr, stats: p.stats });

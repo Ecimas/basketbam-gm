@@ -22,7 +22,7 @@ function tone(v: number): string {
  * One player on the roster screen: only what helps pick a lineup. Rating, position and
  * where he plays now, this season's numbers per game, recent form and his key skills.
  */
-export function RosterLine({ p, onClick, right, highlight, controls, slot }: { p: RosterRow; onClick: () => void; right?: ReactNode; highlight?: boolean; controls?: boolean; slot?: Position }) {
+export function RosterLine({ p, onClick, right, highlight, controls, slot, captain }: { p: RosterRow; onClick: () => void; right?: ReactNode; highlight?: boolean; controls?: boolean; slot?: Position; captain?: boolean }) {
   const { t, num } = useI18n();
   const Tag = controls ? 'div' : 'button';
   const off = slot ? slotDistance(p.position, slot) : 0;
@@ -35,6 +35,7 @@ export function RosterLine({ p, onClick, right, highlight, controls, slot }: { p
       <div className="grow">
         <div className="name">
           {p.name}
+          {captain && <span className="cap" title={t('cap.title')} aria-label={t('cap.title')}>C</span>}
           <span className="age">{t('pl.age', { n: p.age })}</span>
           {p.form && (
             <span className={`form ${p.form}`} title={t(`ro.form.${p.form}`)} aria-label={t(`ro.form.${p.form}`)}>
@@ -79,6 +80,8 @@ export function RosterLine({ p, onClick, right, highlight, controls, slot }: { p
           <b className="num">{p.fitness} %</b>
           {p.injuryGames === 0 && p.injuryRisk >= 0.04 && <Pill tone="warn">{t('ro.risk', { pct: num(p.injuryRisk * 100, 1) })}</Pill>}
           {p.injuryGames > 0 && <Pill tone="bad">{t('ro.injured', { n: p.injuryGames })}</Pill>}
+          {p.morale >= 65 && <Pill tone="good">{t('mor.high')}</Pill>}
+          {p.morale <= 35 && <Pill tone="warn">{t('mor.low')}</Pill>}
         </div>
         {slot && off > 0 && (
           <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>

@@ -42,7 +42,10 @@ export interface NewsItem {
     | 'loanRefused'
     | 'staffHired'
     | 'sponsorSigned'
-    | 'staffCourse';
+    | 'staffCourse'
+    | 'roundTeam'
+    | 'award'
+    | 'captain';
   params: Record<string, string | number>;
 }
 
@@ -100,6 +103,64 @@ export interface Overview {
   followers: number;
   mood: number;
   news: NewsItem[];
+  /** The club's captain (null: none picked yet). */
+  captain: { id: string; name: string; morale: number; injured: boolean } | null;
+  /** Latest team of the round in the club's division. */
+  roundTeam: RoundTeamDto | null;
+  /** Reminder before the next game: injured players the lineup still counts on. */
+  squadWarnings: SquadWarning[];
+}
+
+export interface SquadWarning {
+  playerId: string;
+  name: string;
+  injuryGames: number;
+  /** In the starting five (otherwise on the registered bench). */
+  starter: boolean;
+  captain: boolean;
+}
+
+export interface RoundTeamPlayer {
+  id: string;
+  name: string;
+  position: Position;
+  team: TeamRef;
+  pir: number;
+  pts: number;
+  reb: number;
+  ast: number;
+}
+
+export interface RoundTeamDto {
+  season: number;
+  /** Regular-season round (1-based), or playoff day when `playoff`. */
+  round: number;
+  playoff: boolean;
+  /** Best first: [0] is the player of the round. */
+  players: RoundTeamPlayer[];
+}
+
+export type AwardKind = 'mvp' | 'young' | 'defender';
+
+export interface AwardDto {
+  kind: AwardKind;
+  playerId: string;
+  name: string;
+  team: TeamRef | null;
+  value: number;
+}
+
+export interface HonoursDto {
+  division: DivisionRef;
+  season: number;
+  /** This season's teams of the round, newest first. */
+  rounds: RoundTeamDto[];
+  /** Award race so far (top 3 per award). */
+  race: Record<AwardKind, AwardDto[]>;
+  /** Past seasons of this division, newest first. */
+  past: { season: number; awards: AwardDto[] }[];
+  /** Picks per player in this season's teams of the round (most first). */
+  leaders: { playerId: string; name: string; team: TeamRef | null; count: number }[];
 }
 
 export interface PlayerRow {
@@ -119,6 +180,8 @@ export interface PlayerRow {
   ppg: number;
   eff: number;
   gp: number;
+  /** Market value change at the latest update (game day): positive up, negative down. */
+  valueDelta: number;
 }
 
 /** Skill groups shown on the roster, 1-99. */
@@ -151,6 +214,8 @@ export interface RosterRow extends PlayerRow {
   fitness: number;
   /** Chance (0..1) of getting injured in his next game at his usual minutes. */
   injuryRisk: number;
+  /** Morale 0..100 (50 = neutral). */
+  morale: number;
 }
 
 export interface RosterDto {
@@ -163,6 +228,9 @@ export interface RosterDto {
   tactics: Tactics;
   rosterMin: number;
   rosterMax: number;
+  captainId: string | null;
+  /** Injured players the lineup still counts on for the next game. */
+  squadWarnings: SquadWarning[];
 }
 
 export interface PlayerReport {
@@ -211,6 +279,11 @@ export interface PlayerCard extends PlayerRow {
   sendDown: { ok: true } | { ok: false; reason: string } | null;
   /** Own players only: freshness 0..100, injury chance next game (0..1), training and this season's changes. */
   condition: PlayerCondition | null;
+  /** Own players only: morale 0..100 (50 = neutral). */
+  morale: number | null;
+  isCaptain: boolean;
+  /** Team of the round picks this season and season awards won. */
+  honours: { rounds: number; awards: { season: number; kind: AwardKind; leagueName: string }[] };
 }
 
 export interface PlayerCondition {

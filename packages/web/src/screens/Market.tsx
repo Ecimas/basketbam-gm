@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { POSITIONS } from '@basketbam/engine';
 import { useI18n } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
-import { Card, Crest, Loading, Pill, PlayerLine, TopBar } from '../ui/components';
+import { Card, Crest, Loading, Pill, PlayerLine, TopBar, ValueDelta } from '../ui/components';
 import type { MarketFilter } from '../game/dto';
 
 const FEES = [null, 100_000, 250_000, 500_000, 1_000_000, 2_000_000];
@@ -119,6 +119,9 @@ export function MarketScreen() {
                       {r.askingFee ? money(r.askingFee) : t('mk.free')}
                     </div>
                     <div className="small muted">{t('mk.wants', { salary: money(r.salaryDemand) })}</div>
+                    <div className="small muted">
+                      {t('mk.value', { value: money(r.marketValue) })} <ValueDelta d={r.valueDelta} size={11} />
+                    </div>
                   </div>
                 }
               />
