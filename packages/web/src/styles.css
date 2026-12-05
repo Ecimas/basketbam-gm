@@ -218,3 +218,26 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .scoreline { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .scoreline .tm { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-weight: 600; font-size: 13px; }
 .scoreline .big { font-family: var(--num); font-size: 40px; font-weight: 700; }
+
+/* Roster lines: stats, skills and condition for picking a lineup. */
+.row.rl { align-items: flex-start; }
+.row.rl .ovr { padding-top: 2px; }
+.row.rl .ovr span { font-weight: 700; color: var(--ink); font-size: 12px; }
+.rl .form { margin-left: 6px; font-size: 11px; vertical-align: 1px; }
+.rl .form.up { color: var(--green); }
+.rl .form.down { color: #dc2626; }
+.rl .form.flat { color: var(--faint); }
+.rl-stats { display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: 13px; margin-top: 1px; }
+.rl-stats b { color: var(--ink); font-weight: 700; }
+.skills { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-top: 6px; max-width: 330px; }
+.skills > div { background: var(--line2); border-radius: 6px; text-align: center; padding: 2px 0 1px; line-height: 1.05; }
+.skills b { display: block; font-size: 16px; }
+.skills span { font-size: 9.5px; color: var(--muted); letter-spacing: .02em; }
+.skills .hi { background: #dcfce7; }
+.skills .hi b { color: #166534; }
+.skills .lo b { color: #b91c1c; }
+.rl-cond { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.rl-cond b { font-size: 14px; }
+.slot { width: 28px; text-align: right; font-size: 16px; flex: none; padding-top: 2px; }
+.slot.warn { color: var(--amber); }
+.slot.bad { color: #dc2626; }

@@ -84,6 +84,7 @@ import type {
   Overview,
   PlayerCard,
   PlayerRow,
+  RosterRow,
   RosterDto,
   StandingRow,
   StandingsDto,
@@ -714,6 +715,42 @@ export class ClubSession {
     };
   }
 
+  private rosterRow(p: Player): RosterRow {
+    const a = p.attrs;
+    const avg = (...v: number[]) => Math.round(v.reduce((x, y) => x + y, 0) / v.length);
+    const s = p.stats;
+    const gp = s.gp;
+    const per = (v: number) => (gp ? round1(v / gp) : 0);
+    const recentEff = [...(p.recentEff ?? [])];
+    let form: RosterRow['form'] = null;
+    if (recentEff.length >= 3 && gp >= 3) {
+      const recent = recentEff.reduce((x, y) => x + y, 0) / recentEff.length;
+      const season = efficiency(s) / gp;
+      const diff = recent - season;
+      // A few points of efficiency either way is noise; beyond that it is a real hot or cold streak.
+      const band = Math.max(2, Math.abs(season) * 0.2);
+      form = diff > band ? 'up' : diff < -band ? 'down' : 'flat';
+    }
+    return {
+      ...this.row(p),
+      skills: {
+        sht: avg(a.mid, a.three, a.ft),
+        ins: avg(a.inside, a.dunk, a.strength),
+        ply: avg(a.handling, a.passing, a.offIq),
+        def: avg(a.perimDef, a.intDef, a.steal, a.block, a.defIq),
+        reb: Math.round(a.rebound),
+        sta: Math.round(a.stamina),
+      },
+      mpg: per(s.min),
+      rpg: per(s.orb + s.drb),
+      apg: per(s.ast),
+      recentEff,
+      form,
+      fitness: Math.round(fitnessOf(p)),
+      injuryRisk: Math.round(injuryRisk(this.myLeague, this.myTeam, p, this.usualMinutes(p)) * 1000) / 1000,
+    };
+  }
+
   private marketRow(p: Player, lg: League): MarketRow {
     const owner = p.teamId ? lg.teams.find((t) => t.id === p.teamId) ?? null : null;
     const d = this.world.divisions.find((x) => x.league === lg);
@@ -849,7 +886,7 @@ export class ClubSession {
     roster.sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99) || b.ovr - a.ovr);
     return {
       team: this.teamRef(team),
-      rotation: roster.map((p) => this.row(p)),
+      rotation: roster.map((p) => this.rosterRow(p)),
       academy: academyOf(lg, team.id)
         .sort((a, b) => b.ovr - a.ovr)
         .map((p) => this.row(p)),
