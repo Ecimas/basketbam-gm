@@ -37,6 +37,23 @@ import {
   teamStrength,
   wageBudget,
   withMarketView,
+  setGameObserver,
+  sponsorOffers,
+  academyUpkeep,
+  academyUpgradeCost,
+  addExpense,
+  addRevenue,
+  generateStaff,
+  STAFF_ROLES,
+  DEFAULT_TRAINING,
+  ECONOMY,
+  type PlayedGame,
+  type SponsorDeal,
+  type StaffMember,
+  type StaffRole,
+  type TrainingFocus,
+  type TrainingLoad,
+  type ScheduledGame,
   type AttributeKey,
   type League,
   type Player,
@@ -64,6 +81,18 @@ import type {
   StandingsDto,
   StarterClub,
   TeamRef,
+  BoxLine,
+  PlayEvent,
+  FixtureDto,
+  ScheduleDto,
+  GameReportDto,
+  ClubDto,
+  SponsorDto,
+  StaffDto,
+  TrainingDto,
+  StaffMarketDto,
+  HumanOfferDto,
+  LoanDto,
 } from './dto.js';
 
 export interface MyOffer {
@@ -73,6 +102,45 @@ export interface MyOffer {
   salary: number;
   years: number;
   day: number;
+  /** Loan instead of a permanent transfer. */
+  kind?: 'transfer' | 'loan';
+}
+
+/** An offer from one person's club to another person's club, waiting for the owner. */
+export interface HumanOffer {
+  id: string;
+  fromTeamId: string;
+  toTeamId: string;
+  playerId: string;
+  fee: number;
+  salary: number;
+  years: number;
+  kind: 'transfer' | 'loan';
+  day: number;
+}
+
+export interface Loan {
+  playerId: string;
+  fromTeamId: string;
+  toTeamId: string;
+  fee: number;
+  untilSeason: number;
+}
+
+/** A finished match kept for the clubs run by people. */
+export interface StoredReport {
+  gameId: string;
+  season: number;
+  round: number;
+  playoff: boolean;
+  homeId: string;
+  awayId: string;
+  score: [number, number];
+  periods: [number, number][];
+  overtimes: number;
+  attendance: number;
+  box: [BoxLine[], BoxLine[]];
+  events: PlayEvent[] | null;
 }
 
 export interface IncomingSaved {
@@ -94,6 +162,10 @@ export interface ManagerState {
   myOffers: MyOffer[];
   incoming: IncomingSaved[];
   news: NewsItem[];
+  /** Latest match reports of this club (newest last). */
+  reportIds?: string[];
+  /** Sponsor deals the person may switch to early in the season, by slot. */
+  sponsorOffers?: Record<string, SponsorDeal[]>;
 }
 
 export interface WorldSave {
@@ -104,6 +176,9 @@ export interface WorldSave {
   /** Keyed by team id. */
   managers: Record<string, ManagerState>;
   nextId: number;
+  reports?: Record<string, StoredReport>;
+  humanOffers?: HumanOffer[];
+  loans?: Loan[];
 }
 
 export interface Branding {
@@ -185,6 +260,7 @@ export class GameWorld {
     team.city = '';
     autoRotation(lg, team);
     this.save.managers[teamId] = { userId, teamId, joinedDay: this.save.day, lastActive: now, listed: [], myOffers: [], incoming: [], news: [] };
+    new ClubSession(this, this.save.managers[teamId]!).refreshSponsorOffers();
     return { ok: true };
   }
 
@@ -246,7 +322,17 @@ export class GameWorld {
       }),
     );
 
-    const played = playWorldDay(world);
+    const managed = new Set(managers.map((m) => m.teamId));
+    setGameObserver({
+      wants: (_lg, game) => managed.has(game.homeId) || managed.has(game.awayId),
+      played: (lg, pg) => this.storeReport(lg, pg),
+    });
+    let played: boolean;
+    try {
+      played = playWorldDay(world);
+    } finally {
+      setGameObserver(null);
+    }
     let seasonEnded = false;
     if (played) {
       for (const c of sessions) {
@@ -257,6 +343,15 @@ export class GameWorld {
         myGame.set(me, g?.result ? c.resultDto(lg, g.homeId === me, g.result.homeScore, g.result.awayScore, g.homeId === me ? g.awayId : g.homeId) : null);
       }
     } else {
+      // Loans end with the season: players go home before contracts and the off-season run.
+      for (const loan of s.loans ?? []) {
+        const back = this.endLoan(loan);
+        const from = s.managers[loan.fromTeamId];
+        const to = s.managers[loan.toTeamId];
+        if (back && from) new ClubSession(this, from).addNews('loanEnded', { player: back });
+        if (back && to) new ClubSession(this, to).addNews('loanEnded', { player: back });
+      }
+      s.loans = [];
       const report = finishWorldSeason(world);
       seasonEnded = true;
       for (const c of sessions) {
@@ -275,9 +370,12 @@ export class GameWorld {
         }
         c.m.listed = c.m.listed.filter((id) => now.has(id));
         if (c.myTeam.rotation.length === 0) autoRotation(c.myLeague, c.myTeam);
+        c.refreshSponsorOffers();
       }
     }
     s.day += 1;
+    // Offers between people wait three days for an answer.
+    s.humanOffers = (s.humanOffers ?? []).filter((o) => s.day - o.day <= 3 && s.managers[o.toTeamId] && s.managers[o.fromTeamId]);
 
     // Offers made before today are answered now, oldest first across all people
     // (first come, first served when two people want the same player).
@@ -293,7 +391,12 @@ export class GameWorld {
       const fromTeam = found.p.teamId ? this.findTeam(found.p.teamId) : undefined;
       let res: { ok: boolean; reason?: string };
       if (fromTeam && fromTeam.controller !== 'ai') res = { ok: false, reason: 'humanOwner' };
+      else if (o.kind === 'loan') res = this.resolveAiLoan(m.teamId, o);
       else res = withMarketView(world, (view) => resolveHumanOffer(view, m.teamId, o.playerId, { fee: o.fee, salary: o.salary, years: o.years }, this.rng()));
+      if (o.kind === 'loan') {
+        fresh.get(m.teamId)!.push(c.addNews(res.ok ? 'loanIn' : 'loanRefused', { player: name, team: fromTeam ? teamName(fromTeam) : '' }));
+        continue;
+      }
       if (res.ok) {
         fresh.get(m.teamId)!.push(c.addNews('offerAccepted', { player: name, team: fromTeam ? teamName(fromTeam) : '', fee: o.fee }));
       } else {
@@ -306,7 +409,7 @@ export class GameWorld {
       const c = new ClubSession(this, m);
       m.incoming = m.incoming.filter((o) => o.expiresDay > s.day && c.myLeague.players[o.playerId]?.teamId === m.teamId);
       const listed = new Set(m.listed);
-      const offers = withMarketView(world, (view) => aiOffersForPlayers(view, m.teamId, listed, this.rng(), 2));
+      const offers = withMarketView(world, (view) => aiOffersForPlayers(view, m.teamId, listed, this.rng(), 2)).filter((o) => !this.loanOf(o.playerId));
       for (const o of offers) {
         if (m.incoming.some((x) => x.playerId === o.playerId && x.buyerId === o.buyerId)) continue;
         m.incoming.push({ id: `i${s.nextId++}`, playerId: o.playerId, buyerId: o.buyerId, fee: o.fee, expiresDay: s.day + INCOMING_DAYS });
@@ -316,6 +419,171 @@ export class GameWorld {
     const reports: Record<string, DayReport> = {};
     for (const m of managers) reports[m.teamId] = { played, seasonEnded, news: fresh.get(m.teamId) ?? [], myGame: myGame.get(m.teamId) ?? null };
     return { played, seasonEnded, reports };
+  }
+
+  // ---------- match reports ----------
+
+  private storeReport(lg: League, pg: PlayedGame): void {
+    const s = this.save;
+    s.reports ??= {};
+    const g = pg.game;
+    const r = pg.result;
+    const nameOf = (id: string) => {
+      const p = lg.players[id] ?? this.findPlayer(id)?.p;
+      return p ? `${p.firstName[0] ?? ''}. ${p.lastName}` : '?';
+    };
+    const sides = [g.homeId, g.awayId] as const;
+    const box = sides.map((teamId, side) => {
+      const t = lg.teams.find((x) => x.id === teamId);
+      const starters = new Set((t?.rotation ?? []).slice(0, 5));
+      return Object.entries(r.box[side] ?? {})
+        .filter(([, l]) => l.min > 0)
+        .map(([pid, l]): BoxLine => {
+          const p = lg.players[pid];
+          return {
+            playerId: pid,
+            name: p ? `${p.firstName} ${p.lastName}` : '?',
+            position: p?.position ?? '',
+            starter: starters.has(pid),
+            min: Math.round(l.min),
+            pts: l.pts,
+            reb: l.orb + l.drb,
+            ast: l.ast,
+            stl: l.stl,
+            blk: l.blk,
+            tov: l.tov,
+            pf: l.pf,
+            fgm: l.fgm,
+            fga: l.fga,
+            tpm: l.tpm,
+            tpa: l.tpa,
+            ftm: l.ftm,
+            fta: l.fta,
+            eff: efficiency(l),
+          };
+        })
+        .sort((a, b) => Number(b.starter) - Number(a.starter) || b.min - a.min);
+    }) as [BoxLine[], BoxLine[]];
+    const events: PlayEvent[] = r.events
+      .filter((e) => e.type !== 'sub' || e.playerId)
+      .map((e) => ({
+        period: e.period,
+        clock: Math.round(e.clock),
+        side: e.side,
+        type: e.type,
+        ...(e.playerId ? { player: nameOf(e.playerId) } : {}),
+        ...(e.otherId ? { other: nameOf(e.otherId) } : {}),
+        ...(e.shot ? { shot: e.shot } : {}),
+        score: e.score,
+      }));
+    s.reports[g.id] = {
+      gameId: g.id,
+      season: lg.season,
+      round: g.round,
+      playoff: g.playoff,
+      homeId: g.homeId,
+      awayId: g.awayId,
+      score: r.score,
+      periods: r.periods,
+      overtimes: r.overtimes,
+      attendance: g.result?.attendance ?? 0,
+      box,
+      events,
+    };
+    for (const teamId of sides) {
+      const m = s.managers[teamId];
+      if (!m) continue;
+      m.reportIds = [...(m.reportIds ?? []).filter((id) => id !== g.id), g.id];
+    }
+    this.trimReports();
+  }
+
+  /** Keep box scores of the last 40 games per club, play-by-play of the last 6. */
+  private trimReports(): void {
+    const s = this.save;
+    const keep = new Set<string>();
+    const keepEvents = new Set<string>();
+    for (const m of Object.values(s.managers)) {
+      m.reportIds = (m.reportIds ?? []).slice(-40);
+      for (const id of m.reportIds) keep.add(id);
+      for (const id of m.reportIds.slice(-6)) keepEvents.add(id);
+    }
+    for (const id of Object.keys(s.reports ?? {})) {
+      const r = s.reports![id]!;
+      if (!keep.has(id)) delete s.reports![id];
+      else if (!keepEvents.has(id)) r.events = null;
+    }
+  }
+
+  // ---------- loans ----------
+
+  /** An AI club lends a player if he is not one of its key men and the fee is fair. */
+  aiLoanFee(p: Player): number | null {
+    if (!p.teamId || p.status !== 'roster') return null;
+    if ((this.save.loans ?? []).some((l) => l.playerId === p.id)) return null;
+    const lg = leagueOfTeam(this.world, p.teamId);
+    const owner = lg?.teams.find((t) => t.id === p.teamId);
+    if (!lg || !owner || owner.controller !== 'ai') return null;
+    const roster = rosterOf(lg, owner.id).sort((a, b) => b.ovr - a.ovr);
+    if (roster.length <= RULES.rosterMin) return null;
+    const rank = roster.findIndex((q) => q.id === p.id);
+    if (rank < 7 || p.age > 30) return null;
+    return Math.max(10_000, Math.round((p.marketValue * 0.12) / 1000) * 1000);
+  }
+
+  private resolveAiLoan(buyerId: string, o: MyOffer): { ok: boolean; reason?: string } {
+    const found = this.findPlayer(o.playerId);
+    if (!found) return { ok: false, reason: 'gone' };
+    const fee = this.aiLoanFee(found.p);
+    if (fee === null) return { ok: false, reason: 'notForSale' };
+    if (o.fee < fee) return { ok: false, reason: 'feeTooLow' };
+    return this.startLoan(buyerId, found.p, o.fee);
+  }
+
+  /** Move a player to the borrower until the end of the season. The borrower pays the fee and his wages. */
+  startLoan(toTeamId: string, p: Player, fee: number): { ok: boolean; reason?: string } {
+    const from = p.teamId ? this.findTeam(p.teamId) : undefined;
+    const to = this.findTeam(toTeamId);
+    const toLg = leagueOfTeam(this.world, toTeamId);
+    if (!from || !to || !toLg) return { ok: false, reason: 'gone' };
+    if (rosterOf(toLg, toTeamId).length >= RULES.rosterMax) return { ok: false, reason: 'rosterFull' };
+    if (to.finances.cash < fee) return { ok: false, reason: 'cash' };
+    const fromLg = leagueOfTeam(this.world, from.id);
+    if (fromLg && rosterOf(fromLg, from.id).length <= RULES.rosterMin) return { ok: false, reason: 'rosterMin' };
+    if (fee > 0) {
+      addExpense(to, 'loansIn', fee);
+      addRevenue(from, 'loansOut', fee);
+    }
+    this.save.loans = [...(this.save.loans ?? []), { playerId: p.id, fromTeamId: from.id, toTeamId, fee, untilSeason: this.world.season }];
+    this.movePlayer(p, toTeamId);
+    return { ok: true };
+  }
+
+  /** Returns the player's name if he went back. */
+  private endLoan(loan: Loan): string | null {
+    const p = this.findPlayer(loan.playerId)?.p;
+    if (!p || p.teamId !== loan.toTeamId || !this.findTeam(loan.fromTeamId)) return null;
+    this.movePlayer(p, loan.fromTeamId);
+    return `${p.firstName} ${p.lastName}`;
+  }
+
+  private movePlayer(p: Player, toTeamId: string): void {
+    const fromTeam = p.teamId ? this.findTeam(p.teamId) : undefined;
+    if (fromTeam) fromTeam.rotation = fromTeam.rotation.filter((id) => id !== p.id);
+    const fromLg = this.findPlayer(p.id)?.lg;
+    const toLg = leagueOfTeam(this.world, toTeamId);
+    p.teamId = toTeamId;
+    if (fromLg && toLg && fromLg !== toLg) {
+      delete fromLg.players[p.id];
+      toLg.players[p.id] = p;
+    }
+    const to = this.findTeam(toTeamId);
+    if (to) to.rotation = [...to.rotation.filter((id) => id !== p.id), p.id];
+    for (const m of Object.values(this.save.managers)) m.listed = m.listed.filter((id) => id !== p.id);
+  }
+
+  loanOf(playerId: string): Loan | undefined {
+    return (this.save.loans ?? []).find((l) => l.playerId === playerId);
   }
 
   // ---------- shared helpers ----------
@@ -426,9 +694,11 @@ export class ClubSession {
       team: owner ? this.teamRef(owner) : null,
       divisionTier: owner ? d?.tier ?? null : null,
       // aiAskingFee is null for clubs run by people (they are not for sale through the AI market).
-      askingFee: owner?.id === this.m.teamId ? null : aiAskingFee(lg, p),
+      askingFee: owner?.id === this.m.teamId || this.g.loanOf(p.id) ? null : aiAskingFee(lg, p),
       salaryDemand: salaryDemand(p),
-      pendingOffer: this.m.myOffers.some((o) => o.playerId === p.id),
+      pendingOffer: this.m.myOffers.some((o) => o.playerId === p.id) || this.sentHumanOffers().some((o) => o.playerId === p.id),
+      humanOwned: !!owner && owner.controller === 'human' && owner.id !== this.m.teamId,
+      onLoan: !!this.g.loanOf(p.id),
     };
   }
 
@@ -523,6 +793,13 @@ export class ClubSession {
       if (!p || !buyer) continue;
       out.push({ kind: 'incoming', id: o.id, playerId: p.id, playerName: fullName(p), teamName: teamName(buyer), fee: o.fee, expiresInDays: Math.max(0, o.expiresDay - this.g.save.day) });
     }
+    for (const o of this.g.save.humanOffers ?? []) {
+      if (o.toTeamId !== this.m.teamId) continue;
+      const p = this.g.findPlayer(o.playerId)?.p;
+      const buyer = this.g.findTeam(o.fromTeamId);
+      if (!p || !buyer) continue;
+      out.push({ kind: 'humanOffer', id: o.id, playerId: p.id, playerName: fullName(p), teamName: teamName(buyer), fee: o.fee, loan: o.kind === 'loan', expiresInDays: Math.max(0, o.day + 3 - this.g.save.day) });
+    }
     const late = lg.phase !== 'regular' || lg.round >= this.totalRounds(lg) / 2;
     if (late) {
       for (const p of rosterOf(lg, this.m.teamId)) {
@@ -592,7 +869,17 @@ export class ClubSession {
         return { season: h.season, ovr: Math.round(h.ovr), teamName: t ? teamName(t) : '—', gp: h.stats.gp, ppg: h.stats.gp ? round1(h.stats.pts / h.stats.gp) : 0 };
       }),
       isMine: p.teamId === this.m.teamId,
-      pendingOfferId: this.m.myOffers.find((o) => o.playerId === p.id)?.id ?? null,
+      pendingOfferId: this.m.myOffers.find((o) => o.playerId === p.id)?.id ?? this.sentHumanOffers().find((o) => o.playerId === p.id)?.id ?? null,
+      loan: (() => {
+        const l = this.g.loanOf(p.id);
+        if (!l) return null;
+        const a = this.g.findTeam(l.fromTeamId);
+        const b = this.g.findTeam(l.toTeamId);
+        return { fromName: a ? teamName(a) : '?', toName: b ? teamName(b) : '?', untilSeason: l.untilSeason };
+      })(),
+      loanedOut: this.g.loanOf(p.id)?.fromTeamId === this.m.teamId,
+      borrowed: this.g.loanOf(p.id)?.toTeamId === this.m.teamId,
+      releaseCost: Math.round(((p.contract?.salary ?? 0) * (p.contract?.yearsLeft ?? 0) * 0.5) / 1000) * 1000,
     };
   }
 
@@ -621,13 +908,14 @@ export class ClubSession {
     for (const c of cands) {
       if (rows.length >= 40) break;
       const r = this.marketRow(c.p, c.lg);
-      if (r.askingFee === null) continue;
-      if (f.maxFee !== null && r.askingFee > f.maxFee) continue;
+      if (r.onLoan) continue;
+      if (r.askingFee === null && !r.humanOwned) continue;
+      if (f.maxFee !== null && (r.askingFee ?? c.p.marketValue) > f.maxFee) continue;
       rows.push(r);
     }
-    const myOffers = this.m.myOffers.flatMap((o) => {
+    const myOffers = [...this.m.myOffers.map((o) => ({ ...o, toPerson: false })), ...this.sentHumanOffers().map((o) => ({ ...o, toPerson: true }))].flatMap((o) => {
       const found = this.g.findPlayer(o.playerId);
-      return found ? [{ id: o.id, player: this.marketRow(found.p, found.lg), fee: o.fee, salary: o.salary, years: o.years }] : [];
+      return found ? [{ id: o.id, player: this.marketRow(found.p, found.lg), fee: o.fee, salary: o.salary, years: o.years, kind: o.kind ?? 'transfer', toPerson: o.toPerson }] : [];
     });
     return { rows, myOffers, total: cands.length };
   }
@@ -650,6 +938,8 @@ export class ClubSession {
       wageBudget: budget,
       wageRoom: budget - pay - Math.max(0, -team.finances.cash) * 0.5,
       rosterFull: rosterOf(this.myLeague, team.id).length >= RULES.rosterMax,
+      humanOwned: this.marketRow(p, lg).humanOwned,
+      loanFee: this.g.aiLoanFee(p),
     };
   }
 
@@ -684,28 +974,394 @@ export class ClubSession {
 
   // ---------- actions ----------
 
-  submitOffer(playerId: string, fee: number, salary: number, years: number): ActionResult {
+  /**
+   * Offer for a player: to an AI club or a free agent (answered on the next game
+   * day), or to another person's club (they accept or decline). `kind` 'loan'
+   * borrows him until the end of the season: the fee goes to the owner and the
+   * borrower pays his wages.
+   */
+  submitOffer(playerId: string, fee: number, salary: number, years: number, kind: 'transfer' | 'loan' = 'transfer'): ActionResult {
     if (![fee, salary, years].every((x) => Number.isFinite(x) && x >= 0)) return { ok: false, reason: 'invalid' };
+    if (kind !== 'transfer' && kind !== 'loan') return { ok: false, reason: 'invalid' };
     const found = this.g.findPlayer(playerId);
     if (!found) return { ok: false, reason: 'gone' };
     if (found.p.teamId === this.m.teamId) return { ok: false, reason: 'own' };
-    if (this.m.myOffers.some((o) => o.playerId === playerId)) return { ok: false, reason: 'duplicate' };
+    if (this.g.loanOf(playerId)) return { ok: false, reason: 'onLoan' };
+    if (this.m.myOffers.some((o) => o.playerId === playerId) || this.sentHumanOffers().some((o) => o.playerId === playerId)) return { ok: false, reason: 'duplicate' };
     const owner = found.p.teamId ? this.g.findTeam(found.p.teamId) : undefined;
-    // Deals between two people need a person-to-person flow (later); for now only AI clubs and free agents.
-    if (owner && owner.controller !== 'ai') return { ok: false, reason: 'humanOwner' };
+    if (kind === 'loan') {
+      if (!owner || found.p.status !== 'roster') return { ok: false, reason: 'notForSale' };
+      salary = found.p.contract?.salary ?? 0;
+      years = 1;
+    }
     const lg = this.myLeague;
     // Budget checks run against the person's own division books.
     const pre = precheckOffer(withPlayer(lg, found.p), this.m.teamId, playerId, { fee, salary, years });
     if (!pre.ok) return { ok: false, reason: pre.reason };
-    const committed = this.m.myOffers.reduce((s, o) => s + o.fee, 0);
+    const committed = this.m.myOffers.reduce((s, o) => s + o.fee, 0) + this.sentHumanOffers().reduce((s, o) => s + o.fee, 0);
     if (committed + fee > this.myTeam.finances.cash) return { ok: false, reason: 'cash' };
-    this.m.myOffers.push({ id: `o${this.g.save.nextId++}`, playerId, fee: Math.round(fee), salary: Math.round(salary), years: Math.round(years), day: this.g.save.day });
+    const offer = { id: `o${this.g.save.nextId++}`, playerId, fee: Math.round(fee), salary: Math.round(salary), years: Math.round(years), day: this.g.save.day, kind };
+    if (owner && owner.controller !== 'ai') {
+      if (!this.g.save.managers[owner.id]) return { ok: false, reason: 'gone' };
+      this.g.save.humanOffers = [...(this.g.save.humanOffers ?? []), { ...offer, fromTeamId: this.m.teamId, toTeamId: owner.id }];
+      return { ok: true };
+    }
+    this.m.myOffers.push(offer);
     return { ok: true };
   }
 
   cancelOffer(id: string): ActionResult {
     this.m.myOffers = this.m.myOffers.filter((o) => o.id !== id);
+    this.g.save.humanOffers = (this.g.save.humanOffers ?? []).filter((o) => !(o.id === id && o.fromTeamId === this.m.teamId));
     return { ok: true };
+  }
+
+  sentHumanOffers(): HumanOffer[] {
+    return (this.g.save.humanOffers ?? []).filter((o) => o.fromTeamId === this.m.teamId);
+  }
+
+  /** Offers other people made for this club's players. */
+  receivedHumanOffers(): HumanOfferDto[] {
+    return (this.g.save.humanOffers ?? [])
+      .filter((o) => o.toTeamId === this.m.teamId || o.fromTeamId === this.m.teamId)
+      .flatMap((o) => {
+        const p = this.g.findPlayer(o.playerId)?.p;
+        const from = this.g.findTeam(o.fromTeamId);
+        const to = this.g.findTeam(o.toTeamId);
+        if (!p || !from || !to) return [];
+        return [
+          {
+            id: o.id,
+            player: { id: p.id, name: fullName(p), ovr: Math.round(p.ovr), age: Math.floor(p.age), position: p.position },
+            from: this.teamRef(from),
+            to: this.teamRef(to),
+            fee: o.fee,
+            salary: o.salary,
+            years: o.years,
+            kind: o.kind,
+            mine: o.fromTeamId === this.m.teamId,
+          },
+        ];
+      });
+  }
+
+  /** The owner answers another person's offer. */
+  respondHumanOffer(id: string, accept: boolean): ActionResult {
+    const s = this.g.save;
+    const o = (s.humanOffers ?? []).find((x) => x.id === id && x.toTeamId === this.m.teamId);
+    if (!o) return { ok: false, reason: 'gone' };
+    s.humanOffers = (s.humanOffers ?? []).filter((x) => x.id !== id);
+    const p = this.g.findPlayer(o.playerId)?.p;
+    const buyer = s.managers[o.fromTeamId];
+    if (!p || p.teamId !== this.m.teamId || !buyer) return { ok: false, reason: 'gone' };
+    const name = fullName(p);
+    const buyerTeam = this.g.findTeam(o.fromTeamId);
+    const buyerSession = new ClubSession(this.g, buyer);
+    if (!accept) {
+      buyerSession.addNews('dealRejected', { player: name, team: teamName(this.myTeam) });
+      return { ok: true };
+    }
+    if (p.status === 'roster' && rosterOf(this.myLeague, this.m.teamId).length <= RULES.rosterMin) {
+      s.humanOffers = [...(s.humanOffers ?? []), o];
+      return { ok: false, reason: 'rosterMin' };
+    }
+    let res: { ok: boolean; reason?: string };
+    if (o.kind === 'loan') res = this.g.startLoan(o.fromTeamId, p, o.fee);
+    else res = withMarketView(this.world, (view) => resolveHumanOffer(view, o.fromTeamId, o.playerId, { fee: o.fee, salary: o.salary, years: o.years }, this.g.rng(), { sellerAgreed: true }));
+    if (res.ok) {
+      this.m.listed = this.m.listed.filter((x) => x !== p.id);
+      this.m.incoming = this.m.incoming.filter((x) => x.playerId !== p.id);
+      s.humanOffers = (s.humanOffers ?? []).filter((x) => x.playerId !== p.id);
+      this.addNews(o.kind === 'loan' ? 'loanOut' : 'sold', { player: name, team: buyerTeam ? teamName(buyerTeam) : '?', fee: o.fee });
+      buyerSession.addNews(o.kind === 'loan' ? 'loanIn' : 'playerBought', { player: name, team: teamName(this.myTeam), fee: o.fee });
+      return { ok: true };
+    }
+    buyerSession.addNews('dealRejected', { player: name, team: teamName(this.myTeam), reason: res.reason ?? '' });
+    return { ok: false, reason: res.reason ?? 'playerRefused' };
+  }
+
+  /** Let a player go: he becomes a free agent and gets half of the rest of his contract. */
+  releasePlayer(playerId: string): ActionResult {
+    const lg = this.myLeague;
+    const p = lg.players[playerId];
+    if (!p || p.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
+    if (this.g.loanOf(p.id)) return { ok: false, reason: 'onLoan' };
+    if (p.status === 'roster' && rosterOf(lg, this.m.teamId).length <= RULES.rosterMin) return { ok: false, reason: 'rosterMin' };
+    const cost = Math.round(((p.contract?.salary ?? 0) * (p.contract?.yearsLeft ?? 0) * 0.5) / 1000) * 1000;
+    if (cost > 0) addExpense(this.myTeam, 'releases', cost);
+    const team = this.myTeam;
+    team.rotation = team.rotation.filter((id) => id !== p.id);
+    p.teamId = null;
+    p.status = 'freeAgent';
+    p.contract = null;
+    p.faRounds = 0;
+    this.m.listed = this.m.listed.filter((id) => id !== p.id);
+    this.m.incoming = this.m.incoming.filter((o) => o.playerId !== p.id);
+    this.addNews('released', { player: fullName(p), fee: cost });
+    return { ok: true };
+  }
+
+  // ---------- matches ----------
+
+  schedule(): ScheduleDto {
+    const lg = this.myLeague;
+    const me = this.m.teamId;
+    const reports = this.g.save.reports ?? {};
+    const fixtures: FixtureDto[] = lg.schedule
+      .filter((g) => g.homeId === me || g.awayId === me)
+      .map((g: ScheduledGame) => {
+        const home = g.homeId === me;
+        const opp = this.g.findTeam(home ? g.awayId : g.homeId);
+        const r = g.result;
+        const my = r ? (home ? r.homeScore : r.awayScore) : 0;
+        const op = r ? (home ? r.awayScore : r.homeScore) : 0;
+        return {
+          gameId: g.id,
+          round: g.round,
+          playoff: g.playoff,
+          home,
+          opponent: opp ? this.teamRef(opp) : { id: '?', name: '?', abbrev: '?', colors: ['#888', '#fff'], isMine: false },
+          result: r ? { my, opp: op, won: my > op } : null,
+          hasReport: !!reports[g.id],
+        };
+      });
+    return { team: this.teamRef(this.myTeam), season: lg.season, fixtures };
+  }
+
+  gameReport(gameId: string): GameReportDto | null {
+    const r = this.g.save.reports?.[gameId];
+    if (!r) return null;
+    const ref = (id: string): TeamRef => {
+      const t = this.g.findTeam(id);
+      return t ? this.teamRef(t) : { id, name: '?', abbrev: '?', colors: ['#888', '#fff'], isMine: false };
+    };
+    return {
+      gameId: r.gameId,
+      season: r.season,
+      round: r.round,
+      playoff: r.playoff,
+      home: ref(r.homeId),
+      away: ref(r.awayId),
+      score: r.score,
+      periods: r.periods,
+      overtimes: r.overtimes,
+      attendance: r.attendance,
+      box: r.box,
+      events: r.events,
+    };
+  }
+
+  // ---------- club: money, arena, academy, sponsors ----------
+
+  club(): ClubDto {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const f = team.finances;
+    const games = lg.schedule.filter((g) => g.homeId === team.id && g.result);
+    const avgAttendance = games.length ? Math.round(games.reduce((s, g) => s + (g.result?.attendance ?? 0), 0) / games.length) : 0;
+    const offers: Record<string, SponsorDto[]> = {};
+    if (this.canSwitchSponsors()) for (const [slot, list] of Object.entries(this.m.sponsorOffers ?? {})) offers[slot] = list.map(sponsorDto);
+    return {
+      team: this.teamRef(team),
+      season: lg.season,
+      round: lg.round,
+      cash: Math.round(f.cash),
+      seasonRevenue: roundAll(f.seasonRevenue),
+      seasonExpenses: roundAll(f.seasonExpenses),
+      lastSeasonRevenue: f.lastSeasonRevenue,
+      payroll: payroll(lg, team.id),
+      wageBudget: wageBudget(team),
+      ticketPrice: f.ticketPrice,
+      arenaCapacity: f.arenaCapacity,
+      avgAttendance,
+      arenaExpandSeats: ARENA_STEP,
+      arenaExpandCost: arenaExpandCost(f.arenaCapacity),
+      fans: Math.round(f.fans),
+      followers: Math.round(f.followers),
+      mood: Math.round(f.mood),
+      academyLevel: f.academyLevel,
+      academyUpgradeCost: f.academyLevel >= 10 ? null : academyUpgradeCost(f.academyLevel),
+      academyUpkeep: academyUpkeep(f.academyLevel),
+      academyUpkeepNext: academyUpkeep(Math.min(10, f.academyLevel + 1)),
+      sponsors: f.sponsors.map(sponsorDto),
+      sponsorOffers: offers,
+      chemistry: Math.round(team.chemistry ?? 50),
+    };
+  }
+
+  setTicketPrice(price: number): ActionResult {
+    if (!Number.isFinite(price)) return { ok: false, reason: 'invalid' };
+    this.myTeam.finances.ticketPrice = Math.max(5, Math.min(80, Math.round(price)));
+    return { ok: true };
+  }
+
+  expandArena(): ActionResult {
+    const f = this.myTeam.finances;
+    if (f.arenaCapacity >= ARENA_MAX) return { ok: false, reason: 'max' };
+    const cost = arenaExpandCost(f.arenaCapacity);
+    if (f.cash < cost) return { ok: false, reason: 'cash' };
+    addExpense(this.myTeam, 'arenaBuild', cost);
+    f.arenaCapacity += ARENA_STEP;
+    return { ok: true };
+  }
+
+  upgradeAcademy(): ActionResult {
+    const f = this.myTeam.finances;
+    if (f.academyLevel >= 10) return { ok: false, reason: 'max' };
+    const cost = academyUpgradeCost(f.academyLevel);
+    if (f.cash < cost) return { ok: false, reason: 'cash' };
+    addExpense(this.myTeam, 'academyUpgrade', cost);
+    f.academyLevel += 1;
+    return { ok: true };
+  }
+
+  canSwitchSponsors(): boolean {
+    const lg = this.myLeague;
+    return lg.phase === 'regular' && lg.round < SPONSOR_SWITCH_ROUNDS;
+  }
+
+  /** New alternative deals for every sponsor slot (after the season changes, or on joining). */
+  refreshSponsorOffers(): void {
+    const rng = this.g.rng();
+    const out: Record<string, SponsorDeal[]> = {};
+    for (const slot of new Set(this.myTeam.finances.sponsors.map((s) => s.slot))) out[slot] = sponsorOffers(this.myTeam, rng, slot);
+    this.m.sponsorOffers = out;
+  }
+
+  chooseSponsor(slot: string, index: number): ActionResult {
+    if (!this.canSwitchSponsors()) return { ok: false, reason: 'late' };
+    const offer = this.m.sponsorOffers?.[slot]?.[index];
+    if (!offer) return { ok: false, reason: 'gone' };
+    const list = this.myTeam.finances.sponsors;
+    const i = list.findIndex((s) => s.slot === slot);
+    if (i < 0) return { ok: false, reason: 'gone' };
+    list[i] = { ...offer };
+    delete this.m.sponsorOffers![slot];
+    this.addNews('sponsorSigned', { company: offer.company, fee: offer.fixed });
+    return { ok: true };
+  }
+
+  // ---------- training and staff ----------
+
+  training(): TrainingDto {
+    const team = this.myTeam;
+    const t = team.training ?? DEFAULT_TRAINING;
+    const staff = this.myStaff();
+    const held = new Set(staff.map((s) => s.role));
+    return {
+      load: t.load,
+      focus: t.focus,
+      facilityLevel: t.facilityLevel,
+      facilityUpgradeCost: t.facilityLevel >= 10 ? null : facilityCost(t.facilityLevel),
+      chemistry: Math.round(team.chemistry ?? 50),
+      staff: staff.map(staffDto),
+      emptyRoles: STAFF_ROLES.filter((r) => !held.has(r)),
+      staffBudgetNote: staff.reduce((s, x) => s + x.salary, 0),
+    };
+  }
+
+  setTraining(load: string, focus: string): ActionResult {
+    const loads: TrainingLoad[] = ['light', 'normal', 'hard'];
+    const focuses: TrainingFocus[] = ['balanced', 'physical', 'shooting', 'playmaking', 'defense', 'rebounding'];
+    if (!loads.includes(load as TrainingLoad) || !focuses.includes(focus as TrainingFocus)) return { ok: false, reason: 'invalid' };
+    const team = this.myTeam;
+    team.training = { ...(team.training ?? DEFAULT_TRAINING), load: load as TrainingLoad, focus: focus as TrainingFocus };
+    return { ok: true };
+  }
+
+  upgradeFacility(): ActionResult {
+    const team = this.myTeam;
+    const t = team.training ?? { ...DEFAULT_TRAINING };
+    if (t.facilityLevel >= 10) return { ok: false, reason: 'max' };
+    const cost = facilityCost(t.facilityLevel);
+    if (team.finances.cash < cost) return { ok: false, reason: 'cash' };
+    addExpense(team, 'facility', cost);
+    team.training = { ...t, facilityLevel: t.facilityLevel + 1 };
+    return { ok: true };
+  }
+
+  private myStaff(): StaffMember[] {
+    const lg = this.myLeague;
+    return (this.myTeam.staff ?? []).map((id) => lg.staff?.[id]).filter((s): s is StaffMember => !!s);
+  }
+
+  /** Candidates for a role (a fresh list each season), plus who holds it now. */
+  staffMarket(role: string): StaffMarketDto | null {
+    if (!STAFF_ROLES.includes(role as StaffRole)) return null;
+    const lg = this.myLeague;
+    lg.staff ??= {};
+    const key = `${lg.season}:${role}`;
+    const pool = (this.m as ManagerState & { staffPool?: Record<string, string[]> }).staffPool ?? {};
+    let ids = pool[key];
+    if (!ids || ids.some((id) => !lg.staff![id])) {
+      // Lower divisions attract weaker staff; better ones cost more.
+      const tier = this.divRef(lg).tier;
+      const maxTier = Math.max(...this.world.divisions.map((d) => d.tier));
+      const base = 0.3 + ((maxTier - tier) / Math.max(1, maxTier)) * 0.35;
+      const rng = this.g.rng();
+      ids = [0, 1, 2, 3].map((i) => {
+        const s = generateStaff(lg, rng, role as StaffRole, Math.min(0.95, base + i * 0.08));
+        lg.staff![s.id] = s;
+        return s.id;
+      });
+      // Drop last season's unhired candidates.
+      for (const [k, list] of Object.entries(pool)) {
+        if (k.startsWith(`${lg.season}:`)) continue;
+        for (const id of list) if (lg.staff[id] && !lg.staff[id]!.teamId) delete lg.staff[id];
+        delete pool[k];
+      }
+      pool[key] = ids;
+      (this.m as ManagerState & { staffPool?: Record<string, string[]> }).staffPool = pool;
+    }
+    const current = this.myStaff().find((s) => s.role === role) ?? null;
+    return {
+      role,
+      candidates: ids.map((id) => lg.staff![id]!).filter((s) => !s.teamId).map(staffDto),
+      current: current ? staffDto(current) : null,
+    };
+  }
+
+  hireStaff(staffId: string): ActionResult {
+    const lg = this.myLeague;
+    const s = lg.staff?.[staffId];
+    if (!s || s.teamId) return { ok: false, reason: 'gone' };
+    const team = this.myTeam;
+    // One person per role: the old one leaves with half a season's pay.
+    const old = this.myStaff().find((x) => x.role === s.role);
+    if (old) this.fireStaff(old.id);
+    const signing = Math.round(s.salary * 0.25);
+    if (team.finances.cash < signing) return { ok: false, reason: 'cash' };
+    addExpense(team, 'staffSigning', signing);
+    s.teamId = team.id;
+    s.contractYears = 2;
+    team.staff = [...(team.staff ?? []), s.id];
+    this.addNews('staffHired', { name: `${s.firstName} ${s.lastName}`, role: s.role });
+    return { ok: true };
+  }
+
+  fireStaff(staffId: string): ActionResult {
+    const lg = this.myLeague;
+    const s = lg.staff?.[staffId];
+    const team = this.myTeam;
+    if (!s || s.teamId !== team.id) return { ok: false, reason: 'gone' };
+    addExpense(team, 'staffReleases', Math.round(s.salary * 0.5));
+    s.teamId = null;
+    team.staff = (team.staff ?? []).filter((id) => id !== s.id);
+    return { ok: true };
+  }
+
+  // ---------- loans ----------
+
+  loans(): LoanDto[] {
+    return (this.g.save.loans ?? [])
+      .filter((l) => l.fromTeamId === this.m.teamId || l.toTeamId === this.m.teamId)
+      .flatMap((l) => {
+        const p = this.g.findPlayer(l.playerId)?.p;
+        const a = this.g.findTeam(l.fromTeamId);
+        const b = this.g.findTeam(l.toTeamId);
+        if (!p || !a || !b) return [];
+        return [{ playerId: p.id, name: fullName(p), from: this.teamRef(a), to: this.teamRef(b), fee: l.fee, untilSeason: l.untilSeason }];
+      });
   }
 
   respondIncoming(id: string, accept: boolean): ActionResult {
@@ -736,6 +1392,7 @@ export class ClubSession {
   toggleListed(playerId: string): ActionResult {
     const p = this.myLeague.players[playerId];
     if (!p || p.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
+    if (this.g.loanOf(p.id)) return { ok: false, reason: 'onLoan' };
     const l = this.m.listed;
     this.m.listed = l.includes(playerId) ? l.filter((x) => x !== playerId) : [...l, playerId];
     return { ok: true };
@@ -773,6 +1430,7 @@ export class ClubSession {
     const lg = this.myLeague;
     const p = lg.players[playerId];
     if (!p || p.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
+    if (this.g.loanOf(p.id)) return { ok: false, reason: 'onLoan' };
     const res = extendContract(lg, this.m.teamId, playerId, salary, Math.round(years), this.g.rng());
     if (res.ok) this.addNews('extended', { player: fullName(p), salary: Math.round(salary), years: Math.round(years) });
     else if (res.reason === 'playerRefused') this.addNews('extensionRefused', { player: fullName(p) });
@@ -791,8 +1449,49 @@ export class ClubSession {
   }
 }
 
+const ARENA_STEP = 500;
+const ARENA_MAX = 20_000;
+const SPONSOR_SWITCH_ROUNDS = 5;
+
+/** Building 500 more seats gets dearer as the arena grows. */
+function arenaExpandCost(capacity: number): number {
+  return Math.round((ARENA_STEP * 600 * (1 + capacity / 15_000)) / 1000) * 1000;
+}
+
+/** Training centre upgrade to the next level. */
+function facilityCost(level: number): number {
+  return Math.round((250_000 * Math.pow(1.45, level - 4)) / 1000) * 1000;
+}
+
+function sponsorDto(s: SponsorDeal): SponsorDto {
+  return { slot: s.slot, company: s.company, fixed: s.fixed, bonus: s.bonus, bonusGoal: s.bonusGoal, yearsLeft: s.yearsLeft };
+}
+
+function staffDto(s: StaffMember): StaffDto {
+  return { id: s.id, name: `${s.firstName} ${s.lastName}`, age: Math.floor(s.age), role: s.role, skill: s.skill, reputation: s.reputation, salary: s.salary, contractYears: s.contractYears };
+}
+
+function roundAll(r: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Math.round(v)]));
+}
+
 /** Query methods a manager may call (read-only). */
-export const QUERY_METHODS = ['overview', 'roster', 'player', 'market', 'offerQuote', 'standings', 'extension'] as const;
+export const QUERY_METHODS = [
+  'overview',
+  'roster',
+  'player',
+  'market',
+  'offerQuote',
+  'standings',
+  'extension',
+  'schedule',
+  'gameReport',
+  'club',
+  'training',
+  'staffMarket',
+  'loans',
+  'receivedHumanOffers',
+] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
 export const ACTION_METHODS = [
   'submitOffer',
@@ -804,6 +1503,16 @@ export const ACTION_METHODS = [
   'setTactics',
   'extend',
   'promoteFromAcademy',
+  'respondHumanOffer',
+  'releasePlayer',
+  'setTicketPrice',
+  'expandArena',
+  'upgradeAcademy',
+  'chooseSponsor',
+  'setTraining',
+  'upgradeFacility',
+  'hireStaff',
+  'fireStaff',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];

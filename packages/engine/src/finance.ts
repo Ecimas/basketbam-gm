@@ -141,7 +141,9 @@ export function settleSeasonFinances(league: League, team: Team, rank: number, m
   f.sponsors = f.sponsors.filter((s) => s.yearsLeft > 0);
 
   addExpense(team, 'salaries', payroll(league, team.id));
-  addExpense(team, 'staff', ECONOMY.staffCost);
+  // Clubs that hired their own staff pay those wages (plus office staff); others a flat cost.
+  const hired = (team.staff ?? []).reduce((s, id) => s + (league.staff?.[id]?.salary ?? 0), 0);
+  addExpense(team, 'staff', team.staff?.length ? hired + ECONOMY.staffCost * 0.3 : ECONOMY.staffCost);
   addExpense(team, 'academy', academyUpkeep(f.academyLevel));
   addExpense(team, 'arena', ECONOMY.arenaUpkeepPerSeat * f.arenaCapacity);
 

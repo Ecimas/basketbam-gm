@@ -18,10 +18,112 @@ describe('shared world', () => {
     // At most one of them got him, and ben (later offer) never ahead of ana if ana succeeded.
     if (day.reports[a!.id]!.news.some((n) => n.kind === 'offerAccepted')) expect(owner).toBe(a!.id);
     expect(day.reports[b!.id]!.news.filter((n) => n.kind === 'offerAccepted' && n.params.player === target!.name).length + (owner === a!.id ? 1 : 0)).toBeLessThanOrEqual(1);
-    // Players of a person's club are not on the AI market for others.
-    expect(ben.market({ ...f, scope: 'all' }).rows.some((r) => r.team?.id === a!.id)).toBe(false);
+    // Players of a person's club show as owned by a person (no AI asking fee).
+    for (const r of ben.market({ ...f, scope: 'all' }).rows.filter((r) => r.team?.id === a!.id)) {
+      expect(r.humanOwned).toBe(true);
+      expect(r.askingFee).toBeNull();
+    }
     // Leaving gives the club back to the AI.
     expect(g.leave('ana').ok).toBe(true);
     expect(g.freeClubs().some((c) => c.id === a!.id)).toBe(true);
   }, 60_000);
+});
+
+const brand = (name: string) => ({ name, abbrev: name.slice(0, 3), color: '#1D4ED8' });
+
+describe('full club features', () => {
+  it('schedule, match reports, club, training and staff', () => {
+    const g = GameWorld.create(5, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    expect(c.schedule().fixtures.length).toBeGreaterThan(10);
+    for (let i = 0; i < 3; i++) g.playDay();
+    const played = c.schedule().fixtures.filter((f) => f.result);
+    expect(played.length).toBeGreaterThan(0);
+    const rep = c.gameReport(played[played.length - 1]!.gameId)!;
+    expect(rep).not.toBeNull();
+    expect(rep.box[0].length).toBeGreaterThan(4);
+    expect(rep.box[0].reduce((s, b) => s + b.pts, 0)).toBe(rep.score[0]);
+    expect(rep.events!.length).toBeGreaterThan(50);
+
+    const club = c.club();
+    expect(c.setTicketPrice(30).ok).toBe(true);
+    expect(c.club().ticketPrice).toBe(30);
+    c.setTicketPrice(500);
+    expect(c.club().ticketPrice).toBe(80);
+    const cash = club.cash;
+    if (cash > club.arenaExpandCost) {
+      expect(c.expandArena().ok).toBe(true);
+      expect(c.club().arenaCapacity).toBe(club.arenaCapacity + club.arenaExpandSeats);
+    }
+
+    const t = c.training();
+    expect(c.setTraining('hard', t.focus).ok).toBe(true);
+    expect(c.training().load).toBe('hard');
+    const role = t.emptyRoles[0] ?? t.staff[0]!.role;
+    const mk = c.staffMarket(role)!;
+    expect(mk.candidates.length).toBeGreaterThan(0);
+    expect(c.hireStaff(mk.candidates[0]!.id).ok).toBe(true);
+    expect(c.training().staff.some((x) => x.id === mk.candidates[0]!.id)).toBe(true);
+  }, 60_000);
+
+  it('releasing a player costs half the remaining contract', () => {
+    const g = GameWorld.create(6, 2);
+    const [a] = g.freeClubs();
+    g.join('ana', a!.id, brand('Vilkai'));
+    const c = g.session(a!.id);
+    const r = c.roster();
+    const last = r.rotation[r.rotation.length - 1]!;
+    const card = c.player(last.id)!;
+    const before = c.club().cash;
+    const res = c.releasePlayer(last.id);
+    if (r.rotation.length > r.rosterMin) {
+      expect(res.ok).toBe(true);
+      expect(g.findPlayer(last.id)!.p.teamId).toBeNull();
+      expect(Math.round(before - c.club().cash)).toBe(Math.round(card.releaseCost!));
+    } else expect(res.ok).toBe(false);
+  });
+
+  it('two people trade a player; loans return after the season', () => {
+    const g = GameWorld.create(8, 2);
+    const [a, b] = g.freeClubs();
+    g.join('ana', a!.id, brand('Vilkai'));
+    g.join('ben', b!.id, brand('Ereliai'));
+    const ana = g.session(a!.id);
+    const ben = g.session(b!.id);
+    const target = ben.roster().rotation[3]!;
+    const q = ana.offerQuote(target.id)!;
+    expect(q.humanOwned).toBe(true);
+    expect(ana.submitOffer(target.id, 50_000, Math.round(q.salaryDemand * 1.1), 2)).toEqual({ ok: true });
+    expect(ana.market({ scope: 'all', position: 'any', maxAge: 40, maxFee: null, sort: 'ovr' }).myOffers.some((o) => o.toPerson)).toBe(true);
+    const d = ben.overview().decisions.find((x) => x.kind === 'humanOffer')!;
+    expect(d.playerId).toBe(target.id);
+    const res = ben.respondHumanOffer(d.id, true);
+    expect(res.ok).toBe(true);
+    expect(g.findPlayer(target.id)!.p.teamId).toBe(a!.id);
+
+    // Loan the next one (make room first).
+    const anaRot = ana.roster().rotation;
+    expect(ana.releasePlayer(anaRot[anaRot.length - 1]!.id).ok).toBe(true);
+    const loanTarget = ben.roster().rotation[4]!;
+    expect(ana.submitOffer(loanTarget.id, 20_000, 1, 1, 'loan')).toEqual({ ok: true });
+    const d2 = ben.overview().decisions.find((x) => x.kind === 'humanOffer')!;
+    expect(d2.loan).toBe(true);
+    // Ben is at the roster minimum: he can't lend until he signs someone.
+    expect(ben.respondHumanOffer(d2.id, true)).toEqual({ ok: false, reason: 'rosterMin' });
+    const fa = ben.market({ scope: 'freeAgents', position: 'any', maxAge: 40, maxFee: null, sort: 'ovr' }).rows;
+    for (const r of fa.slice(0, 3)) ben.submitOffer(r.id, 0, Math.round(r.salaryDemand * 1.5), 1);
+    g.playDay();
+    expect(ben.respondHumanOffer(d2.id, true)).toEqual({ ok: true });
+    expect(g.findPlayer(loanTarget.id)!.p.teamId).toBe(a!.id);
+    expect(ana.loans().some((l) => l.playerId === loanTarget.id)).toBe(true);
+    expect(ana.player(loanTarget.id)!.borrowed).toBe(true);
+    expect(ana.releasePlayer(loanTarget.id).ok).toBe(false);
+
+    for (let i = 0; i < 200 && g.world.season === 1; i++) g.playDay();
+    expect(g.world.season).toBe(2);
+    expect(g.findPlayer(loanTarget.id)?.p.teamId ?? b!.id).toBe(b!.id);
+    expect(ana.loans().length).toBe(0);
+  }, 180_000);
 });

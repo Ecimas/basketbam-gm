@@ -31,12 +31,22 @@ export interface NewsItem {
     | 'seasonEnd'
     | 'promoted'
     | 'relegated'
-    | 'contractEnded';
+    | 'contractEnded'
+    | 'released'
+    | 'dealAccepted'
+    | 'dealRejected'
+    | 'playerBought'
+    | 'loanIn'
+    | 'loanOut'
+    | 'loanEnded'
+    | 'loanRefused'
+    | 'staffHired'
+    | 'sponsorSigned';
   params: Record<string, string | number>;
 }
 
 export interface Decision {
-  kind: 'incoming' | 'expiring' | 'academy';
+  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer';
   id: string;
   playerId: string;
   playerName: string;
@@ -44,6 +54,8 @@ export interface Decision {
   fee?: number;
   expiresInDays?: number;
   age?: number;
+  /** humanOffer: a loan, not a transfer. */
+  loan?: boolean;
 }
 
 export interface StandingRow {
@@ -129,6 +141,13 @@ export interface PlayerCard extends PlayerRow {
   history: { season: number; ovr: number; teamName: string; gp: number; ppg: number }[];
   isMine: boolean;
   pendingOfferId: string | null;
+  /** Set while the player is on loan. */
+  loan: { fromName: string; toName: string; untilSeason: number } | null;
+  /** The person's own player who is on loan elsewhere, or a borrowed one. */
+  loanedOut: boolean;
+  borrowed: boolean;
+  /** What releasing him would cost now (half the rest of his contract). */
+  releaseCost: number;
 }
 
 export interface MarketRow extends PlayerRow {
@@ -137,6 +156,10 @@ export interface MarketRow extends PlayerRow {
   askingFee: number | null;
   salaryDemand: number;
   pendingOffer: boolean;
+  /** Owned by another person's club: offers go to that person. */
+  humanOwned: boolean;
+  /** On loan at its current club (can't be bought now). */
+  onLoan: boolean;
 }
 
 export interface MarketFilter {
@@ -158,6 +181,9 @@ export interface OfferQuoteDto {
   wageBudget: number;
   wageRoom: number;
   rosterFull: boolean;
+  humanOwned: boolean;
+  /** Loan terms the owner would accept (null: not available for loan). */
+  loanFee: number | null;
 }
 
 export interface MyOfferDto {
@@ -166,6 +192,9 @@ export interface MyOfferDto {
   fee: number;
   salary: number;
   years: number;
+  kind?: 'transfer' | 'loan';
+  /** Sent to another person (they answer it themselves). */
+  toPerson?: boolean;
 }
 
 export interface MarketDto {
@@ -222,4 +251,163 @@ export interface ServerInfo {
   managers: number;
   /** Testing: anyone may play the next game day now. */
   playNow?: boolean;
+}
+
+// ---------- matches ----------
+
+export interface FixtureDto {
+  gameId: string;
+  round: number;
+  playoff: boolean;
+  home: boolean;
+  opponent: TeamRef;
+  /** Null until played. */
+  result: { my: number; opp: number; won: boolean } | null;
+  hasReport: boolean;
+}
+
+export interface ScheduleDto {
+  team: TeamRef;
+  season: number;
+  fixtures: FixtureDto[];
+}
+
+export interface BoxLine {
+  playerId: string;
+  name: string;
+  position: string;
+  starter: boolean;
+  min: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  stl: number;
+  blk: number;
+  tov: number;
+  pf: number;
+  fgm: number;
+  fga: number;
+  tpm: number;
+  tpa: number;
+  ftm: number;
+  fta: number;
+  eff: number;
+}
+
+export interface PlayEvent {
+  period: number;
+  clock: number;
+  side: 0 | 1;
+  type: string;
+  player?: string;
+  other?: string;
+  shot?: string;
+  score: [number, number];
+}
+
+export interface GameReportDto {
+  gameId: string;
+  season: number;
+  round: number;
+  playoff: boolean;
+  home: TeamRef;
+  away: TeamRef;
+  score: [number, number];
+  periods: [number, number][];
+  overtimes: number;
+  attendance: number;
+  box: [BoxLine[], BoxLine[]];
+  /** Play-by-play (kept for the latest games only). */
+  events: PlayEvent[] | null;
+}
+
+// ---------- club, money, staff ----------
+
+export interface SponsorDto {
+  slot: string;
+  company: string;
+  fixed: number;
+  bonus: number;
+  bonusGoal: string;
+  yearsLeft: number;
+}
+
+export interface StaffDto {
+  id: string;
+  name: string;
+  age: number;
+  role: string;
+  skill: number;
+  reputation: number;
+  salary: number;
+  contractYears: number;
+}
+
+export interface ClubDto {
+  team: TeamRef;
+  season: number;
+  round: number;
+  cash: number;
+  seasonRevenue: Record<string, number>;
+  seasonExpenses: Record<string, number>;
+  lastSeasonRevenue: number;
+  payroll: number;
+  wageBudget: number;
+  ticketPrice: number;
+  arenaCapacity: number;
+  avgAttendance: number;
+  arenaExpandSeats: number;
+  arenaExpandCost: number;
+  fans: number;
+  followers: number;
+  mood: number;
+  academyLevel: number;
+  academyUpgradeCost: number | null;
+  academyUpkeep: number;
+  academyUpkeepNext: number;
+  sponsors: SponsorDto[];
+  /** Alternative deals the person may still switch to (early in the season). */
+  sponsorOffers: Record<string, SponsorDto[]>;
+  chemistry: number;
+}
+
+export interface TrainingDto {
+  load: 'light' | 'normal' | 'hard';
+  focus: string;
+  facilityLevel: number;
+  facilityUpgradeCost: number | null;
+  chemistry: number;
+  staff: StaffDto[];
+  /** Roles nobody holds: they count as an average (50) coach. */
+  emptyRoles: string[];
+  staffBudgetNote: number;
+}
+
+export interface StaffMarketDto {
+  role: string;
+  candidates: StaffDto[];
+  current: StaffDto | null;
+}
+
+// ---------- deals between people, loans ----------
+
+export interface HumanOfferDto {
+  id: string;
+  player: { id: string; name: string; ovr: number; age: number; position: string };
+  from: TeamRef;
+  to: TeamRef;
+  fee: number;
+  salary: number;
+  years: number;
+  kind: 'transfer' | 'loan';
+  mine: boolean;
+}
+
+export interface LoanDto {
+  playerId: string;
+  name: string;
+  from: TeamRef;
+  to: TeamRef;
+  fee: number;
+  untilSeason: number;
 }
