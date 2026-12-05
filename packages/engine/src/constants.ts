@@ -15,7 +15,12 @@ export const DEFAULT_LEAGUE_CONFIG: LeagueConfig = {
 };
 
 export const RULES = {
+  /** AI clubs keep at least this many first-team players. */
   rosterMin: 13,
+  /** Clubs run by people may go down to this many (short squads call up academy players). */
+  personRosterMin: 7,
+  /** Players needed on the bench sheet to play a game at all (trialists fill the rest). */
+  minFielded: 5,
   rosterMax: 15,
   /** Players registered for a game (European rules): the first healthy ones in the rotation. */
   gameSquad: 12,

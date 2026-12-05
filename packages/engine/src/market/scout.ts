@@ -1,4 +1,3 @@
-import { scoutAccuracy } from '../scouting.js';
 /**
  * Transfer scouting: the club's scout looks for players who would help the
  * team, follows them over time and writes a report with reasons, a hidden
@@ -20,6 +19,7 @@ import { contractFactor, formFactor, marketFactor } from './value.js';
 import { salaryDemand } from './contracts.js';
 import { wageRoom } from '../finance.js';
 import { efficiency } from '../stats.js';
+import { scoutAccuracy, scoutedTraits, traitThreshold } from '../scouting.js';
 
 export const SCOUT_GROUPS = ['sht', 'ins', 'ply', 'def', 'reb'] as const;
 export type ScoutGroup = (typeof SCOUT_GROUPS)[number];
@@ -113,7 +113,7 @@ export function followFactor(daysFollowed: number): number {
 export function effectiveTraitSkill(skill: number, daysFollowed: number): number {
   return skill + Math.min(20, Math.max(0, daysFollowed) * 2);
 }
-export const TRAIT_READ_SKILL = 60;
+export const TRAIT_READ_SKILL = traitThreshold(false);
 
 /**
  * What the player is really worth: the market formula with the player's real
@@ -145,8 +145,6 @@ export interface ScoutEstimate {
   traits: { key: keyof Traits; level: TraitBand }[] | null;
 }
 
-const TRAIT_KEYS: (keyof Traits)[] = ['workEthic', 'injuryProne', 'leadership', 'ambition', 'loyalty', 'composure'];
-
 /** The scout's potential range for a player of another club (the real potential is always inside). */
 export function scoutPotRange(team: Team, p: Player, skill: number, daysFollowed: number, season: number): { potLo: number; potHi: number } {
   let potLo = Math.round(p.ovr);
@@ -176,15 +174,9 @@ export function scoutEstimate(league: League, team: Team, p: Player, skill: numb
   const worth = real * (1 + seed('worth') * worthError * 0.8);
   const round = (x: number) => Math.max(5_000, Math.round(x / 5_000) * 5_000);
 
-  let traits: ScoutEstimate['traits'] = null;
-  const traitSkill = effectiveTraitSkill(skill, daysFollowed);
-  if (traitSkill >= TRAIT_READ_SKILL) {
-    const err = 0.3 * (1 - clamp(traitSkill, 0, 100) / 100);
-    traits = TRAIT_KEYS.map((key) => {
-      const v = p.traits[key] + seed(key) * err;
-      return { key, level: v < 0.33 ? 'low' : v > 0.67 ? 'high' : 'mid' };
-    });
-  }
+  // Character: the same reading as on the player page, with following counting as extra skill.
+  const read = scoutedTraits(team, p, effectiveTraitSkill(skill, daysFollowed));
+  const traits: ScoutEstimate['traits'] = read.length ? read : null;
   return {
     potLo,
     potHi,
