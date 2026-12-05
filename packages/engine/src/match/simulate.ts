@@ -1,9 +1,30 @@
-import { Rng, clamp } from '../rng.js';
+import { Rng, clamp, type RngState } from '../rng.js';
 import type { Player, Position, StatLine, Tactics, Team } from '../types.js';
 import { POSITIONS } from '../types.js';
 import { RULES } from '../constants.js';
 import { emptyStats } from '../stats.js';
 import { finishing, heightRating, offensiveRating, positionDistance } from '../ratings.js';
+
+/*
+ * Match simulation, one possession at a time.
+ *
+ * A match is a plain JSON object (LiveMatch). The server can save it after any
+ * step and resume later, so a live game can run in real time (for example one
+ * possession every few seconds) while managers watch.
+ *
+ *   const m = createLiveMatch(home, away, seed, { home: 0 });
+ *   while (!m.finished) {
+ *     const { events } = stepMatch(m);          // one possession + play-by-play
+ *     queueCommand(m, 0, { type: 'sub', outId, inId }); // from a manager watching
+ *   }
+ *   const result = finishMatch(m);
+ *
+ * Commands wait in a queue and take effect at the next stoppage (dead ball,
+ * end of a period, or a timeout). Sides that nobody controls are run by the
+ * AI coach (control: 'ai'): it handles fatigue, fouls and late-game lineups.
+ * simulateMatch() runs a whole match at once with the same code (used for
+ * AI-only games and for balance runs).
+ */
 
 export interface MatchTeamInput {
   team: Team;
@@ -12,7 +33,24 @@ export interface MatchTeamInput {
   tactics: Tactics;
 }
 
-export type MatchEventType = 'made2' | 'made3' | 'miss2' | 'miss3' | 'ft' | 'ftMiss' | 'turnover' | 'steal' | 'block' | 'oreb' | 'dreb' | 'foul' | 'sub' | 'periodEnd';
+export type MatchEventType =
+  | 'made2'
+  | 'made3'
+  | 'miss2'
+  | 'miss3'
+  | 'ft'
+  | 'ftMiss'
+  | 'turnover'
+  | 'steal'
+  | 'block'
+  | 'oreb'
+  | 'dreb'
+  | 'foul'
+  | 'sub'
+  | 'timeout'
+  | 'tactics'
+  | 'periodEnd'
+  | 'gameEnd';
 
 export interface MatchEvent {
   period: number;
@@ -40,27 +78,79 @@ export interface MatchResult {
 export interface MatchOptions {
   /** Index of home side (0 or 1) or null for neutral. */
   home?: 0 | 1 | null;
+  /** Keep every event in match.events (always returned per step anyway). */
   log?: boolean;
   /** Late-game: stars stay on the floor in close games. */
   clutch?: boolean;
 }
+
+/** Orders a manager can give while watching. All wait for the next stoppage. */
+export type MatchCommand =
+  | { type: 'sub'; outId: string; inId: string }
+  | { type: 'tactics'; tactics: Tactics }
+  | { type: 'timeout' }
+  /** 'ai' hands the bench back to the AI coach (e.g. the manager went offline). */
+  | { type: 'control'; control: SideControl };
+
+export type SideControl = 'ai' | 'manual';
 
 interface OnCourt {
   p: Player;
   stats: StatLine;
   energy: number;
   fouls: number;
+  /** Index in the roster (= rotation order). */
   rotIndex: number;
 }
 
-interface Side {
-  input: MatchTeamInput;
+export interface LiveSide {
+  teamId: string;
+  tactics: Tactics;
   /** "Form of the day": small random shooting boost or slump for the whole team. */
   form: number;
   roster: OnCourt[];
-  slots: OnCourt[]; // 5 players on court, slot i ~ POSITIONS[i]
+  /** Roster indices of the 5 players on court, slot i ~ POSITIONS[i]. */
+  slots: number[];
   teamFoulsPeriod: number;
+  /** 'ai': the AI coach subs. 'manual': only forced subs (foul-outs). */
+  control: SideControl;
+  timeoutsLeft: number;
+  pending: MatchCommand[];
 }
+
+export interface LiveMatch {
+  sides: [LiveSide, LiveSide];
+  home: 0 | 1 | null;
+  log: boolean;
+  /** Own RNG state, so a saved match resumes with the same future. */
+  rng: RngState;
+  /** 0-based; 4+ are overtimes. */
+  period: number;
+  /** Seconds left in the current period. */
+  clock: number;
+  /** True before the first possession of a period. */
+  periodStarting: boolean;
+  offense: 0 | 1;
+  firstPossession: 0 | 1;
+  score: [number, number];
+  periodStartScore: [number, number];
+  periods: [number, number][];
+  possessions: [number, number];
+  /** The last possession ended with the ball dead (made basket, foul, FTs, ball out of bounds). */
+  deadBall: boolean;
+  events: MatchEvent[];
+  finished: boolean;
+}
+
+export interface StepResult {
+  events: MatchEvent[];
+  /** Game seconds played in this step. */
+  elapsed: number;
+  finished: boolean;
+}
+
+export const TIMEOUTS_PER_GAME = 5;
+const TIMEOUT_SECONDS_REST = 60;
 
 const PACE_SECONDS: Record<Tactics['pace'], number> = { slow: 19.6, normal: 18.0, fast: 16.4 };
 
@@ -69,85 +159,246 @@ const ENERGY_RECOVER = 0.0008;
 const SUB_OUT_ENERGY = 0.8;
 const SUB_IN_ENERGY = 0.93;
 
+type Emit = (e: Omit<MatchEvent, 'score' | 'period'>) => void;
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+/** Whole match at once (AI games, balance runs). Uses the caller's RNG. */
 export function simulateMatch(a: MatchTeamInput, b: MatchTeamInput, rng: Rng, opts: MatchOptions = {}): MatchResult {
-  const sides: [Side, Side] = [makeSide(a), makeSide(b)];
-  for (const s of sides) s.form = rng.normal(0, 0.022);
-  const home = opts.home === undefined ? 0 : opts.home;
-  const score: [number, number] = [0, 0];
-  const periods: [number, number][] = [];
-  const events: MatchEvent[] = [];
-  const possessions: [number, number] = [0, 0];
-  const log = opts.log ?? false;
-  let period = 0;
-  let offense: 0 | 1 = rng.chance(0.5) ? 0 : 1;
-  const firstPossession = offense;
+  const m = initMatch(a, b, rng, { state: 0 }, opts);
+  while (!m.finished) stepWith(m, rng);
+  return finishMatch(m);
+}
 
-  const emit = (e: Omit<MatchEvent, 'score' | 'period'>) => {
-    if (log) events.push({ ...e, period: period + 1, score: [score[0], score[1]] });
+/** A match to be played step by step, with its own seeded RNG. */
+export function createLiveMatch(a: MatchTeamInput, b: MatchTeamInput, seed: number, opts: MatchOptions = {}): LiveMatch {
+  const state: RngState = { state: seed >>> 0 };
+  return initMatch(a, b, new Rng(state), state, opts);
+}
+
+/** Plays one possession (with any due commands and AI subs before it). */
+export function stepMatch(m: LiveMatch): StepResult {
+  return stepWith(m, new Rng(m.rng));
+}
+
+/**
+ * Queue a manager's command. Returns an error text if it can never be valid
+ * (unknown player, no timeouts left); otherwise null.
+ */
+export function queueCommand(m: LiveMatch, side: 0 | 1, cmd: MatchCommand): string | null {
+  if (m.finished) return 'Rungtynės baigtos';
+  const s = m.sides[side];
+  if (cmd.type === 'sub') {
+    const out = s.roster.find((oc) => oc.p.id === cmd.outId);
+    const inn = s.roster.find((oc) => oc.p.id === cmd.inId);
+    if (!out || !inn) return 'Nežinomas žaidėjas';
+    if (inn.fouls >= RULES.foulOut) return 'Žaidėjas išnaudojo pražangas';
+  }
+  if (cmd.type === 'timeout') {
+    const queued = s.pending.filter((c) => c.type === 'timeout').length;
+    if (s.timeoutsLeft - queued <= 0) return 'Neliko minutės pertraukėlių';
+  }
+  // A new control or tactics order replaces an older queued one.
+  if (cmd.type === 'tactics' || cmd.type === 'control') s.pending = s.pending.filter((c) => c.type !== cmd.type);
+  if (cmd.type === 'control') {
+    // Control is not a play on the court: it applies at once.
+    s.control = cmd.control;
+    return null;
+  }
+  s.pending.push(cmd);
+  return null;
+}
+
+/** Box score and totals. Does not change the match. */
+export function finishMatch(m: LiveMatch): MatchResult {
+  const box: [Record<string, StatLine>, Record<string, StatLine>] = [{}, {}];
+  m.sides.forEach((s, i) => {
+    for (const oc of s.roster) {
+      const st = { ...oc.stats };
+      if (st.min > 0) {
+        st.min = Math.round(st.min / 6) / 10; // seconds -> minutes, 0.1 precision
+        st.gp = 1;
+      }
+      box[i as 0 | 1][oc.p.id] = st;
+    }
+  });
+  return {
+    score: [m.score[0], m.score[1]],
+    periods: m.periods.map((p) => [p[0], p[1]] as [number, number]),
+    overtimes: Math.max(0, m.period - 4),
+    box,
+    possessions: [m.possessions[0], m.possessions[1]],
+    events: m.events,
   };
+}
 
-  while (true) {
-    const isOt = period >= 4;
-    let clock: number = isOt ? RULES.overtimeSeconds : RULES.quarterSeconds;
-    const before: [number, number] = [score[0], score[1]];
+/** Player ids on court for a side, slot order PG..C. */
+export function onCourtIds(m: LiveMatch, side: 0 | 1): string[] {
+  const s = m.sides[side];
+  return s.slots.map((i) => (s.roster[i] as OnCourt).p.id);
+}
+
+/** Energy 0.3..1 and fouls per player, for the live view. */
+export function playerCondition(m: LiveMatch, side: 0 | 1): { id: string; energy: number; fouls: number; onCourt: boolean }[] {
+  const s = m.sides[side];
+  return s.roster.map((oc) => ({ id: oc.p.id, energy: oc.energy, fouls: oc.fouls, onCourt: s.slots.includes(oc.rotIndex) }));
+}
+
+// ---------------------------------------------------------------------------
+// Match flow
+// ---------------------------------------------------------------------------
+
+function initMatch(a: MatchTeamInput, b: MatchTeamInput, rng: Rng, rngState: RngState, opts: MatchOptions): LiveMatch {
+  const sides: [LiveSide, LiveSide] = [makeSide(a), makeSide(b)];
+  for (const s of sides) s.form = rng.normal(0, 0.022);
+  const first: 0 | 1 = rng.chance(0.5) ? 0 : 1;
+  return {
+    sides,
+    home: opts.home === undefined ? 0 : opts.home,
+    log: opts.log ?? false,
+    rng: rngState,
+    period: 0,
+    clock: RULES.quarterSeconds,
+    periodStarting: true,
+    offense: first,
+    firstPossession: first,
+    score: [0, 0],
+    periodStartScore: [0, 0],
+    periods: [],
+    possessions: [0, 0],
+    deadBall: true,
+    events: [],
+    finished: false,
+  };
+}
+
+function makeSide(input: MatchTeamInput): LiveSide {
+  const roster = input.players.map((p, i) => ({ p, stats: emptyStats(), energy: 1, fouls: 0, rotIndex: i }));
+  const slots = roster.slice(0, 5).map((oc) => oc.rotIndex);
+  for (const i of slots) (roster[i] as OnCourt).stats.gs = 1;
+  return {
+    teamId: input.team.id,
+    tactics: { ...input.tactics },
+    roster,
+    slots,
+    teamFoulsPeriod: 0,
+    form: 0,
+    control: 'ai',
+    timeoutsLeft: TIMEOUTS_PER_GAME,
+    pending: [],
+  };
+}
+
+function stepWith(m: LiveMatch, rng: Rng): StepResult {
+  if (m.finished) return { events: [], elapsed: 0, finished: true };
+  const stepEvents: MatchEvent[] = [];
+  const emit: Emit = (e) => {
+    const ev = { ...e, period: m.period + 1, score: [m.score[0], m.score[1]] as [number, number] };
+    stepEvents.push(ev);
+    if (m.log) m.events.push(ev);
+  };
+  const sides = m.sides;
+
+  if (m.periodStarting) {
+    m.clock = m.period >= 4 ? RULES.overtimeSeconds : RULES.quarterSeconds;
+    m.periodStartScore = [m.score[0], m.score[1]];
     sides[0].teamFoulsPeriod = 0;
     sides[1].teamFoulsPeriod = 0;
     // Alternate first possession by quarter.
-    offense = (period % 2 === 0 ? firstPossession : 1 - firstPossession) as 0 | 1;
-
-    while (clock > 0) {
-      const late = period >= 3 && clock < 240 && Math.abs(score[0] - score[1]) <= 10;
-      for (const s of sides) substitutions(s, late, emit, clock);
-
-      const off = sides[offense];
-      const def = sides[1 - offense] as Side;
-      const meanLen = (PACE_SECONDS[off.input.tactics.pace] + PACE_SECONDS[def.input.tactics.pace]) / 2;
-      let length = clamp(rng.normal(meanLen, 4.5), 4, 24);
-      if (clock < 24 && clock - length < 0) length = clock;
-      const elapsed = Math.min(length, clock);
-      clock -= elapsed;
-      possessions[offense] += 1;
-
-      const pts = runPossession(off, def, offense, rng, home === offense, emit, clock, late);
-      score[offense] += pts;
-      for (const oc of off.slots) oc.stats.pm += pts;
-      for (const oc of def.slots) oc.stats.pm -= pts;
-
-      // Time and fatigue.
-      for (const s of sides) tick(s, elapsed);
-      offense = (1 - offense) as 0 | 1;
-    }
-    periods.push([score[0] - before[0], score[1] - before[1]]);
-    emit({ side: 0, type: 'periodEnd', clock: 0 });
-    period += 1;
-    if (period >= 4 && score[0] !== score[1]) break;
-    if (period >= 12) break; // safety net; practically unreachable
+    m.offense = (m.period % 2 === 0 ? m.firstPossession : 1 - m.firstPossession) as 0 | 1;
+    m.periodStarting = false;
+    m.deadBall = true;
   }
 
-  const box: [Record<string, StatLine>, Record<string, StatLine>] = [{}, {}];
-  sides.forEach((s, i) => {
-    for (const oc of s.roster) {
-      if (oc.stats.min > 0) {
-        oc.stats.min = Math.round(oc.stats.min / 6) / 10; // seconds -> minutes, 0.1 precision
-        oc.stats.gp = 1;
-      }
-      box[i as 0 | 1][oc.p.id] = oc.stats;
+  // Managers' orders: at a dead ball everything queued applies; a timeout can
+  // also be called by the team that has the ball.
+  handleCommands(m, emit);
+
+  const late = m.period >= 3 && m.clock < 240 && Math.abs(m.score[0] - m.score[1]) <= 10;
+  sides.forEach((s, i) => substitutions(s, i as 0 | 1, late, emit, m.clock));
+
+  const offense = m.offense;
+  const off = sides[offense];
+  const def = sides[1 - offense] as LiveSide;
+  const meanLen = (PACE_SECONDS[off.tactics.pace] + PACE_SECONDS[def.tactics.pace]) / 2;
+  let length = clamp(rng.normal(meanLen, 4.5), 4, 24);
+  if (m.clock < 24 && m.clock - length < 0) length = m.clock;
+  const elapsed = Math.min(length, m.clock);
+  m.clock -= elapsed;
+  m.possessions[offense] += 1;
+
+  const outcome = runPossession(off, def, offense, rng, m.home === offense, emit, m.clock, late);
+  const pts = outcome.points;
+  m.score[offense] += pts;
+  for (const oc of court(off)) oc.stats.pm += pts;
+  for (const oc of court(def)) oc.stats.pm -= pts;
+  m.deadBall = outcome.dead;
+
+  for (const s of sides) tick(s, elapsed);
+  m.offense = (1 - offense) as 0 | 1;
+
+  if (m.clock <= 0) {
+    m.periods.push([m.score[0] - m.periodStartScore[0], m.score[1] - m.periodStartScore[1]]);
+    emit({ side: 0, type: 'periodEnd', clock: 0 });
+    m.period += 1;
+    m.periodStarting = true;
+    m.deadBall = true;
+    if ((m.period >= 4 && m.score[0] !== m.score[1]) || m.period >= 12) {
+      m.finished = true;
+      emit({ side: m.score[0] > m.score[1] ? 0 : 1, type: 'gameEnd', clock: 0 });
     }
-  });
-  return { score, periods, overtimes: Math.max(0, period - 4), box, possessions, events };
+  }
+  return { events: stepEvents, elapsed, finished: m.finished };
 }
 
-function makeSide(input: MatchTeamInput): Side {
-  const roster = input.players.map((p, i) => ({ p, stats: emptyStats(), energy: 1, fouls: 0, rotIndex: i }));
-  const slots = roster.slice(0, 5);
-  for (const s of slots) s.stats.gs = 1;
-  return { input, roster, slots, teamFoulsPeriod: 0, form: 0 };
+function handleCommands(m: LiveMatch, emit: Emit): void {
+  let stoppage = m.deadBall;
+  // Timeouts first: one creates a stoppage for both teams.
+  for (const side of [0, 1] as const) {
+    const s = m.sides[side];
+    const idx = s.pending.findIndex((c) => c.type === 'timeout');
+    if (idx < 0) continue;
+    if (!(stoppage || m.offense === side)) continue;
+    s.pending.splice(idx, 1);
+    if (s.timeoutsLeft <= 0) continue;
+    s.timeoutsLeft -= 1;
+    stoppage = true;
+    emit({ side, type: 'timeout', clock: m.clock });
+    for (const t of m.sides) for (const oc of t.roster) oc.energy = Math.min(1, oc.energy + ENERGY_RECOVER * TIMEOUT_SECONDS_REST);
+  }
+  if (!stoppage) return;
+  for (const side of [0, 1] as const) {
+    const s = m.sides[side];
+    const keep: MatchCommand[] = [];
+    for (const cmd of s.pending) {
+      if (cmd.type === 'tactics') {
+        s.tactics = { ...cmd.tactics };
+        emit({ side, type: 'tactics', clock: m.clock });
+      } else if (cmd.type === 'sub') {
+        const out = s.roster.find((oc) => oc.p.id === cmd.outId);
+        const inn = s.roster.find((oc) => oc.p.id === cmd.inId);
+        if (!out || !inn) continue;
+        const slot = s.slots.indexOf(out.rotIndex);
+        if (slot < 0 || s.slots.includes(inn.rotIndex) || inn.fouls >= RULES.foulOut) continue; // no longer valid
+        s.control = 'manual';
+        swap(s, side, slot, inn, emit, m.clock);
+      } else if (cmd.type === 'timeout') {
+        keep.push(cmd);
+      }
+    }
+    s.pending = keep;
+  }
 }
 
-function tick(s: Side, seconds: number): void {
-  const onCourt = new Set(s.slots);
+function court(s: LiveSide): OnCourt[] {
+  return s.slots.map((i) => s.roster[i] as OnCourt);
+}
+
+function tick(s: LiveSide, seconds: number): void {
   for (const oc of s.roster) {
-    if (onCourt.has(oc)) {
+    if (s.slots.includes(oc.rotIndex)) {
       oc.stats.min += seconds;
       const drain = ENERGY_DRAIN * (1.35 - oc.p.attrs.stamina / 100);
       oc.energy = Math.max(0.3, oc.energy - drain * seconds);
@@ -157,16 +408,27 @@ function tick(s: Side, seconds: number): void {
   }
 }
 
-function available(s: Side, oc: OnCourt): boolean {
-  return oc.fouls < RULES.foulOut && !s.slots.includes(oc);
+function available(s: LiveSide, oc: OnCourt): boolean {
+  return oc.fouls < RULES.foulOut && !s.slots.includes(oc.rotIndex);
 }
 
-function substitutions(s: Side, late: boolean, emit: (e: Omit<MatchEvent, 'score' | 'period'>) => void, clock: number): void {
+function substitutions(s: LiveSide, side: 0 | 1, late: boolean, emit: Emit, clock: number): void {
   const rotationLimit = Math.max(RULES.rotationSize, 0);
   for (let i = 0; i < 5; i++) {
-    const cur = s.slots[i] as OnCourt;
+    const cur = s.roster[s.slots[i] as number] as OnCourt;
     const slotPos = POSITIONS[i] as Position;
     const fouledOut = cur.fouls >= RULES.foulOut;
+
+    if (s.control === 'manual') {
+      // The manager decides; only a fouled-out player must leave.
+      if (fouledOut) {
+        const any = s.roster.filter((oc) => available(s, oc));
+        any.sort((x, y) => subScore(y, slotPos) - subScore(x, slotPos));
+        if (any.length > 0) swap(s, side, i, any[0] as OnCourt, emit, clock);
+      }
+      continue;
+    }
+
     const tired = cur.energy < (late ? 0.55 : SUB_OUT_ENERGY);
     // Foul trouble: sit starters with 4 fouls until late.
     const foulTrouble = !late && cur.fouls >= 4 && cur.rotIndex < 5;
@@ -176,7 +438,7 @@ function substitutions(s: Side, late: boolean, emit: (e: Omit<MatchEvent, 'score
       (oc) => available(s, oc) && oc.rotIndex < cur.rotIndex && oc.energy >= (late ? 0.75 : 0.95) && positionDistance(oc.p.position, slotPos) <= 1 && !(oc.fouls >= 4 && !late && oc.rotIndex < 5),
     );
     if (better && !fouledOut && !tired) {
-      swap(s, i, better, emit, clock);
+      swap(s, side, i, better, emit, clock);
       continue;
     }
     if (!fouledOut && !tired && !foulTrouble) continue;
@@ -187,12 +449,12 @@ function substitutions(s: Side, late: boolean, emit: (e: Omit<MatchEvent, 'score
     if (candidates.length === 0) {
       if (fouledOut) {
         const any = s.roster.filter((oc) => available(s, oc));
-        if (any.length > 0) swap(s, i, any[0] as OnCourt, emit, clock);
+        if (any.length > 0) swap(s, side, i, any[0] as OnCourt, emit, clock);
       }
       continue;
     }
     candidates.sort((x, y) => subScore(y, slotPos) - subScore(x, slotPos));
-    swap(s, i, candidates[0] as OnCourt, emit, clock);
+    swap(s, side, i, candidates[0] as OnCourt, emit, clock);
   }
 }
 
@@ -200,11 +462,15 @@ function subScore(oc: OnCourt, pos: Position): number {
   return oc.p.ovr - positionDistance(oc.p.position, pos) * 6 - oc.rotIndex * 0.8 + oc.energy * 10;
 }
 
-function swap(s: Side, slot: number, incoming: OnCourt, emit: (e: Omit<MatchEvent, 'score' | 'period'>) => void, clock: number): void {
-  const out = s.slots[slot] as OnCourt;
-  s.slots[slot] = incoming;
-  emit({ side: 0, type: 'sub', playerId: incoming.p.id, otherId: out.p.id, clock });
+function swap(s: LiveSide, side: 0 | 1, slot: number, incoming: OnCourt, emit: Emit, clock: number): void {
+  const out = s.roster[s.slots[slot] as number] as OnCourt;
+  s.slots[slot] = incoming.rotIndex;
+  emit({ side, type: 'sub', playerId: incoming.p.id, otherId: out.p.id, clock });
 }
+
+// ---------------------------------------------------------------------------
+// One possession
+// ---------------------------------------------------------------------------
 
 function avgAttr(players: OnCourt[], f: (p: Player) => number): number {
   return players.reduce((sum, oc) => sum + f(oc.p), 0) / players.length;
@@ -215,20 +481,17 @@ function fatigueF(oc: OnCourt): number {
   return 0.86 + 0.14 * oc.energy;
 }
 
-function runPossession(
-  off: Side,
-  def: Side,
-  sideIdx: 0 | 1,
-  rng: Rng,
-  isHome: boolean,
-  emit: (e: Omit<MatchEvent, 'score' | 'period'>) => void,
-  clock: number,
-  clutch: boolean,
-): number {
-  const O = off.slots;
-  const D = def.slots;
-  const offT = off.input.tactics;
-  const defT = def.input.tactics;
+interface PossessionOutcome {
+  points: number;
+  /** Ball dead afterwards (a stoppage where orders can take effect). */
+  dead: boolean;
+}
+
+function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, isHome: boolean, emit: Emit, clock: number, clutch: boolean): PossessionOutcome {
+  const O = court(off);
+  const D = court(def);
+  const offT = off.tactics;
+  const defT = def.tactics;
 
   // 1) Turnover?
   const handle = avgAttr(O, (p) => (p.attrs.handling + p.attrs.passing + p.attrs.offIq) / 3);
@@ -243,10 +506,10 @@ function runPossession(
       const stealer = rng.weighted(D, (oc) => Math.pow(oc.p.attrs.steal, 2));
       stealer.stats.stl += 1;
       emit({ side: (1 - sideIdx) as 0 | 1, type: 'steal', playerId: stealer.p.id, otherId: loser.p.id, clock });
-    } else {
-      emit({ side: sideIdx, type: 'turnover', playerId: loser.p.id, clock });
+      return { points: 0, dead: false };
     }
-    return 0;
+    emit({ side: sideIdx, type: 'turnover', playerId: loser.p.id, clock });
+    return { points: 0, dead: true };
   }
 
   // 2) Non-shooting defensive foul before the shot.
@@ -258,12 +521,12 @@ function runPossession(
     emit({ side: (1 - sideIdx) as 0 | 1, type: 'foul', playerId: fouler.p.id, clock });
     if (def.teamFoulsPeriod > RULES.bonusFouls) {
       const shooter = rng.weighted(O, (oc) => oc.p.attrs.handling + oc.p.attrs.ft);
-      return freeThrows(shooter, 2, rng, sideIdx, emit, clock, off, def);
+      return { points: freeThrows(shooter, 2, rng, sideIdx, emit, clock, O, D), dead: true };
     }
   }
 
   // 3) Shot attempts (offensive rebounds keep the possession alive).
-  let points = 0;
+  const points = 0;
   for (let attempt = 0; attempt < 4; attempt++) {
     const shooter = rng.weighted(O, (oc) => usage(oc));
     const type = chooseShot(shooter.p, offT, rng);
@@ -319,15 +582,15 @@ function runPossession(
       const made = rng.chance(p * 0.55);
       if (made) {
         recordMake(shooter, type, value, assisted ? passer : null, sideIdx, emit, clock);
-        return points + value + freeThrows(shooter, 1, rng, sideIdx, emit, clock, off, def, true);
+        return { points: points + value + freeThrows(shooter, 1, rng, sideIdx, emit, clock, O, D), dead: true };
       }
       // A missed shot on a foul does not count as a field-goal attempt.
-      return points + freeThrows(shooter, value, rng, sideIdx, emit, clock, off, def);
+      return { points: points + freeThrows(shooter, value, rng, sideIdx, emit, clock, O, D), dead: true };
     }
 
     if (rng.chance(p)) {
       recordMake(shooter, type, value, assisted ? passer : null, sideIdx, emit, clock);
-      return points + value;
+      return { points: points + value, dead: true };
     }
     shooter.stats.fga += 1;
     if (type === 'three') shooter.stats.tpa += 1;
@@ -338,9 +601,10 @@ function runPossession(
       emit({ side: (1 - sideIdx) as 0 | 1, type: 'block', playerId: blocker.p.id, otherId: shooter.p.id, clock });
     }
     emit({ side: sideIdx, type: value === 3 ? 'miss3' : 'miss2', playerId: shooter.p.id, shot: type, clock });
-    if (!rebound(off, def, sideIdx, rng, emit, clock, type === 'three' ? 0.92 : 1)) return points;
+    if (!rebound(O, D, sideIdx, rng, emit, clock, type === 'three' ? 0.92 : 1)) return { points, dead: false };
   }
-  return points;
+  // Four offensive rebounds in a row: the possession ends with a held ball.
+  return { points, dead: true };
 }
 
 function reboundPower(p: Player): number {
@@ -367,15 +631,7 @@ function chooseShot(p: Player, t: Tactics, rng: Rng): ShotType {
   return i === 0 ? 'three' : i === 1 ? 'mid' : 'inside';
 }
 
-function recordMake(
-  shooter: OnCourt,
-  type: ShotType,
-  value: number,
-  passer: OnCourt | null,
-  sideIdx: 0 | 1,
-  emit: (e: Omit<MatchEvent, 'score' | 'period'>) => void,
-  clock: number,
-): void {
+function recordMake(shooter: OnCourt, type: ShotType, value: number, passer: OnCourt | null, sideIdx: 0 | 1, emit: Emit, clock: number): void {
   shooter.stats.fga += 1;
   shooter.stats.fgm += 1;
   if (type === 'three') {
@@ -387,17 +643,7 @@ function recordMake(
   emit({ side: sideIdx, type: value === 3 ? 'made3' : 'made2', playerId: shooter.p.id, otherId: passer?.p.id, shot: type, clock });
 }
 
-function freeThrows(
-  shooter: OnCourt,
-  n: number,
-  rng: Rng,
-  sideIdx: 0 | 1,
-  emit: (e: Omit<MatchEvent, 'score' | 'period'>) => void,
-  clock: number,
-  off: Side,
-  def: Side,
-  andOne = false,
-): number {
+function freeThrows(shooter: OnCourt, n: number, rng: Rng, sideIdx: 0 | 1, emit: Emit, clock: number, O: OnCourt[], D: OnCourt[]): number {
   let pts = 0;
   const p = clamp(0.4 + shooter.p.attrs.ft * 0.0058, 0.4, 0.92);
   let lastMade = true;
@@ -413,33 +659,24 @@ function freeThrows(
   }
   if (!lastMade) {
     // Rebound on missed last free throw; offence rarely gets it, and play stops there either way.
-    rebound(off, def, sideIdx, rng, emit, clock, 0.45);
+    rebound(O, D, sideIdx, rng, emit, clock, 0.45);
   }
-  void andOne;
   return pts;
 }
 
 /** Returns true if the offence got the rebound. */
-function rebound(
-  off: Side,
-  def: Side,
-  sideIdx: 0 | 1,
-  rng: Rng,
-  emit: (e: Omit<MatchEvent, 'score' | 'period'>) => void,
-  clock: number,
-  offFactor: number,
-): boolean {
+function rebound(O: OnCourt[], D: OnCourt[], sideIdx: 0 | 1, rng: Rng, emit: Emit, clock: number, offFactor: number): boolean {
   // One rebounding attribute; it counts a little less on the offensive glass.
-  const orb = avgAttr(off.slots, (p) => reboundPower(p) * 0.92);
-  const drb = avgAttr(def.slots, (p) => reboundPower(p));
+  const orb = avgAttr(O, (p) => reboundPower(p) * 0.92);
+  const drb = avgAttr(D, (p) => reboundPower(p));
   const pOff = clamp((0.27 + (orb - drb) * 0.005) * offFactor, 0.08, 0.42);
   if (rng.chance(pOff)) {
-    const r = rng.weighted(off.slots, (oc) => Math.pow(Math.max(5, reboundPower(oc.p)), 2));
+    const r = rng.weighted(O, (oc) => Math.pow(Math.max(5, reboundPower(oc.p)), 2));
     r.stats.orb += 1;
     emit({ side: sideIdx, type: 'oreb', playerId: r.p.id, clock });
     return true;
   }
-  const r = rng.weighted(def.slots, (oc) => Math.pow(Math.max(5, reboundPower(oc.p)), 2));
+  const r = rng.weighted(D, (oc) => Math.pow(Math.max(5, reboundPower(oc.p)), 2));
   r.stats.drb += 1;
   emit({ side: (1 - sideIdx) as 0 | 1, type: 'dreb', playerId: r.p.id, clock });
   return false;

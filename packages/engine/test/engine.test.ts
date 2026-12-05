@@ -3,6 +3,13 @@ import {
   Rng,
   generateLeague,
   simulateMatch,
+  createLiveMatch,
+  stepMatch,
+  queueCommand,
+  finishMatch,
+  onCourtIds,
+  playerCondition,
+  type LiveMatch,
   playToSeasonEnd,
   runOffseason,
   rosterOf,
@@ -115,6 +122,108 @@ describe('match simulation', () => {
       if (r.score[0] > r.score[1]) wins++;
     }
     expect(wins).toBeGreaterThan(32);
+  });
+});
+
+describe('live match', () => {
+  const lg = smallLeague(5);
+  const input = (i: number) => {
+    const t = lg.teams[i]!;
+    return { team: t, players: t.rotation.map((id) => lg.players[id]!), tactics: t.tactics };
+  };
+
+  it('can be saved as JSON after every possession and resumes identically', () => {
+    const a = createLiveMatch(input(0), input(1), 1234, { home: 0 });
+    let b: LiveMatch = createLiveMatch(input(0), input(1), 1234, { home: 0 });
+    let steps = 0;
+    while (!a.finished) {
+      stepMatch(a);
+      b = JSON.parse(JSON.stringify(b)) as LiveMatch;
+      stepMatch(b);
+      steps++;
+    }
+    expect(b.finished).toBe(true);
+    expect(finishMatch(b)).toEqual(finishMatch(a));
+    expect(steps).toBeGreaterThan(120);
+  });
+
+  it('play-by-play per step adds up to the score', () => {
+    const m = createLiveMatch(input(2), input(3), 99, { home: 0 });
+    const pts: [number, number] = [0, 0];
+    let periods = 0;
+    while (!m.finished) {
+      const { events, elapsed } = stepMatch(m);
+      expect(elapsed).toBeGreaterThanOrEqual(0);
+      for (const e of events) {
+        if (e.type === 'made2') pts[e.side] += 2;
+        if (e.type === 'made3') pts[e.side] += 3;
+        if (e.type === 'ft') pts[e.side] += 1;
+        if (e.type === 'periodEnd') periods++;
+      }
+    }
+    expect(pts).toEqual(m.score);
+    expect(periods).toBe(4 + finishMatch(m).overtimes);
+  });
+
+  it('a substitution waits for a dead ball, then the manager controls the bench', () => {
+    const m = createLiveMatch(input(0), input(1), 5, { home: 0 });
+    // Play until the ball is live, then order a sub.
+    do stepMatch(m);
+    while (m.deadBall);
+    const s = m.sides[0];
+    const outId = onCourtIds(m, 0)[0]!;
+    const bench = s.roster.find((oc) => !s.slots.includes(oc.rotIndex))!;
+    expect(queueCommand(m, 0, { type: 'sub', outId, inId: bench.p.id })).toBeNull();
+    // Opponent's possession just ended with a live ball: the order is still queued after this step if the ball stays live.
+    let applied = false;
+    for (let i = 0; i < 40 && !applied; i++) {
+      const wasDead = m.deadBall;
+      const { events } = stepMatch(m);
+      const sub = events.find((e) => e.type === 'sub' && e.side === 0 && e.playerId === bench.p.id);
+      if (sub) {
+        expect(wasDead).toBe(true);
+        applied = true;
+      }
+    }
+    expect(applied).toBe(true);
+    expect(s.control).toBe('manual');
+    // In manual mode the AI coach leaves the lineup alone (unless someone fouls out).
+    const lineup = onCourtIds(m, 0).join();
+    for (let i = 0; i < 30 && !m.finished; i++) {
+      const { events } = stepMatch(m);
+      const forced = events.some((e) => e.type === 'sub' && e.side === 0);
+      if (!forced) expect(onCourtIds(m, 0).join()).toBe(lineup);
+      else break;
+    }
+    // Handing control back lets the AI sub tired players again.
+    queueCommand(m, 0, { type: 'control', control: 'ai' });
+    expect(s.control).toBe('ai');
+  });
+
+  it('timeouts rest players, count down and are limited', () => {
+    const m = createLiveMatch(input(0), input(1), 8, { home: 0 });
+    for (let i = 0; i < 60; i++) stepMatch(m);
+    const before = playerCondition(m, 1).filter((c) => c.onCourt).map((c) => c.energy);
+    expect(queueCommand(m, 1, { type: 'timeout' })).toBeNull();
+    let found = false;
+    for (let i = 0; i < 6 && !found; i++) found = stepMatch(m).events.some((e) => e.type === 'timeout' && e.side === 1);
+    expect(found).toBe(true);
+    expect(m.sides[1].timeoutsLeft).toBe(4);
+    expect(before.length).toBe(5);
+    for (let i = 0; i < 4; i++) expect(queueCommand(m, 1, { type: 'timeout' })).toBeNull();
+    expect(queueCommand(m, 1, { type: 'timeout' })).not.toBeNull();
+  });
+
+  it('tactics change applies at a stoppage and shows in the play-by-play', () => {
+    const m = createLiveMatch(input(0), input(1), 11, { home: 0 });
+    stepMatch(m);
+    queueCommand(m, 0, { type: 'tactics', tactics: { pace: 'fast', focus: 'three', defense: 'zone' } });
+    let seen = false;
+    for (let i = 0; i < 20 && !seen; i++) seen = stepMatch(m).events.some((e) => e.type === 'tactics' && e.side === 0);
+    expect(seen).toBe(true);
+    expect(m.sides[0].tactics).toEqual({ pace: 'fast', focus: 'three', defense: 'zone' });
+    while (!m.finished) stepMatch(m);
+    expect(m.score[0]).not.toBe(m.score[1]);
   });
 });
 
