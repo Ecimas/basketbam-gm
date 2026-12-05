@@ -1,6 +1,7 @@
 import type { League, Player } from '../types.js';
 import { ECONOMY, RULES } from '../constants.js';
 import { OFFSEASON_SHARE, developPlayer } from '../progression.js';
+import { progressionMods, staffOffseason } from '../staff.js';
 import { generatePlayer, randomAdultAge } from '../generator.js';
 import { academyIntake, aiAcademyDecisions, aiAcademyInvestment } from '../ai/academy.js';
 import { autoRotation, autoTactics, rosterOf } from '../ai/rotation.js';
@@ -82,10 +83,14 @@ export function offseasonBeforeMarket(league: League): OffseasonReport {
   // 2) Development and ageing (minutes played this season help young players).
   for (const p of Object.values(league.players)) {
     if (p.status === 'retired') continue;
-    const academyBoost = p.status === 'academy' ? (league.teams.find((t) => t.id === p.teamId)?.finances.academyLevel ?? 0) * 0.025 : 0;
-    developPlayer(p, rng, p.stats.min, academyBoost, OFFSEASON_SHARE, true);
+    const team = p.teamId ? league.teams.find((t) => t.id === p.teamId) : undefined;
+    const academyBoost = p.status === 'academy' ? (team?.finances.academyLevel ?? 0) * 0.025 : 0;
+    developPlayer(p, rng, p.stats.min, academyBoost, OFFSEASON_SHARE, true, progressionMods(league, team, p));
     p.popularity = clamp(Math.round(p.popularity * 0.7 + Math.max(0, p.ovr - 45) * 1.2 + p.stats.pts / 40), 0, 100);
   }
+
+  // Staff age and learn (only when the league has staff).
+  staffOffseason(league, rng);
 
   // 3) Retirements: old players, and free agents nobody wants.
   for (const p of Object.values(league.players)) {

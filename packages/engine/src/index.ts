@@ -34,3 +34,20 @@ export {
 export type { TransferQuote, OfferTerms, OfferOutcome, IncomingOffer, ExtensionQuote } from './market/human.js';
 export { withMarketView, division, groupsInTier } from './world.js';
 export { rosterStrength } from './ai/evaluate.js';
+export {
+  STAFF_ROLES,
+  DEFAULT_TRAINING,
+  staffSkill,
+  progressionMods,
+  injuryMods,
+  chemistryOf,
+  chemistryEdge,
+  updateChemistry,
+  stableMinutesShare,
+  generateStaff,
+  staffFromRetiredPlayer,
+  developStaff,
+  staffFairSalary,
+  staffOffseason,
+} from './staff.js';
+export type { StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods } from './staff.js';
