@@ -50,10 +50,12 @@ export function Pill({ tone, children }: { tone: 'good' | 'info' | 'bad' | 'warn
 }
 
 /** One player in a list: avatar, name, position/age, rating and a right-hand detail. */
-export function PlayerLine({ p, onClick, right, highlight, extra }: { p: PlayerRow; onClick: () => void; right?: ReactNode; highlight?: boolean; extra?: ReactNode }) {
+export function PlayerLine({ p, onClick, right, highlight, extra, controls }: { p: PlayerRow; onClick: () => void; right?: ReactNode; highlight?: boolean; extra?: ReactNode; controls?: boolean }) {
   const { t, money } = useI18n();
+  // With buttons of its own on the right, the line is not one big button (no buttons inside buttons).
+  const Tag = controls ? 'div' : 'button';
   return (
-    <button className="row" onClick={onClick} style={highlight ? { background: 'var(--accent-soft)' } : undefined}>
+    <Tag className="row" onClick={onClick} style={highlight ? { background: 'var(--accent-soft)' } : undefined}>
       <div className="ovr">
         <b>{p.ovr}</b>
         <span>OVR</span>
@@ -73,7 +75,7 @@ export function PlayerLine({ p, onClick, right, highlight, extra }: { p: PlayerR
         )}
       </div>
       {right ?? <span className="chev">›</span>}
-    </button>
+    </Tag>
   );
 }
 

@@ -5,7 +5,7 @@ import { Card, TopBar } from '../ui/components';
 
 export function MoreScreen({ lang, setLang, onReset }: { lang: Lang; setLang: (l: Lang) => void; onReset: () => void }) {
   const { t } = useI18n();
-  const { api, act, toast, online, account, signOut } = useApp();
+  const { api, act, toast, online, account, signOut, open } = useApp();
   const [confirm, setConfirm] = useState(false);
 
   const sim = (days: number) =>
@@ -31,6 +31,29 @@ export function MoreScreen({ lang, setLang, onReset }: { lang: Lang; setLang: (l
     <>
       <TopBar title={t('tab.more')} />
       <main className="content">
+        <Card title={t('more.club')} tight>
+          <button className="row" onClick={() => open({ kind: 'page', page: 'club' })}>
+            <div className="grow">
+              <div className="name">{t('club.title')}</div>
+              <div className="small muted">{t('more.clubHint')}</div>
+            </div>
+            <span className="chev">›</span>
+          </button>
+          <button className="row" onClick={() => open({ kind: 'page', page: 'training' })}>
+            <div className="grow">
+              <div className="name">{t('tr.title')}</div>
+              <div className="small muted">{t('more.trainingHint')}</div>
+            </div>
+            <span className="chev">›</span>
+          </button>
+          <button className="row" onClick={() => open({ kind: 'page', page: 'schedule' })}>
+            <div className="grow">
+              <div className="name">{t('sch.title')}</div>
+              <div className="small muted">{t('more.scheduleHint')}</div>
+            </div>
+            <span className="chev">›</span>
+          </button>
+        </Card>
         <Card title={t('more.language')}>
           <div className="seg">
             {(['lt', 'en'] as const).map((l) => (

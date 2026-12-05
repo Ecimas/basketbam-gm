@@ -5,7 +5,11 @@ export type Overlay =
   | { kind: 'player'; id: string }
   | { kind: 'offer'; playerId: string }
   | { kind: 'extend'; playerId: string }
-  | { kind: 'tactics' };
+  | { kind: 'tactics' }
+  | { kind: 'starter'; playerId: string }
+  | { kind: 'staff'; role: string }
+  | { kind: 'report'; id: string }
+  | { kind: 'page'; page: 'club' | 'training' | 'schedule' };
 
 export interface AppCtx {
   api: GameApi;

@@ -203,3 +203,18 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
   .toast { bottom: 24px; }
 }
 @media (max-width: 899px) { .main-col { display: contents; } }
+
+.arrow { border: 0; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; background: var(--line2); color: var(--ink); font-size: 14px; cursor: pointer; user-select: none; }
+.arrow:active { background: var(--accent-soft); }
+.arrow.off { opacity: 0.3; pointer-events: none; }
+.box-scroll { overflow-x: auto; margin: 0 -4px; }
+.box-scroll table.tbl { font-size: 13px; min-width: 100%; }
+.box-scroll .tbl td, .box-scroll .tbl th { padding: 7px 4px; white-space: nowrap; }
+.box-scroll .tbl td.n, .box-scroll .tbl th.n { font-size: 14px; }
+.pbp { display: flex; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line2); font-size: 13px; align-items: baseline; }
+.pbp .clk { font-family: var(--num); color: var(--muted); width: 38px; flex: none; }
+.pbp .sc { font-family: var(--num); font-weight: 700; width: 52px; text-align: right; flex: none; }
+.pbp.made .tx { font-weight: 600; }
+.scoreline { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.scoreline .tm { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-weight: 600; font-size: 13px; }
+.scoreline .big { font-family: var(--num); font-size: 40px; font-weight: 700; }
