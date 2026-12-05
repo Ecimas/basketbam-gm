@@ -53,3 +53,4 @@ export {
   staffOffseason,
 } from './staff.js';
 export type { StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods } from './staff.js';
+export { balanceVenues } from './season/schedule.js';

@@ -9,6 +9,7 @@
  * (many players) both wrap it and decide when to save.
  */
 import {
+  balanceVenues,
   ATTRIBUTE_GROUPS,
   RULES,
   Rng,
@@ -179,6 +180,8 @@ export interface WorldSave {
   reports?: Record<string, StoredReport>;
   humanOffers?: HumanOffer[];
   loans?: Loan[];
+  /** Home and away games of the current season were spread (older worlds get it on the next game day). */
+  venuesBalanced?: boolean;
 }
 
 export interface Branding {
@@ -301,6 +304,11 @@ export class GameWorld {
   playDay(): WorldDayResult {
     const s = this.save;
     const world = s.world;
+    // Worlds made before home/away games were spread: fix the games still to play (once).
+    if (!s.venuesBalanced) {
+      for (const d of world.divisions) balanceVenues(d.league.schedule);
+      s.venuesBalanced = true;
+    }
     const managers = Object.values(s.managers);
     const sessions = managers.map((m) => new ClubSession(this, m));
     const fresh = new Map<string, NewsItem[]>(managers.map((m) => [m.teamId, []]));
