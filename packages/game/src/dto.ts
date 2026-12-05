@@ -170,8 +170,16 @@ export interface PlayerCard extends PlayerRow {
   attrs: Record<AttributeKey, number>;
   groups: { key: string; avg: number; attrs: AttributeKey[] }[];
   tags: { key: string; tone: 'good' | 'info' | 'bad' }[];
-  stats: { gp: number; min: number; pts: number; reb: number; ast: number; stl: number; blk: number; eff: number; fgPct: number; tpPct: number; ftPct: number };
-  history: { season: number; ovr: number; teamName: string; gp: number; ppg: number }[];
+  stats: { gp: number; min: number; pts: number; reb: number; ast: number; stl: number; blk: number; eff: number; fgPct: number; tpPct: number; ftPct: number; tov: number };
+  history: { season: number; ovr: number; teamName: string; gp: number; ppg: number; rpg: number; apg: number }[];
+  skills: RosterSkills;
+  /** Efficiency in his last games, oldest first (up to 5). */
+  recentEff: number[];
+  form: 'up' | 'down' | 'flat' | null;
+  /** What his rating would be at each position. */
+  positionOvr: Record<Position, number>;
+  /** His place in his club's rotation (0-4 start, 5-9 bench, 10+ reserves), null if none. */
+  rotationSpot: number | null;
   isMine: boolean;
   pendingOfferId: string | null;
   /** Set while the player is on loan. */

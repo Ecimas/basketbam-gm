@@ -11,6 +11,9 @@
 import {
   balanceVenues,
   ATTRIBUTE_GROUPS,
+  POSITIONS,
+  computeOvr,
+  type Position,
   RULES,
   Rng,
   academyOf,
@@ -85,6 +88,7 @@ import type {
   PlayerCard,
   PlayerRow,
   RosterRow,
+  RosterSkills,
   RosterDto,
   StandingRow,
   StandingsDto,
@@ -714,37 +718,43 @@ export class ClubSession {
     };
   }
 
-  private rosterRow(p: Player): RosterRow {
+  private skillsOf(p: Player): RosterSkills {
     const a = p.attrs;
     const avg = (...v: number[]) => Math.round(v.reduce((x, y) => x + y, 0) / v.length);
+    return {
+      sht: avg(a.mid, a.three, a.ft),
+      ins: avg(a.inside, a.dunk, a.strength),
+      ply: avg(a.handling, a.passing, a.offIq),
+      def: avg(a.perimDef, a.intDef, a.steal, a.block, a.defIq),
+      reb: Math.round(a.rebound),
+      sta: Math.round(a.stamina),
+    };
+  }
+
+  /** Recent games compared with the season: a real hot or cold streak, or steady. */
+  private formOf(p: Player): RosterRow['form'] {
+    const recentEff = p.recentEff ?? [];
+    const s = p.stats;
+    if (recentEff.length < 3 || s.gp < 3) return null;
+    const recent = recentEff.reduce((x, y) => x + y, 0) / recentEff.length;
+    const season = efficiency(s) / s.gp;
+    // A few points of efficiency either way is noise; beyond that it is a real streak.
+    const band = Math.max(2, Math.abs(season) * 0.2);
+    return recent - season > band ? 'up' : recent - season < -band ? 'down' : 'flat';
+  }
+
+  private rosterRow(p: Player): RosterRow {
     const s = p.stats;
     const gp = s.gp;
     const per = (v: number) => (gp ? round1(v / gp) : 0);
-    const recentEff = [...(p.recentEff ?? [])];
-    let form: RosterRow['form'] = null;
-    if (recentEff.length >= 3 && gp >= 3) {
-      const recent = recentEff.reduce((x, y) => x + y, 0) / recentEff.length;
-      const season = efficiency(s) / gp;
-      const diff = recent - season;
-      // A few points of efficiency either way is noise; beyond that it is a real hot or cold streak.
-      const band = Math.max(2, Math.abs(season) * 0.2);
-      form = diff > band ? 'up' : diff < -band ? 'down' : 'flat';
-    }
     return {
       ...this.row(p),
-      skills: {
-        sht: avg(a.mid, a.three, a.ft),
-        ins: avg(a.inside, a.dunk, a.strength),
-        ply: avg(a.handling, a.passing, a.offIq),
-        def: avg(a.perimDef, a.intDef, a.steal, a.block, a.defIq),
-        reb: Math.round(a.rebound),
-        sta: Math.round(a.stamina),
-      },
+      skills: this.skillsOf(p),
       mpg: per(s.min),
       rpg: per(s.orb + s.drb),
       apg: per(s.ast),
-      recentEff,
-      form,
+      recentEff: [...(p.recentEff ?? [])],
+      form: this.formOf(p),
       fitness: Math.round(fitnessOf(p)),
       injuryRisk: Math.round(injuryRisk(this.myLeague, this.myTeam, p, this.usualMinutes(p)) * 1000) / 1000,
     };
@@ -927,11 +937,22 @@ export class ClubSession {
         fgPct: s.fga ? Math.round((s.fgm / s.fga) * 1000) / 10 : 0,
         tpPct: s.tpa ? Math.round((s.tpm / s.tpa) * 1000) / 10 : 0,
         ftPct: s.fta ? Math.round((s.ftm / s.fta) * 1000) / 10 : 0,
+        tov: round1(s.tov / gp),
       },
       history: p.history.slice(-6).map((h) => {
         const t = this.g.findTeam(h.teamId ?? '');
-        return { season: h.season, ovr: Math.round(h.ovr), teamName: t ? teamName(t) : '—', gp: h.stats.gp, ppg: h.stats.gp ? round1(h.stats.pts / h.stats.gp) : 0 };
+        const hg = h.stats.gp;
+        const per = (v: number) => (hg ? round1(v / hg) : 0);
+        return { season: h.season, ovr: Math.round(h.ovr), teamName: t ? teamName(t) : '—', gp: hg, ppg: per(h.stats.pts), rpg: per(h.stats.orb + h.stats.drb), apg: per(h.stats.ast) };
       }),
+      skills: this.skillsOf(p),
+      recentEff: [...(p.recentEff ?? [])],
+      form: this.formOf(p),
+      positionOvr: Object.fromEntries(POSITIONS.map((pos) => [pos, Math.round(computeOvr(p.attrs, pos, p.heightCm, p.wingspanCm))])) as Record<Position, number>,
+      rotationSpot: owner ? (() => {
+        const i = owner.rotation.indexOf(p.id);
+        return i < 0 ? null : i;
+      })() : null,
       isMine: p.teamId === this.m.teamId,
       pendingOfferId: this.m.myOffers.find((o) => o.playerId === p.id)?.id ?? this.sentHumanOffers().find((o) => o.playerId === p.id)?.id ?? null,
       loan: (() => {

@@ -3,6 +3,7 @@ import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, TopBar } from '../ui/components';
 import { Delta, FitnessBar } from './Training';
+import { SLOTS } from '../ui/RosterLine';
 
 function barColor(v: number): string {
   if (v >= 65) return 'var(--green)';
@@ -18,7 +19,6 @@ export function PlayerScreen({ id }: { id: string }) {
   if (!p) return <Loading />;
 
   const deltas = new Map((p.condition?.seasonAttrs ?? []).map((x) => [x.key, x.delta]));
-  const sub = p.team ? `${p.position} · ${p.team.name}` : `${p.position} · ${t('pl.freeAgent')}`;
   const pot = p.potLo === p.potHi ? `${p.potLo}` : `${p.potLo}–${p.potHi}`;
 
   const release = () =>
@@ -29,6 +29,28 @@ export function PlayerScreen({ id }: { id: string }) {
         close();
       } else toast(t(`reason.${r.reason}` as Key));
     });
+
+  const releaseCard = p.isMine && p.status === 'roster' && !p.borrowed && (
+    <Card tight className="full">
+          {!confirmRelease ? (
+            <button className="btn danger" style={{ width: '100%' }} onClick={() => setConfirmRelease(true)}>
+              {t('pl.release')}
+            </button>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div>{t('pl.releaseConfirm', { player: p.name, cost: money(p.releaseCost) })}</div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn" style={{ flex: 1 }} onClick={() => setConfirmRelease(false)}>
+                  {t('cancel')}
+                </button>
+                <button className="btn primary" style={{ flex: 1, background: '#b91c1c', borderColor: '#b91c1c' }} onClick={release}>
+                  {t('pl.releaseYes')}
+                </button>
+              </div>
+            </div>
+          )}
+        </Card>
+  );
 
   const actions = p.isMine ? (
     <>
@@ -42,7 +64,7 @@ export function PlayerScreen({ id }: { id: string }) {
           </button>
         ) : (
           <button className="btn primary" style={{ gridColumn: 'span 2' }} onClick={() => open({ kind: 'starter', playerId: p.id })}>
-            {t('pl.toStarters')}
+            {p.rotationSpot !== null && p.rotationSpot < 5 ? t('pl.changeSpot') : t('pl.toStarters')}
           </button>
         )}
         {p.status !== 'academy' && !p.borrowed && (
@@ -65,27 +87,6 @@ export function PlayerScreen({ id }: { id: string }) {
           </button>
         )}
       </div>
-      {p.status === 'roster' && !p.borrowed && (
-        <Card tight>
-          {!confirmRelease ? (
-            <button className="btn danger" style={{ width: '100%' }} onClick={() => setConfirmRelease(true)}>
-              {t('pl.release')}
-            </button>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div>{t('pl.releaseConfirm', { player: p.name, cost: money(p.releaseCost) })}</div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button className="btn" style={{ flex: 1 }} onClick={() => setConfirmRelease(false)}>
-                  {t('cancel')}
-                </button>
-                <button className="btn primary" style={{ flex: 1, background: '#b91c1c', borderColor: '#b91c1c' }} onClick={release}>
-                  {t('pl.releaseYes')}
-                </button>
-              </div>
-            </div>
-          )}
-        </Card>
-      )}
     </>
   ) : p.loanedOut || p.status === 'retired' ? null : (
     <button className="btn primary big full" disabled={p.pendingOfferId !== null || p.loan !== null} onClick={() => open({ kind: 'offer', playerId: p.id })}>
@@ -93,37 +94,62 @@ export function PlayerScreen({ id }: { id: string }) {
     </button>
   );
 
+  const spot = p.rotationSpot;
+  const slot = spot !== null && spot < 5 ? SLOTS[spot]! : null;
+  const roleText =
+    p.status === 'academy' ? t('ro.academy') : spot === null ? null : spot < 5 ? t('pl.spotStarter', { slot: slot! }) : spot < 10 ? t('ro.bench') : t('ro.deep');
+  const bestPos = SLOTS.reduce((a, b) => (p.positionOvr[b] > p.positionOvr[a] ? b : a), p.position);
+  const s = p.stats;
+  const statCells: [string, string][] = [
+    [t('st.gp'), String(s.gp)],
+    [t('st.min'), num(s.min, 1)],
+    [t('st.pts'), num(s.pts, 1)],
+    [t('st.reb'), num(s.reb, 1)],
+    [t('st.ast'), num(s.ast, 1)],
+    [t('pl.stl'), num(s.stl, 1)],
+    [t('pl.blk'), num(s.blk, 1)],
+    [t('pl.tov'), num(s.tov, 1)],
+    [t('st.eff'), num(s.eff, 1)],
+    [t('pl.fgPct'), `${num(s.fgPct, 0)}%`],
+    [t('pl.tpPct'), `${num(s.tpPct, 0)}%`],
+    [t('pl.ftPct'), `${num(s.ftPct, 0)}%`],
+  ];
+  const effMax = Math.max(10, ...p.recentEff.map((v) => Math.abs(v)));
+
   return (
     <>
-      <TopBar title={p.name} sub={sub} onBack={close} />
+      <TopBar title={p.name} sub={p.team ? p.team.name : t('pl.freeAgent')} onBack={close} />
       <main className="content">
-        <section className="card">
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-            <div className="avatar" style={{ width: 60, height: 60, fontSize: 24 }} aria-hidden="true">
+        {/* Who he is. */}
+        <section className="card full">
+          <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
+            <div className="avatar" style={{ width: 64, height: 64, fontSize: 24, background: p.team?.colors[0] ?? '#ffedd5', color: p.team ? '#fff' : 'var(--accent)' }} aria-hidden="true">
               {p.initials}
             </div>
-            <div style={{ flex: 1 }}>
-              <div className="small muted">
-                {p.position} · {t('pl.age', { n: p.age })} · {t('pl.height', { n: p.heightCm })} · {t('pl.wingspan', { n: p.wingspanCm })}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700 }}>
+                {p.position} · {t(`ro.posName.${p.position}` as Key)}
               </div>
-              <div style={{ display: 'flex', gap: 18, marginTop: 4 }}>
-                <div>
-                  <div className="small muted">OVR</div>
-                  <div className="num" style={{ fontSize: 34, fontWeight: 700, lineHeight: 1, color: 'var(--blue)' }}>
-                    {p.ovr}
-                  </div>
-                </div>
-                <div>
-                  <div className="small muted">{t('pl.potScout')}</div>
-                  <div className="num" style={{ fontSize: 34, fontWeight: 700, lineHeight: 1 }}>
-                    {pot}
-                  </div>
-                </div>
+              <div className="small muted">
+                {t('pl.age', { n: p.age })} · {t('pl.height', { n: p.heightCm })} · {t('pl.wingspan', { n: p.wingspanCm })}
+              </div>
+            </div>
+            <div className="pl-big">
+              <div>
+                <b className="num" style={{ color: 'var(--blue)' }}>{p.ovr}</b>
+                <span>OVR</span>
+              </div>
+              <div>
+                <b className="num">{pot}</b>
+                <span>POT</span>
               </div>
             </div>
           </div>
-          {p.tags.length > 0 && (
+          {(roleText || p.injuryGames > 0 || p.listed || p.tags.length > 0) && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
+              {roleText && <Pill tone="info">{roleText}</Pill>}
+              {p.injuryGames > 0 && <Pill tone="bad">{t('ro.injured', { n: p.injuryGames })}</Pill>}
+              {p.listed && <Pill tone="warn">{t('ro.listed')}</Pill>}
               {p.tags.map((tag) => (
                 <Pill key={tag.key} tone={tag.tone}>
                   {t(`tag.${tag.key}` as Key)}
@@ -147,79 +173,95 @@ export function PlayerScreen({ id }: { id: string }) {
 
         {actions}
 
-        {p.condition && (
-          <Card title={t('tr.condition')} action={<button className="linkbtn" onClick={() => open({ kind: 'playerTraining', playerId: p.id })}>{t('tr.setTraining')}</button>}>
-            <div className="kv" style={{ borderTop: 0 }}>
-              <span>{t('tr.fitness')}</span>
-              <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><strong>{p.condition.fitness} %</strong><FitnessBar v={p.condition.fitness} /></span>
+        {/* How he is right now. */}
+        <div className="pl-tiles full">
+          {p.condition && (
+            <div className="tile">
+              <div className="k">{t('ro.fitness')}</div>
+              <div className="v">{p.condition.fitness} %</div>
+              <FitnessBar v={p.condition.fitness} />
             </div>
-            <div className="kv">
-              <span>{t('tr.risk')}</span>
-              <strong style={{ color: p.condition.injuryRisk >= 0.04 ? '#dc2626' : undefined }}>{(p.condition.injuryRisk * 100).toFixed(1)} %</strong>
+          )}
+          <div className="tile">
+            <div className="k">{t('pl.form')}</div>
+            <div className={`v form-${p.form ?? 'none'}`}>{p.form === 'up' ? '▲' : p.form === 'down' ? '▼' : p.form === 'flat' ? '▬' : '–'}</div>
+            <div className="small muted">{p.form ? t(`ro.form.${p.form}` as Key) : t('pl.formNone')}</div>
+          </div>
+          {p.condition && (
+            <div className="tile">
+              <div className="k">{t('pl.riskShort')}</div>
+              <div className="v" style={{ color: p.condition.injuryRisk >= 0.04 ? '#dc2626' : undefined }}>{num(p.condition.injuryRisk * 100, 1)} %</div>
+              <div className="small muted">{t('pl.nextGame')}</div>
             </div>
-            <div className="kv">
-              <span>{t('tr.regime')}</span>
-              <strong>{t(`tr.load.${p.condition.load}` as Key)} · {t(`tr.focus.${p.condition.focus}` as Key)}</strong>
-            </div>
-            <div className="kv">
-              <span>{t('tr.thisSeasonLong')}</span>
-              <strong><Delta d={p.condition.seasonOvrDelta} size={15} /> OVR</strong>
-            </div>
-          </Card>
-        )}
+          )}
+        </div>
 
-        <Card title={t('pl.season')} tight>
-          {p.stats.gp === 0 ? (
-            <p className="small muted" style={{ marginTop: 0 }}>{t('pl.noGames')}</p>
+        {/* This season. */}
+        <Card title={t('pl.season')}>
+          {s.gp === 0 ? (
+            <p className="small muted" style={{ margin: 0 }}>{t('pl.noGames')}</p>
           ) : (
             <>
-              <div className="stats4">
-                {(
-                  [
-                    ['pts', p.stats.pts],
-                    ['reb', p.stats.reb],
-                    ['ast', p.stats.ast],
-                    ['eff', p.stats.eff],
-                  ] as const
-                ).map(([k, v]) => (
+              <div className="pl-stats">
+                {statCells.map(([k, v]) => (
                   <div key={k}>
-                    <div className="v">{num(v, 1)}</div>
-                    <div className="k">{t(`st.${k}`)}</div>
+                    <b className="num">{v}</b>
+                    <span>{k}</span>
                   </div>
                 ))}
               </div>
-              <div className="stats4" style={{ borderTop: '1px solid var(--line2)', paddingTop: 10 }}>
-                <div>
-                  <div className="v" style={{ fontSize: 18 }}>{p.stats.gp}</div>
-                  <div className="k">{t('st.gp')}</div>
-                </div>
-                <div>
-                  <div className="v" style={{ fontSize: 18 }}>{num(p.stats.min, 1)}</div>
-                  <div className="k">{t('st.min')}</div>
-                </div>
-                <div>
-                  <div className="v" style={{ fontSize: 18 }}>{num(p.stats.fgPct, 1)}%</div>
-                  <div className="k">{t('st.fg')}</div>
-                </div>
-                <div>
-                  <div className="v" style={{ fontSize: 18 }}>{num(p.stats.tpPct, 1)}%</div>
-                  <div className="k">{t('st.tp')}</div>
-                </div>
-              </div>
+              {p.recentEff.length > 0 && (
+                <>
+                  <div className="small muted" style={{ marginTop: 12 }}>{t('pl.lastGames', { n: p.recentEff.length })}</div>
+                  <div className="effbars" role="img" aria-label={p.recentEff.join(', ')}>
+                    {p.recentEff.map((v, i) => (
+                      <div key={i}>
+                        <span className="num">{v}</span>
+                        <div className={v >= 0 ? 'pos' : 'neg'} style={{ height: `${Math.max(4, (Math.abs(v) / effMax) * 44)}px` }} />
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
             </>
           )}
         </Card>
 
-        <Card title={t('pl.attributes')} action={<span className="small muted">{t('pl.groupAvg')}</span>} tight>
-          {p.groups.map((g, gi) => (
-            <details key={g.key} className="grp" open={gi === 0}>
-              <summary>
-                {t(`grp.${g.key}` as Key)}
-                <span className="num" style={{ fontSize: 18, color: g.avg >= 60 ? 'var(--green)' : 'var(--muted)' }}>
-                  {g.avg} <span style={{ color: 'var(--faint)', fontSize: 14 }}>▾</span>
-                </span>
-              </summary>
-              <div>
+        {/* Where he can play. */}
+        <Card title={t('pl.positions')}>
+          <div className="posfit">
+            {SLOTS.map((pos) => (
+              <div key={pos} className={`${pos === p.position ? 'own' : ''}${pos === bestPos ? ' best' : ''}`}>
+                <b className="num">{p.positionOvr[pos]}</b>
+                <span className="num">{pos}</span>
+              </div>
+            ))}
+          </div>
+          <div className="small muted" style={{ marginTop: 8 }}>{t('pl.positionsHint', { pos: p.position })}</div>
+        </Card>
+
+        {/* What he is good at. */}
+        <Card title={t('pl.attributes')}>
+          {(['sht', 'ins', 'ply', 'def', 'reb', 'sta'] as const).map((k) => (
+            <div key={k} className="attr">
+              <span className="l">{t(`pl.sk.${k}` as Key)}</span>
+              <div className="bar">
+                <div style={{ width: `${p.skills[k]}%`, background: barColor(p.skills[k]) }} />
+              </div>
+              <span className="v">{p.skills[k]}</span>
+            </div>
+          ))}
+          <details className="grp" style={{ marginTop: 6 }}>
+            <summary>
+              {t('pl.allAttrs')}
+              <span style={{ color: 'var(--faint)', fontSize: 14 }}>▾</span>
+            </summary>
+            {p.groups.map((g) => (
+              <div key={g.key} style={{ marginTop: 8 }}>
+                <div className="small" style={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between' }}>
+                  <span>{t(`grp.${g.key}` as Key)}</span>
+                  <span className="num" style={{ fontSize: 15 }}>{g.avg}</span>
+                </div>
                 {g.attrs.map((a) => (
                   <div key={a} className="attr">
                     <span className="l">{t(`attr.${a}` as Key)}</span>
@@ -233,9 +275,22 @@ export function PlayerScreen({ id }: { id: string }) {
                   </div>
                 ))}
               </div>
-            </details>
-          ))}
+            ))}
+          </details>
         </Card>
+
+        {p.condition && (
+          <Card title={t('pl.training')} action={<button className="linkbtn" onClick={() => open({ kind: 'playerTraining', playerId: p.id })}>{t('tr.setTraining')}</button>}>
+            <div className="kv" style={{ borderTop: 0 }}>
+              <span>{t('tr.regime')}</span>
+              <strong>{t(`tr.load.${p.condition.load}` as Key)} · {t(`tr.focus.${p.condition.focus}` as Key)}</strong>
+            </div>
+            <div className="kv">
+              <span>{t('tr.thisSeasonLong')}</span>
+              <strong><Delta d={p.condition.seasonOvrDelta} size={15} /> OVR</strong>
+            </div>
+          </Card>
+        )}
 
         <Card title={t('pl.contract')} tight>
           <div className="kv">
@@ -249,21 +304,39 @@ export function PlayerScreen({ id }: { id: string }) {
         </Card>
 
         {p.history.length > 0 && (
-          <Card title={t('pl.history')}>
-            <table className="tbl">
-              <tbody>
-                {p.history.map((h) => (
-                  <tr key={h.season}>
-                    <td className="num" style={{ fontSize: 16 }}>{h.season}</td>
-                    <td>{h.teamName}</td>
-                    <td className="n">OVR {h.ovr}</td>
-                    <td className="n">{num(h.ppg, 1)} {t('st.pts')}</td>
+          <Card title={t('pl.history')} tight>
+            <div className="box-scroll">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>{t('pl.seasonCol')}</th>
+                    <th>{t('pl.clubCol')}</th>
+                    <th className="n">{t('st.gp')}</th>
+                    <th className="n">{t('st.pts')}</th>
+                    <th className="n">{t('st.reb')}</th>
+                    <th className="n">{t('st.ast')}</th>
+                    <th className="n">OVR</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {[...p.history].reverse().map((h) => (
+                    <tr key={h.season}>
+                      <td className="num" style={{ fontSize: 16 }}>{h.season}</td>
+                      <td style={{ maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.teamName}</td>
+                      <td className="n">{h.gp}</td>
+                      <td className="n">{num(h.ppg, 1)}</td>
+                      <td className="n">{num(h.rpg, 1)}</td>
+                      <td className="n">{num(h.apg, 1)}</td>
+                      <td className="n">{h.ovr}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </Card>
         )}
+
+        {releaseCard}
       </main>
     </>
   );
