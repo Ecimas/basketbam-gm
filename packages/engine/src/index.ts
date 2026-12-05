@@ -22,7 +22,10 @@ export type { TraitLevel } from './scouting.js';
 export { payroll, wageBudget, sponsorOffers, academyUpkeep, addExpense, addRevenue } from './finance.js';
 export { academyUpgradeCost } from './ai/academy.js';
 export { takeOverTeam, releaseToAi } from './league.js';
-export { efficiency } from './stats.js';
+export { efficiency, emptyStats, addStats } from './stats.js';
+export { pir, efgPct, tsPct, teamAdvanced, teamAdvancedOf, playerAdvanced } from './advanced.js';
+export type { TeamAdvanced, PlayerAdvanced } from './advanced.js';
+export { teamTotals } from './season/season.js';
 export { createWorld, addTier, playWorldDay, playWorldSeason, finishWorldSeason, applyPromotionRelegation, divisionName, DEFAULT_WORLD_CONFIG } from './world.js';
 export type { World, WorldConfig, Division, Movement, WorldSeasonReport } from './world.js';
 export {
@@ -82,3 +85,5 @@ export type { CoachSpecialty, StaffRole, StaffMember, TrainingLoad, TrainingFocu
 export { playerLoadOf } from './staff.js';
 export { balanceVenues } from './season/schedule.js';
 export { fitnessOf, startEnergy, fitnessCost, recoveryRate, fatigueInjuryFactor, injuryRisk, recoverTeams } from './condition.js';
+export { planPlayers, scoutOpponent, suggestPlan, sanitizePlan, planForGame, scoutError, prepQuality, REPORT_AREAS, AUTO_PLAN_SHARE } from './opponent.js';
+export type { PlanPlayer, GamePlan, MatchPlan, PlayerRole, ShotVolume, ShotZone, DefendFocus, ReportArea, ScoutedPlayer, OpponentScouting } from './opponent.js';

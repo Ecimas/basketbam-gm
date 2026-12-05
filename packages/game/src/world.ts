@@ -44,6 +44,8 @@ import {
   traitThreshold,
   OVR_WEIGHTS,
   sortedStandings,
+  teamAdvancedOf,
+  playerAdvanced,
   takeOverTeam,
   teamStrength,
   wageBudget,
@@ -96,8 +98,14 @@ import {
   type Tactics,
   type Team,
   type World,
+  scoutOpponent,
+  planPlayers,
+  sanitizePlan,
+  REPORT_AREAS,
 } from '@basketbam/engine';
 import type {
+  OpponentReportDto,
+  GamePlanDto,
   YouthDto,
   YouthPlayerRow,
   YouthGameDto,
@@ -124,6 +132,11 @@ import type {
   RosterDto,
   StandingRow,
   StandingsDto,
+  LeagueStatsDto,
+  PlayerLeaderRow,
+  PlayerStatKey,
+  TeamStatKey,
+  TeamStatsRow,
   StarterClub,
   TeamRef,
   BoxLine,
@@ -140,6 +153,7 @@ import type {
   HumanOfferDto,
   LoanDto,
 } from './dto.js';
+import { LOWER_IS_BETTER, PLAYER_STAT_KEYS, TEAM_STAT_KEYS } from './dto.js';
 
 export interface MyOffer {
   id: string;
@@ -1310,6 +1324,63 @@ export class ClubSession {
     return { kind: 'playoffs', maxDays, divisionKey: key };
   }
 
+  /** EuroLeague-style team ratings and player leaders of one division (default: the manager's). */
+  leagueStats(divisionKey?: string): LeagueStatsDto {
+    const world = this.world;
+    const d = world.divisions.find((x) => x.league.id === divisionKey) ?? world.divisions.find((x) => x.league === this.myLeague)!;
+    const lg = d.league;
+    const rows: TeamStatsRow[] = [];
+    for (const t of lg.teams) {
+      const rec = lg.standings[t.id];
+      const adv = rec ? teamAdvancedOf(rec) : null;
+      if (!rec || !adv) continue;
+      const values = {} as Record<TeamStatKey, number>;
+      for (const k of TEAM_STAT_KEYS) values[k] = adv[k];
+      rows.push({ team: this.teamRef(t), games: adv.games, w: rec.w, l: rec.l, values, ranks: {} as Record<TeamStatKey, number> });
+    }
+    for (const k of TEAM_STAT_KEYS) {
+      const low = LOWER_IS_BETTER.includes(k);
+      const sorted = [...rows].sort((a, b) => (low ? a.values[k] - b.values[k] : b.values[k] - a.values[k]));
+      sorted.forEach((r, i) => {
+        // Ties share the better place.
+        const prev = sorted[i - 1];
+        r.ranks[k] = prev && Math.abs(prev.values[k] - r.values[k]) < 1e-9 ? prev.ranks[k] : i + 1;
+      });
+    }
+    rows.sort((a, b) => a.ranks.net - b.ranks.net);
+
+    const teamGames = rows.length ? Math.round(rows.reduce((s, r) => s + r.games, 0) / rows.length) : 0;
+    const minGames = Math.max(1, Math.ceil(teamGames / 2));
+    const teams = new Map(lg.teams.map((t) => [t.id, t]));
+    const pool = Object.values(lg.players)
+      .filter((p) => p.status === 'roster' && p.teamId && teams.has(p.teamId) && (p.stats.gp ?? 0) >= minGames)
+      .map((p) => ({ p, a: playerAdvanced(p.stats) }));
+    // Shooting leaders need enough attempts, as in EuroLeague's tables.
+    const qualifies: Partial<Record<PlayerStatKey, (a: (typeof pool)[number]['a']) => boolean>> = {
+      ts: (a) => a.fga >= 5 * a.gp,
+      efg: (a) => a.fga >= 5 * a.gp,
+      threePct: (a) => a.tpa >= 1.5 * a.gp,
+      ftPct: (a) => a.fta >= 1.2 * a.gp,
+    };
+    const leaders = {} as Record<PlayerStatKey, PlayerLeaderRow[]>;
+    for (const k of PLAYER_STAT_KEYS) {
+      const q = qualifies[k];
+      leaders[k] = pool
+        .filter((x) => x.a.mpg >= 10 && (!q || q(x.a)))
+        .sort((a, b) => b.a[k] - a.a[k])
+        .slice(0, 15)
+        .map(({ p, a }) => ({ id: p.id, name: fullName(p), team: this.teamRef(teams.get(p.teamId!)!), position: p.position, age: p.age, gp: a.gp, value: a[k] }));
+    }
+    return {
+      division: { key: lg.id, tier: d.tier, index: d.index },
+      divisions: world.divisions.map((x) => ({ key: x.league.id, tier: x.tier, index: x.index })),
+      rows,
+      leaders,
+      minGames,
+      teamGames,
+    };
+  }
+
   extension(playerId: string): ExtensionDto | null {
     const lg = this.myLeague;
     const p = lg.players[playerId];
@@ -2046,6 +2117,105 @@ export class ClubSession {
     return { ok: true };
   }
 
+  // ---------- opponent scouting / game plan ----------
+
+  private nextFixture(): { game: ScheduledGame; opp: Team } | null {
+    const lg = this.myLeague;
+    const me = this.m.teamId;
+    if (lg.phase === 'offseason') return null;
+    const game = lg.schedule.find((g) => !g.result && (g.homeId === me || g.awayId === me));
+    if (!game) return null;
+    const opp = lg.teams.find((t) => t.id === (game.homeId === me ? game.awayId : game.homeId));
+    return opp ? { game, opp } : null;
+  }
+
+  /** The scout's report on the next opponent, with a suggested game plan. */
+  opponentReport(): OpponentReportDto | null {
+    const next = this.nextFixture();
+    if (!next) return null;
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const { game, opp } = next;
+    const r = scoutOpponent(lg, team, opp);
+    const rows = this.standingRows(lg);
+    const rank = rows.findIndex((x) => x.team.id === opp.id) + 1;
+    const rec = lg.standings[opp.id];
+    const last = lg.schedule
+      .filter((g) => g.result && (g.homeId === opp.id || g.awayId === opp.id))
+      .slice(-5)
+      .map((g): 'W' | 'L' => {
+        const home = g.homeId === opp.id;
+        const won = home ? g.result!.homeScore > g.result!.awayScore : g.result!.awayScore > g.result!.homeScore;
+        return won ? 'W' : 'L';
+      });
+    const scoutId = (team.staff ?? []).map((id) => lg.staff?.[id]).filter((x): x is StaffMember => !!x && x.role === 'scout').sort((a, b) => b.skill - a.skill)[0];
+    const own = team.gamePlan && team.gamePlan.opponentId === opp.id ? team.gamePlan : null;
+    return {
+      opponent: this.teamRef(opp),
+      home: game.homeId === team.id,
+      round: game.round,
+      playoff: game.playoff,
+      w: rec?.w ?? 0,
+      l: rec?.l ?? 0,
+      rank,
+      ppg: r.ppg,
+      oppPpg: r.oppPpg,
+      lastResults: last,
+      myStrength: round1(teamStrength(lg, team)),
+      oppStrength: round1(teamStrength(lg, opp)),
+      tactics: r.tactics,
+      threeShare: r.threeShare,
+      leagueThreeShare: r.leagueThreeShare,
+      areas: REPORT_AREAS.map((k) => ({ key: k, theirs: r.areas[k], mine: r.mine[k] })),
+      leaders: r.leaders.map((l) => {
+        const p = lg.players[l.id] as Player;
+        return {
+          id: p.id,
+          name: fullName(p),
+          initials: `${p.firstName[0] ?? ''}${p.lastName[0] ?? ''}`,
+          position: p.position,
+          age: Math.floor(p.age),
+          ovr: l.ovr,
+          threat: l.threat,
+          ppg: l.ppg,
+          rpg: l.rpg,
+          apg: l.apg,
+          injured: l.injured,
+          tags: playerTags(p).filter((t) => t.key !== 'injured'),
+        };
+      }),
+      injured: r.injured.map((id) => {
+        const p = lg.players[id] as Player;
+        return { id, name: fullName(p), games: p.injuryGames };
+      }),
+      scout: { name: scoutId ? `${scoutId.firstName} ${scoutId.lastName}` : null, skill: r.scoutSkill, error: r.error, prep: r.prepQuality },
+      suggested: r.suggested,
+      plan: own ? (JSON.parse(JSON.stringify(own)) as GamePlanDto) : null,
+      myTactics: { ...team.tactics },
+      ...(() => {
+        const pp = planPlayers(lg, team, opp);
+        const named = (x: (typeof pp.mine)[number]) => {
+          const p = lg.players[x.id] as Player;
+          return { ...x, name: fullName(p), position: p.position };
+        };
+        return { myPlayers: pp.mine.map(named), theirPlayers: pp.theirs.map(named) };
+      })(),
+    };
+  }
+
+  /** Save a game plan for the next opponent (null clears it: the assistant plans instead). */
+  setGamePlan(plan: GamePlanDto | null): ActionResult {
+    const team = this.myTeam;
+    if (plan === null) {
+      delete team.gamePlan;
+      return { ok: true };
+    }
+    const clean = sanitizePlan(this.myLeague, team, plan);
+    if (!clean) return { ok: false, reason: 'invalid' };
+    team.gamePlan = clean;
+    return { ok: true };
+  }
+
   extend(playerId: string, salary: number, years: number): ActionResult {
     if (![salary, years].every((x) => Number.isFinite(x) && x > 0)) return { ok: false, reason: 'invalid' };
     const lg = this.myLeague;
@@ -2237,6 +2407,7 @@ export const QUERY_METHODS = [
   'market',
   'offerQuote',
   'standings',
+  'leagueStats',
   'extension',
   'schedule',
   'gameReport',
@@ -2246,6 +2417,7 @@ export const QUERY_METHODS = [
   'loans',
   'receivedHumanOffers',
   'youth',
+  'opponentReport',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
 export const ACTION_METHODS = [
@@ -2276,6 +2448,7 @@ export const ACTION_METHODS = [
   'retrainPosition',
   'trainingCamp',
   'setSecondTeam',
+  'setGamePlan',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];

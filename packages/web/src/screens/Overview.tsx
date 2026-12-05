@@ -79,6 +79,9 @@ export function OverviewScreen() {
               <div className="small" style={{ opacity: 0.75, textAlign: 'center', marginTop: -6, marginBottom: 12 }}>
                 {t('ov.strength')}
               </div>
+              <button className="btn light" style={{ width: '100%', marginBottom: 8 }} onClick={() => open({ kind: 'page', page: 'opponent' })}>
+                {t('ov.scoutOpp')}
+              </button>
             </>
           ) : (
             <>

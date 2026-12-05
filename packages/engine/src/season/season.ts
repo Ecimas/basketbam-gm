@@ -1,7 +1,7 @@
 import { Rng } from '../rng.js';
 import { RULES } from '../constants.js';
 import { fatigueInjuryFactor, fitnessCost, fitnessOf, recoverTeams } from '../condition.js';
-import type { AttributeKey, League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team, TrainingLogEntry } from '../types.js';
+import type { AttributeKey, League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team, TeamRecord, TrainingLogEntry } from '../types.js';
 import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/simulate.js';
 import { addStats, efficiency, emptyStats } from '../stats.js';
 import { homeGameRevenue, settleSeasonFinances, updateMood } from '../finance.js';
@@ -9,6 +9,7 @@ import { IN_SEASON_SHARE, developPlayer, injuryChance, injuryLength } from '../p
 import { chemistryOf, injuryMods, progressionMods, stableMinutesShare, trainingStep, updateChemistry } from '../staff.js';
 import { autoRotation, autoTactics, isSentDown, rosterOf } from '../ai/rotation.js';
 import { playYouthRound, youthMinutes } from './youth.js';
+import { planForGame } from '../opponent.js';
 import { runAiTransferWindow } from '../ai/market.js';
 import { runAiTrades } from '../ai/trades.js';
 import { fillMinimumRosters, runFreeAgency } from '../ai/freeAgency.js';
@@ -29,7 +30,7 @@ export function teamOf(league: League, id: string): Team {
   return t;
 }
 
-function matchInput(league: League, team: Team): MatchTeamInput {
+function matchInput(league: League, team: Team, opp: Team): MatchTeamInput {
   // AI clubs (and, later, inactive humans via the assistant) refresh the rotation before every game.
   if (team.controller === 'ai') autoRotation(league, team);
   const players = team.rotation
@@ -39,7 +40,8 @@ function matchInput(league: League, team: Team): MatchTeamInput {
   for (const p of rosterOf(league, team.id)) if (p.injuryGames === 0 && !isSentDown(team, p) && !players.includes(p)) players.push(p);
   // Only the game squad is registered; the rest watch from the stands.
   players.length = Math.min(players.length, RULES.gameSquad);
-  return { team, players, tactics: team.tactics, chemistry: chemistryOf(team) };
+  const { plan, tactics } = planForGame(league, team, opp);
+  return { team, players, tactics, chemistry: chemistryOf(team), plan };
 }
 
 export interface PlayedGame {
@@ -76,8 +78,8 @@ export function playGame(league: League, game: ScheduledGame, rng: Rng, log = fa
 function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boolean): PlayedGame {
   const home = teamOf(league, game.homeId);
   const away = teamOf(league, game.awayId);
-  const hi = matchInput(league, home);
-  const ai = matchInput(league, away);
+  const hi = matchInput(league, home, away);
+  const ai = matchInput(league, away, home);
   const result = simulateMatch(hi, ai, rng, { home: 0, log });
   const attendance = homeGameRevenue(league, home, away, game.playoff);
   game.result = { homeScore: result.score[0], awayScore: result.score[1], overtimes: result.overtimes, attendance };
@@ -116,11 +118,35 @@ function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boole
         hs.l++;
       }
     }
+    if (hs && as) {
+      const totals = [teamTotals(result.box[0]), teamTotals(result.box[1])] as const;
+      addTeamGame(hs, totals[0], totals[1], result.possessions[0], result.possessions[1]);
+      addTeamGame(as, totals[1], totals[0], result.possessions[1], result.possessions[0]);
+    }
   }
   const margin = result.score[0] - result.score[1];
   updateMood(home, margin > 0, margin);
   updateMood(away, margin < 0, -margin);
   return { game, result };
+}
+
+/** Team box of one game: the sum of its players' lines. */
+export function teamTotals(box: Record<string, StatLine>): StatLine {
+  const t = emptyStats();
+  for (const line of Object.values(box)) addStats(t, line);
+  t.gp = 1;
+  t.gs = 0;
+  t.pm = 0;
+  return t;
+}
+
+/** Adds one game to a club's season team stats (kept on its standings row). */
+function addTeamGame(rec: TeamRecord, own: StatLine, opp: StatLine, poss: number, oppPoss: number): void {
+  addStats((rec.box ??= emptyStats()), own);
+  addStats((rec.opp ??= emptyStats()), opp);
+  rec.poss = (rec.poss ?? 0) + poss;
+  rec.oppPoss = (rec.oppPoss ?? 0) + oppPoss;
+  rec.games = (rec.games ?? 0) + 1;
 }
 
 /** Injured players heal one game per team game played. */
