@@ -10,7 +10,7 @@ export { runOffseason } from './season/offseason.js';
 export type { OffseasonReport } from './season/offseason.js';
 export { sortedStandings, winPct } from './season/standings.js';
 export { computeMarketValue, fairSalary, refreshMarketValues } from './market/value.js';
-export { salaryDemand } from './market/contracts.js';
+export { salaryDemand, preferredYears } from './market/contracts.js';
 export { listPlayer, placeBid, acceptBid, resolveAiListings, MarketError } from './market/transfers.js';
 export { aiAcceptsTrade, executeTrade } from './ai/trades.js';
 export { autoRotation, autoTactics, rosterOf, academyOf } from './ai/rotation.js';
@@ -19,8 +19,21 @@ export { scoutedPotential } from './scouting.js';
 export { payroll, wageBudget } from './finance.js';
 export { takeOverTeam, releaseToAi } from './league.js';
 export { efficiency } from './stats.js';
-export { createWorld, addTier, playWorldDay, playWorldSeason, applyPromotionRelegation, divisionName, DEFAULT_WORLD_CONFIG } from './world.js';
+export { createWorld, addTier, playWorldDay, playWorldSeason, finishWorldSeason, applyPromotionRelegation, divisionName, DEFAULT_WORLD_CONFIG } from './world.js';
 export type { World, WorldConfig, Division, Movement, WorldSeasonReport } from './world.js';
+export {
+  aiAskingFee,
+  transferQuote,
+  precheckOffer,
+  resolveHumanOffer,
+  aiOffersForPlayers,
+  acceptIncomingOffer,
+  extensionQuote,
+  extendContract,
+} from './market/human.js';
+export type { TransferQuote, OfferTerms, OfferOutcome, IncomingOffer, ExtensionQuote } from './market/human.js';
+export { withMarketView, division, groupsInTier } from './world.js';
+export { rosterStrength } from './ai/evaluate.js';
 export {
   STAFF_ROLES,
   DEFAULT_TRAINING,

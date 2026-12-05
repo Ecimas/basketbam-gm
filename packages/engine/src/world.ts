@@ -270,6 +270,15 @@ export function playWorldSeason(world: World): WorldSeasonReport {
   while (playWorldDay(world)) {
     /* keep playing until every division reached the off-season */
   }
+  return finishWorldSeason(world);
+}
+
+/**
+ * Close the season once every division has played its last game day:
+ * promotion/relegation, then every off-season (shared market included).
+ * The world then stands at day one of the next season.
+ */
+export function finishWorldSeason(world: World): WorldSeasonReport {
   for (const d of world.divisions) if (d.league.phase !== 'offseason') endSeason(d.league);
   const movements = applyPromotionRelegation(world);
   const offseason: Record<string, OffseasonReport> = {};
