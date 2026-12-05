@@ -7,6 +7,7 @@
 import { GameWorld, type ClubSession, type IncomingSaved, type MyOffer, type WorldSave } from '@basketbam/game';
 import type { World } from '@basketbam/engine';
 import type {
+  LeagueStatsDto,
   YouthDto,
   ActionResult,
   ClubDto,
@@ -145,6 +146,9 @@ export class GameService {
   }
   standings(divisionKey?: string): StandingsDto {
     return this.c.standings(divisionKey);
+  }
+  leagueStats(divisionKey?: string): LeagueStatsDto {
+    return this.c.leagueStats(divisionKey);
   }
   extension(playerId: string): ExtensionDto | null {
     return this.c.extension(playerId);

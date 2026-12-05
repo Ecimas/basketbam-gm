@@ -62,6 +62,10 @@ export interface StatLine {
   tov: number;
   pf: number;
   pm: number;
+  /** Fouls drawn (EuroLeague PIR counts them). */
+  fd: number;
+  /** Own shots blocked by the defence (PIR subtracts them). */
+  blka: number;
 }
 
 export interface Contract {
@@ -244,6 +248,15 @@ export interface TeamRecord {
   l: number;
   pf: number;
   pa: number;
+  /** Regular-season team box totals (sum of the players' lines). Missing in saves made before team stats existed. */
+  box?: StatLine;
+  /** The opponents' totals in the same games. */
+  opp?: StatLine;
+  /** Possessions used by the team / by its opponents. */
+  poss?: number;
+  oppPoss?: number;
+  /** Games counted in `box`. */
+  games?: number;
 }
 
 export interface RetiredPlayer {
