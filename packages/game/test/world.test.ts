@@ -234,3 +234,32 @@ describe('second team (academy games)', () => {
     expect(c.roster().rotation.some((p) => p.id === down.id)).toBe(true);
   }, 60_000);
 });
+
+describe('opponent scouting and game plan', () => {
+  it('reports on the next opponent, saves a plan only for that opponent, and plays with it', () => {
+    const g = GameWorld.create(9, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    const r = c.opponentReport()!;
+    expect(r).not.toBeNull();
+    expect(r.opponent.id).not.toBe(a!.id);
+    expect(r.leaders.length).toBeGreaterThan(0);
+    expect(r.areas.length).toBe(8);
+    expect(r.scout.error).toBeGreaterThan(0);
+    // Same report when asked twice (the scout's errors do not flicker).
+    expect(c.opponentReport()).toEqual(r);
+    // A plan for another club or with garbage is refused or cleaned.
+    expect(c.setGamePlan({ opponentId: 'nope', stopPlayerId: null, defend: 'paint', tactics: null }).ok).toBe(false);
+    const stop = r.leaders[0]!.id;
+    expect(c.setGamePlan({ opponentId: r.opponent.id, stopPlayerId: stop, defend: 'bogus' as never, tactics: { pace: 'fast', focus: 'three', defense: 'zone' } }).ok).toBe(true);
+    const saved = c.opponentReport()!.plan!;
+    expect(saved).toEqual({ opponentId: r.opponent.id, stopPlayerId: stop, defend: 'balanced', tactics: { pace: 'fast', focus: 'three', defense: 'zone' } });
+    g.playDay();
+    // Next opponent is a different club: the old plan does not show as this game's plan.
+    const r2 = c.opponentReport();
+    if (r2 && r2.opponent.id !== r.opponent.id) expect(r2.plan).toBeNull();
+    expect(c.setGamePlan(null).ok).toBe(true);
+    expect(c.opponentReport()?.plan ?? null).toBeNull();
+  }, 60_000);
+});

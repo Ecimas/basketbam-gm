@@ -6,6 +6,7 @@ import { RULES } from '../constants.js';
 import { emptyStats } from '../stats.js';
 import { finishing, heightRating, offensiveRating, positionDistance } from '../ratings.js';
 import { NEUTRAL_CHEMISTRY, chemistryEdge } from '../staff.js';
+import type { MatchPlan } from '../opponent.js';
 
 /*
  * Match simulation, one possession at a time.
@@ -35,6 +36,8 @@ export interface MatchTeamInput {
   tactics: Tactics;
   /** Team chemistry 0..100 (50 = neutral). */
   chemistry?: number;
+  /** Game plan against this opponent (who to stop, which area to protect). */
+  plan?: MatchPlan;
 }
 
 export type MatchEventType =
@@ -120,6 +123,8 @@ export interface LiveSide {
   control: SideControl;
   timeoutsLeft: number;
   pending: MatchCommand[];
+  /** This side's defensive game plan. */
+  plan?: MatchPlan;
 }
 
 export interface LiveMatch {
@@ -294,6 +299,7 @@ function makeSide(input: MatchTeamInput): LiveSide {
     control: 'ai',
     timeoutsLeft: TIMEOUTS_PER_GAME,
     pending: [],
+    ...(input.plan ? { plan: { ...input.plan } } : {}),
   };
 }
 
@@ -498,6 +504,9 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
   const D = court(def);
   const offT = off.tactics;
   const defT = def.tactics;
+  const plan = def.plan;
+  const planQ = plan?.quality ?? 0;
+  const stopId = plan && O.some((oc) => oc.p.id === plan.stopPlayerId) ? plan.stopPlayerId : null;
 
   // 1) Turnover?
   const handle = avgAttr(O, (p) => (p.attrs.handling + p.attrs.passing + p.attrs.offIq) / 3);
@@ -534,7 +543,7 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
   // 3) Shot attempts (offensive rebounds keep the possession alive).
   const points = 0;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const shooter = rng.weighted(O, (oc) => usage(oc));
+    const shooter = rng.weighted(O, (oc) => usage(oc) * (stopId === oc.p.id ? 1 - STOP_USAGE * planQ : 1));
     const type = chooseShot(shooter.p, offT, rng);
     const slot = O.indexOf(shooter);
     const matchup = D[slot] as OnCourt;
@@ -568,6 +577,7 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
       foulP = 0.25;
       blockP = 0.07 * (rimProtector.p.attrs.block / 55);
     }
+    p += planEffect(plan, planQ, type, stopId, shooter.p.id);
     p *= fatigueF(shooter);
     p += (a.offIq - 50) * 0.0006;
     if (clutch) p += (shooter.p.traits.composure - 0.5) * 0.05;
@@ -611,6 +621,27 @@ function runPossession(off: LiveSide, def: LiveSide, sideIdx: 0 | 1, rng: Rng, i
   }
   // Four offensive rebounds in a row: the possession ends with a held ball.
   return { points, dead: true };
+}
+
+/** Game plan: the stopped player shoots less often and worse. */
+const STOP_USAGE = 0.3;
+const STOP_SHOT = 0.05;
+/** Help defence on the stopped player leaves his teammates more room. */
+const STOP_HELP = 0.01;
+/** Protecting an area: those shots get harder, the rest easier. Against a league-average shot mix it roughly evens out. */
+const AREA_TOUGHER = 0.04;
+const PERIMETER_GIVE = 0.8;
+const PAINT_GIVE = 0.5;
+
+/** Change in make chance from the defence's game plan. */
+function planEffect(plan: MatchPlan | undefined, q: number, type: ShotType, stopId: string | null, shooterId: string): number {
+  if (!plan) return 0;
+  let d = 0;
+  if (stopId) d += shooterId === stopId ? -STOP_SHOT * q : STOP_HELP;
+  const t = AREA_TOUGHER * q;
+  if (plan.defend === 'perimeter') d += type === 'three' ? -t : t * PERIMETER_GIVE;
+  else if (plan.defend === 'paint') d += type === 'inside' ? -t : t * PAINT_GIVE;
+  return d;
 }
 
 function reboundPower(p: Player): number {

@@ -7,6 +7,8 @@
 import { GameWorld, type ClubSession, type IncomingSaved, type MyOffer, type WorldSave } from '@basketbam/game';
 import type { World } from '@basketbam/engine';
 import type {
+  OpponentReportDto,
+  GamePlanDto,
   YouthDto,
   ActionResult,
   ClubDto,
@@ -202,6 +204,12 @@ export class GameService {
   }
   youth(): YouthDto {
     return this.c.youth();
+  }
+  opponentReport(): OpponentReportDto | null {
+    return this.c.opponentReport();
+  }
+  setGamePlan(plan: GamePlanDto | null): Promise<ActionResult> {
+    return this.act(this.c.setGamePlan(plan));
   }
   setSecondTeam(playerId: string, on: boolean): Promise<ActionResult> {
     return this.act(this.c.setSecondTeam(playerId, on));

@@ -584,3 +584,68 @@ export interface LoanDto {
   fee: number;
   untilSeason: number;
 }
+
+// ---------- opponent scouting / game plan ----------
+
+export type DefendFocusDto = 'balanced' | 'perimeter' | 'paint';
+
+export interface GamePlanDto {
+  opponentId: string;
+  stopPlayerId: string | null;
+  defend: DefendFocusDto;
+  /** Tactics for this game only; null = the club's usual tactics. */
+  tactics: Tactics | null;
+}
+
+export interface ScoutLeaderDto {
+  id: string;
+  name: string;
+  initials: string;
+  position: Position;
+  age: number;
+  /** Scout's estimate. */
+  ovr: number;
+  /** Scoring threat 1-99 (scout's estimate). */
+  threat: number;
+  ppg: number | null;
+  rpg: number | null;
+  apg: number | null;
+  injured: boolean;
+  tags: PlayerCard['tags'];
+}
+
+export interface ScoutAreaDto {
+  key: 'three' | 'inside' | 'playmaking' | 'rebounding' | 'perimDef' | 'intDef' | 'athleticism' | 'depth';
+  /** Opponent minus league average (scout's estimate). */
+  theirs: number;
+  /** Our club minus league average. */
+  mine: number;
+}
+
+export interface OpponentReportDto {
+  opponent: TeamRef;
+  home: boolean;
+  round: number;
+  playoff: boolean;
+  /** Opponent's record and points per game this season. */
+  w: number;
+  l: number;
+  rank: number;
+  ppg: number | null;
+  oppPpg: number | null;
+  lastResults: ('W' | 'L')[];
+  myStrength: number;
+  oppStrength: number;
+  tactics: Tactics;
+  /** Share of shots that are threes (opponent vs league). */
+  threeShare: number;
+  leagueThreeShare: number;
+  areas: ScoutAreaDto[];
+  leaders: ScoutLeaderDto[];
+  injured: { id: string; name: string; games: number }[];
+  scout: { name: string | null; skill: number; error: number; prep: number };
+  suggested: GamePlanDto;
+  /** The manager's own plan for this opponent, if any. */
+  plan: GamePlanDto | null;
+  myTactics: Tactics;
+}

@@ -489,3 +489,25 @@ describe('second teams', () => {
 
   }, 60_000);
 });
+
+describe('opponent scouting', () => {
+  it('a better scout sees ratings more exactly; plans are cleaned and change the match', async () => {
+    const { scoutError, prepQuality, sanitizePlan, scoutOpponent, planForGame } = await import('../src/opponent.js');
+    expect(scoutError(90)).toBeLessThan(scoutError(30));
+    expect(prepQuality(90)).toBeGreaterThan(prepQuality(30));
+    const lg = generateLeague({ seed: 3 } as never);
+    const [a, b] = lg.teams as [(typeof lg.teams)[number], (typeof lg.teams)[number]];
+    const rep = scoutOpponent(lg, a, b);
+    expect(rep.leaders.every((l) => lg.players[l.id]!.teamId === b.id)).toBe(true);
+    expect(sanitizePlan(lg, a, { opponentId: a.id })).toBeNull();
+    expect(sanitizePlan(lg, a, { opponentId: b.id, stopPlayerId: Object.keys(lg.players).find((id) => lg.players[id]!.teamId === a.id), defend: 'paint' })).toEqual({ opponentId: b.id, stopPlayerId: null, defend: 'paint', tactics: null });
+    // AI clubs always get the automatic plan; a person's own plan for this opponent wins and is prepared better.
+    const auto = planForGame(lg, a, b);
+    a.controller = 'human';
+    a.gamePlan = { opponentId: b.id, stopPlayerId: rep.leaders[0]!.id, defend: 'perimeter', tactics: { pace: 'fast', focus: 'balanced', defense: 'man' } };
+    const own = planForGame(lg, a, b);
+    expect(own.plan.quality).toBeGreaterThan(auto.plan.quality);
+    expect(own.tactics.pace).toBe('fast');
+    expect(own.plan.defend).toBe('perimeter');
+  });
+});
