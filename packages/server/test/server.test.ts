@@ -91,6 +91,20 @@ describe('game server', () => {
   }, 60_000);
 });
 
+describe('scheduled game days', () => {
+  it('plays each due slot once, however often it is asked', async () => {
+    let now = Date.UTC(2026, 11, 5, 9);
+    const s = await GameServer.start(new MemoryStore(), { ...opts, now: () => now });
+    // The world was made at 09:00; the 08:00 slot is before it and is not played.
+    expect((await s.playDueDay(Date.UTC(2026, 11, 5, 8))).skipped).toBe(true);
+    now = Date.UTC(2026, 11, 5, 10, 5);
+    const slot = Date.UTC(2026, 11, 5, 10);
+    const [a, b] = await Promise.all([s.playDueDay(slot), s.playDueDay(slot)]);
+    expect([a.skipped, b.skipped].sort()).toEqual([false, true]);
+    expect(s.world.save.day).toBe(1);
+  }, 60_000);
+});
+
 describe('http api', () => {
   it('needs a valid token and answers calls', async () => {
     const game = await GameServer.start(new MemoryStore(), opts);

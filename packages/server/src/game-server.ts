@@ -57,6 +57,9 @@ export class GameServer {
     if (!loaded) {
       s.g = GameWorld.create(opts.seed, opts.tiers);
       await store.createWorld(opts.worldId, opts.seed, s.g.save);
+      // Game days count from now: a new world does not "catch up" days from before it existed.
+      s.lastDayAt = s.now();
+      await store.setLastDayAt(opts.worldId, s.lastDayAt);
       s.log(`created world ${opts.worldId} (seed ${opts.seed}, ${opts.tiers} tiers)`);
     } else {
       s.g = new GameWorld(loaded.world.save);
@@ -174,7 +177,23 @@ export class GameServer {
 
   /** Play the next game day for everyone (called by the scheduler or an admin). */
   playDay(): Promise<{ played: boolean; seasonEnded: boolean; day: number }> {
+    return this.serial(() => this.playDayNow());
+  }
+
+  /**
+   * Play a game day only if the scheduled time `dueAt` has passed since the last
+   * one. Safe to call many times (scheduler timer, wake-up pings, restarts): a
+   * slot is never played twice.
+   */
+  playDueDay(dueAt: number): Promise<{ played: boolean; seasonEnded: boolean; day: number; skipped: boolean }> {
     return this.serial(async () => {
+      if (this.lastDayAt !== null && this.lastDayAt >= dueAt) return { played: false, seasonEnded: false, day: this.g.save.day, skipped: true };
+      return { ...(await this.playDayNow()), skipped: false };
+    });
+  }
+
+  private async playDayNow(): Promise<{ played: boolean; seasonEnded: boolean; day: number }> {
+    {
       const t0 = this.now();
       const before = this.g.managerCount();
       const r = (await this.change(null, 'playDay', [])) as ReturnType<GameWorld['playDay']>;
@@ -184,7 +203,7 @@ export class GameServer {
       if (this.g.managerCount() !== before) await this.syncManagers();
       this.log(`game day ${this.g.save.day} played (season ${this.g.world.season}${r.seasonEnded ? ', season closed' : ''})`);
       return { played: r.played, seasonEnded: r.seasonEnded, day: this.g.save.day };
-    });
+    }
   }
 
   /** Save a snapshot if anything changed since the last one. */

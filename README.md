@@ -41,6 +41,11 @@ curl -X POST -H "X-Admin-Token: $ADMIN_TOKEN" http://localhost:8787/api/admin/pl
 - API: `POST /api/call {method, args}` with `Authorization: Bearer <token>`; method names are the
   same as the browser's `GameService`, so the screens work unchanged. `GET /api/info` is public.
 
+Free hosting: `render.yaml` (Render Blueprint: server + static client, free plan, Frankfurt) and
+`.github/workflows/game-days.yml` (wakes the sleeping free server at game-day hours; needs repo
+secrets `SERVER_URL` and `ADMIN_TOKEN`). `POST /api/admin/tick` plays a game day only if one is due,
+so timers, pings and restarts never play the same slot twice.
+
 Client build for online mode: `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_KEY`
 (publishable key). Without `VITE_API_URL` the client stays the offline single-player game.
 

@@ -9,6 +9,8 @@ export interface HttpOptions {
   corsOrigins: string[];
   /** Secret for admin calls (e.g. play a game day now). Empty = admin API off. */
   adminToken?: string;
+  /** Plays a game day if one is due (for an outside scheduler that wakes a sleeping server). */
+  tick?: () => Promise<unknown>;
   log?: (msg: string) => void;
 }
 
@@ -22,6 +24,7 @@ const RATE_PER_MIN = 240;
  *   GET  /api/info               → ServerInfo (public)
  *   POST /api/call  {method, args} with "Authorization: Bearer <token>" → {result}
  *   POST /api/admin/play-day     with "X-Admin-Token" → plays a game day now
+ *   POST /api/admin/tick         with "X-Admin-Token" → plays a game day only if one is due
  */
 export function createHttpServer(o: HttpOptions): Server {
   const hits = new Map<string, { n: number; reset: number }>();
@@ -61,6 +64,10 @@ export function createHttpServer(o: HttpOptions): Server {
       if (req.method === 'POST' && url.pathname === '/api/admin/play-day') {
         if (!o.adminToken || req.headers['x-admin-token'] !== o.adminToken) return json(res, 403, { error: 'forbidden' });
         return json(res, 200, await o.game.playDay());
+      }
+      if (req.method === 'POST' && url.pathname === '/api/admin/tick') {
+        if (!o.adminToken || req.headers['x-admin-token'] !== o.adminToken || !o.tick) return json(res, 403, { error: 'forbidden' });
+        return json(res, 200, await o.tick());
       }
       return json(res, 404, { error: 'notFound' });
     } catch (err) {

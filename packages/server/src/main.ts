@@ -13,7 +13,8 @@
  *   GAME_TIMES           local game-day times, default "12:00,20:00"
  *   GAME_TZ              default "Europe/Vilnius"
  *   INACTIVE_DAYS        default 14
- *   ADMIN_TOKEN          enables POST /api/admin/play-day
+ *   ADMIN_TOKEN          enables POST /api/admin/play-day and /api/admin/tick
+ *   DATABASE_SSL=0       turn off TLS to the database (local Postgres only)
  */
 import pg from 'pg';
 import { makeVerifier } from './auth.js';
@@ -51,13 +52,11 @@ async function main(): Promise<void> {
     log,
   });
 
-  // Catch up one missed game day (e.g. the server was down at 20:00).
-  const prev = previousGameTime(Date.now(), times, tz);
-  const last = game.lastGameDayAt;
-  if (last !== null && last < prev) {
-    log('missed a game day while offline, playing it now');
-    await game.playDay();
-  }
+  // Plays the latest scheduled game day if it has not been played yet. Used by the
+  // timer, on start (the server was down or asleep at 20:00) and by outside pings.
+  const tick = () => game.playDueDay(previousGameTime(Date.now(), times, tz));
+  const first = await tick();
+  if (!first.skipped) log('played a game day that was missed while the server was offline');
 
   const schedule = () => {
     nextAt = nextGameTime(Date.now(), times, tz);
@@ -65,7 +64,7 @@ async function main(): Promise<void> {
     // setTimeout can't wait longer than ~24.8 days; game days are hours apart.
     setTimeout(async () => {
       try {
-        await game.playDay();
+        await tick();
       } catch (e) {
         log(`game day failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
       }
@@ -78,8 +77,14 @@ async function main(): Promise<void> {
   const server = createHttpServer({
     game,
     verify: makeVerifier({ supabaseUrl: env.SUPABASE_URL, jwtSecret: env.SUPABASE_JWT_SECRET, dev: env.AUTH_DEV === '1' }),
-    corsOrigins: (env.CORS_ORIGINS ?? '*').split(',').map((s) => s.trim()),
+    // Bare hosts (as Render's blueprint passes them) mean https://host.
+    corsOrigins: (env.CORS_ORIGINS ?? '*')
+      .split(',')
+      .map((s) => s.trim().replace(/\/+$/, ''))
+      .filter(Boolean)
+      .map((s) => (s === '*' || /^https?:\/\//.test(s) ? s : `https://${s}`)),
     adminToken: env.ADMIN_TOKEN,
+    tick,
     log,
   });
   const port = Number(env.PORT ?? 8787);
