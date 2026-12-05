@@ -4,7 +4,7 @@ import { useApp } from '../ui/app-context';
 import { BudgetBar, Sheet, Stepper, moneyStep } from '../ui/components';
 import type { OfferQuoteDto } from '../game/dto';
 
-export function OfferSheet({ playerId }: { playerId: string }) {
+export function OfferSheet({ playerId, fee: suggested }: { playerId: string; fee?: number }) {
   const { t, money } = useI18n();
   const { api, act, close, toast } = useApp();
   const [q, setQ] = useState<OfferQuoteDto | null>(null);
@@ -18,11 +18,12 @@ export function OfferSheet({ playerId }: { playerId: string }) {
     api.offerQuote(playerId).then((d) => {
       if (!d) return;
       setQ(d);
-      setFee(d.askingFee ?? (d.humanOwned ? d.marketValue : 0));
+      // A scout's report can suggest the fee; the club's asking price still is the floor for AI clubs.
+      setFee(suggested !== undefined && (d.askingFee === null || suggested >= d.askingFee) ? suggested : d.askingFee ?? (d.humanOwned ? d.marketValue : 0));
       setSalary(d.salaryDemand);
       setYears(d.preferredYears);
     });
-  }, [api, playerId]);
+  }, [api, playerId, suggested]);
 
   if (!q) return <Sheet onClose={close} label={t('of.title')}><div className="muted">{t('loading')}</div></Sheet>;
   const p = q.player;

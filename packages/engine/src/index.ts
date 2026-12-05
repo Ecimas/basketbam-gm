@@ -62,3 +62,17 @@ export { balanceVenues } from './season/schedule.js';
 export { fitnessOf, startEnergy, fitnessCost, recoveryRate, fatigueInjuryFactor, injuryRisk, recoverTeams } from './condition.js';
 export { scoutOpponent, suggestPlan, sanitizePlan, planForGame, scoutError, prepQuality, REPORT_AREAS, AUTO_PLAN_SHARE } from './opponent.js';
 export type { GamePlan, MatchPlan, DefendFocus, ReportArea, ScoutedPlayer, OpponentScouting } from './opponent.js';
+export {
+  SCOUT_GROUPS,
+  SCOUT_FOLLOW_MAX,
+  TRAIT_READ_SKILL,
+  teamNeeds,
+  scoutEstimate,
+  scoutPotRange,
+  scoutFit,
+  scoutResultCount,
+  scoutSkillFactor,
+  followFactor,
+  trueWorth,
+} from './market/scout.js';
+export type { ScoutGroup, TeamNeeds, ScoutEstimate, FitReport, FitReason, FitConcern, TraitBand } from './market/scout.js';
