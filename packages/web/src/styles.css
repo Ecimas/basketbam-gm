@@ -265,3 +265,29 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .pickbar { margin-top: 10px; padding: 10px; border-radius: 10px; background: var(--accent-soft); }
 .posinfo { margin-top: 8px; }
 .posinfo summary { color: var(--accent); font-weight: 600; font-size: 13px; cursor: pointer; padding: 6px 0; }
+
+/* Player page. */
+.pl-big { display: flex; gap: 14px; flex: none; text-align: center; }
+.pl-big b { display: block; font-size: 34px; font-weight: 700; line-height: 1; }
+.pl-big span { font-size: 11px; color: var(--muted); }
+.pl-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 10px; }
+.pl-tiles .tile { display: flex; flex-direction: column; gap: 4px; }
+.pl-tiles .bar { width: 100% !important; }
+.form-up { color: var(--green); }
+.form-down { color: #dc2626; }
+.form-flat, .form-none { color: var(--faint); }
+.pl-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 4px; text-align: center; }
+.pl-stats b { display: block; font-size: 21px; font-weight: 700; line-height: 1.1; }
+.pl-stats span { font-size: 11px; color: var(--muted); }
+.effbars { display: flex; gap: 8px; align-items: flex-end; height: 70px; margin-top: 6px; }
+.effbars > div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+.effbars span { font-size: 13px; font-weight: 700; }
+.effbars .pos { width: 100%; max-width: 36px; background: var(--blue); border-radius: 4px 4px 0 0; }
+.effbars .neg { width: 100%; max-width: 36px; background: #dc2626; border-radius: 4px 4px 0 0; }
+.posfit { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.posfit > div { text-align: center; background: var(--line2); border-radius: 10px; padding: 6px 0; border: 2px solid transparent; }
+.posfit b { display: block; font-size: 22px; line-height: 1.1; }
+.posfit span { font-size: 12px; color: var(--muted); font-weight: 700; }
+.posfit .own { border-color: var(--blue); }
+.posfit .best { background: #dcfce7; }
+.posfit .best b { color: #166534; }
