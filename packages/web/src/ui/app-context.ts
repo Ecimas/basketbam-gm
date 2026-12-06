@@ -25,12 +25,36 @@ export interface AppCtx {
   toast: (msg: string) => void;
   open: (o: Overlay) => void;
   close: () => void;
-  goTab: (tab: Tab) => void;
+  goTab: (tab: Tab, section?: Section) => void;
   /** Run an action with a busy overlay, then refresh all screens. */
   act: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
-export type Tab = 'overview' | 'roster' | 'market' | 'league' | 'more';
+export type Tab = 'overview' | 'team' | 'market' | 'league' | 'club';
+
+/** Sections inside each bottom tab (shown as a segmented switch at the top). */
+export const SECTIONS = {
+  overview: [],
+  team: ['roster', 'plan', 'training', 'youth'],
+  market: ['search', 'scout'],
+  league: ['table', 'games', 'honours'],
+  club: ['club', 'settings'],
+} as const satisfies Record<Tab, readonly string[]>;
+export type Section = (typeof SECTIONS)[keyof typeof SECTIONS][number];
+
+/** Pages that used to open on top now live as a section of a tab. */
+export const PAGE_HOME: Partial<Record<string, [Tab, Section]>> = {
+  club: ['club', 'club'],
+  training: ['team', 'training'],
+  youth: ['team', 'youth'],
+  opponent: ['team', 'plan'],
+  scout: ['market', 'scout'],
+  honours: ['league', 'honours'],
+  schedule: ['league', 'games'],
+};
+
+/** True while a page is shown as a tab section: its own top bar is hidden. */
+export const EmbeddedContext = createContext(false);
 
 export const AppContext = createContext<AppCtx | null>(null);
 

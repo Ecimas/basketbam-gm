@@ -1,10 +1,13 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import type { PlayerRow, TeamRef } from '../game/dto';
 import { Icons } from './icons';
+import { EmbeddedContext } from './app-context';
 
 export function TopBar({ title, sub, team, onBack, right }: { title: string; sub?: string; team?: TeamRef; onBack?: () => void; right?: ReactNode }) {
   const { t } = useI18n();
+  const embedded = useContext(EmbeddedContext);
+  if (embedded) return null;
   return (
     <header className="topbar">
       {onBack ? (

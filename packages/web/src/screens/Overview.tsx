@@ -105,7 +105,7 @@ export function OverviewScreen() {
           )}
           {online ? (
             <>
-              <button className="btn light" style={{ width: '100%' }} onClick={() => goTab('roster')}>
+              <button className="btn light" style={{ width: '100%' }} onClick={() => goTab('team', 'roster')}>
                 {t('ov.prepare')}
               </button>
               {info?.nextDayAt && (
@@ -130,7 +130,7 @@ export function OverviewScreen() {
           ) : (
             <>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <button className="btn light" onClick={() => goTab('roster')}>
+                <button className="btn light" onClick={() => goTab('team', 'roster')}>
                   {t('ov.prepare')}
                 </button>
                 <button className="btn primary" onClick={playDay}>
@@ -144,11 +144,6 @@ export function OverviewScreen() {
           )}
         </section>
 
-        <div className="btngrid full">
-          <button className="btn" onClick={() => open({ kind: 'page', page: 'club' })}>{t('ov.club')}</button>
-          <button className="btn" onClick={() => open({ kind: 'page', page: 'training' })}>{t('ov.training')}</button>
-          <button className="btn" onClick={() => open({ kind: 'page', page: 'schedule' })}>{t('ov.games')}</button>
-        </div>
 
         {o.phase !== 'offseason' && (o.squadWarnings.length > 0 || !o.captain) && (
           <Card className="full remind" title={t('rem.title')}>
@@ -160,7 +155,7 @@ export function OverviewScreen() {
             ))}
             {!o.captain && <p className="small" style={{ margin: '0 0 6px' }}>{t('rem.noCaptain')}</p>}
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn primary" style={{ flex: 1 }} onClick={() => goTab('roster')}>
+              <button className="btn primary" style={{ flex: 1 }} onClick={() => goTab('team', 'roster')}>
                 {t('rem.fix')}
               </button>
               {o.squadWarnings.length > 0 && (
