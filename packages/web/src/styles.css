@@ -472,3 +472,4 @@ button.plain { background: none; border: 0; padding: 0; color: inherit; cursor: 
 .wk-ovr { flex: none; font-size: 18px; }
 .tag.green { background: #dcfce7; color: #166534; }
 .wk-pl .grow, .wk-head .grow { flex: 1; min-width: 0; }
+.secbar .seg.tight button { font-size: 12px; padding: 0 2px; }

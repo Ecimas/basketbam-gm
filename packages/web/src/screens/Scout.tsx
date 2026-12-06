@@ -116,7 +116,7 @@ export function ScoutPage() {
                 {d.scout.name ? t('sc.intro', { name: d.scout.name, skill: d.scout.skill, err: Math.round(d.scout.firstLookError * 100) }) : t('sc.introNoScout', { err: Math.round(d.scout.firstLookError * 100) })}
               </p>
               {!d.scout.name && (
-                <button className="linkbtn" onClick={() => open({ kind: 'page', page: 'training' })}>
+                <button className="linkbtn" onClick={() => open({ kind: 'page', page: 'staff' })}>
                   {t('sc.hire')} ›
                 </button>
               )}

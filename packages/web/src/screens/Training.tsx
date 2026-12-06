@@ -53,20 +53,36 @@ export function TrainingScreen() {
   const { t } = useI18n();
   const { close } = useApp();
   const tr = useData((a) => a.training());
-  const [tab, setTab] = useState<'team' | 'players' | 'staff'>('team');
+  const [tab, setTab] = useState<'team' | 'players'>('team');
   if (!tr) return <><TopBar title={t('tr.title')} onBack={close} /><Loading /></>;
   return (
     <>
       <TopBar title={t('tr.title')} sub={t('tr.chemistry', { n: tr.chemistry })} onBack={close} />
       <main className="content">
         <div className="seg full">
-          {(['team', 'players', 'staff'] as const).map((k) => (
+          {(['team', 'players'] as const).map((k) => (
             <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>
               {t(`tr.tab.${k}` as Key)}
             </button>
           ))}
         </div>
-        {tab === 'team' ? <TeamTab tr={tr} /> : tab === 'players' ? <PlayersTab tr={tr} /> : <StaffTab tr={tr} />}
+        {tab === 'team' ? <TeamTab tr={tr} /> : <PlayersTab tr={tr} />}
+      </main>
+    </>
+  );
+}
+
+/** Coaches, scouts and medics: hiring, licences and courses (Team > Staff). */
+export function StaffPage() {
+  const { t } = useI18n();
+  const { close } = useApp();
+  const tr = useData((a) => a.training());
+  if (!tr) return <><TopBar title={t('sec.staff')} onBack={close} /><Loading /></>;
+  return (
+    <>
+      <TopBar title={t('sec.staff')} onBack={close} />
+      <main className="content">
+        <StaffTab tr={tr} />
       </main>
     </>
   );
