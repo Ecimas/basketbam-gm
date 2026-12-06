@@ -268,6 +268,8 @@ export interface Team {
   fame?: ClubFame;
   /** Locker room (clubs run by people only). */
   locker?: LockerRoom;
+  /** Fired up by the other club's words in the press: an edge in the next game against that club. */
+  pressFire?: { vsId: string; edge: number };
 }
 
 export interface TrainingLogEntry {

@@ -147,9 +147,11 @@ import {
   type TeamNeeds,
 } from '@basketbam/engine';
 import type { RefusalReason } from '@basketbam/engine';
+import { pressAfterDay, pressAnswerAction, pressQuery, pressSkipAction, type PressConference } from './press.js';
 import { ensureLocker, lockerAfterDay, lockerChoiceAction, lockerQuery } from './locker.js';
 import { fameQuery, hireLegendAction, legendNightAction, retireJerseyAction } from './fame.js';
 import type {
+  PressDto,
   LockerDto,
   FameDto,
   OpponentReportDto,
@@ -392,6 +394,8 @@ export interface ManagerState {
   offerLog?: OfferLogEntry[];
   /** Players whose ending contract the person chose not to renew. */
   letGo?: string[];
+  /** Press conference before the next game (open until the next game day). */
+  press?: PressConference;
   /** Bids from computer clubs for this club's listed staff. */
   staffBids?: StaffBid[];
 }
@@ -710,6 +714,8 @@ export class GameWorld {
     }
     // Locker rooms of people's clubs move every game day.
     if (played) for (const c of sessions) fresh.get(c.teamId)!.push(...lockerAfterDay(this, c, myGame.get(c.teamId)?.won ?? null));
+    // Journalists call a press conference before big games.
+    if (played) for (const c of sessions) fresh.get(c.teamId)!.push(...pressAfterDay(this, c, this.rng()));
     for (const [id, r] of retraining) {
       const p = this.findPlayer(id)?.p;
       const m = s.managers[r.teamId];
@@ -1444,6 +1450,7 @@ export class ClubSession {
         return rt && rt.season === lg.season ? this.roundTeamDto(lg, rt) : null;
       })(),
       squadWarnings: lg.phase === 'offseason' ? [] : this.squadWarnings(),
+      press: this.m.press && (!this.m.press.done || this.m.press.doneDay === this.g.save.day) ? this.press() : null,
       locker: team.locker ? { mood: Math.round(team.locker.mood), event: this.locker().event, complaining: team.locker.complaining.length } : null,
     };
   }
@@ -4000,6 +4007,20 @@ export class ClubSession {
     return lockerChoiceAction(this.g, this, eventId, choice);
   }
 
+  // ---------- press conferences ----------
+
+  press(): PressDto | null {
+    return pressQuery(this.g, this);
+  }
+
+  pressAnswer(questionId: number, tone: string): ActionResult {
+    return pressAnswerAction(this.g, this, questionId, tone);
+  }
+
+  pressSkip(): ActionResult {
+    return pressSkipAction(this);
+  }
+
   // ---------- hall of fame ----------
 
   fame(): FameDto {
@@ -4118,6 +4139,7 @@ export const QUERY_METHODS = [
   'negotiations',
   'fame',
   'locker',
+  'press',
   'contracts',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
@@ -4169,6 +4191,8 @@ export const ACTION_METHODS = [
   'legendNight',
   'hireLegend',
   'lockerChoice',
+  'pressAnswer',
+  'pressSkip',
   'setLetGo',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];

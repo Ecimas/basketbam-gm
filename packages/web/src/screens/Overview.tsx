@@ -6,6 +6,7 @@ import { Icons } from '../ui/icons';
 import { newsText } from '../ui/news';
 import { roundLabel } from './Honours';
 import { pluralKey } from './Contracts';
+import { PressCard } from './Press';
 import type { Decision, Overview } from '../game/dto';
 
 export function phaseLine(o: Pick<Overview, 'phase' | 'round' | 'totalRounds'>, t: ReturnType<typeof useI18n>['t']): string {
@@ -227,6 +228,7 @@ export function OverviewScreen() {
             </button>
           )}
         </section>
+        {o.press && <PressCard press={o.press} />}
 
         <Card title={items.length > 0 ? `${t('att.title')} · ${items.length}` : t('att.title')} tight>
           {items.length === 0 && (
