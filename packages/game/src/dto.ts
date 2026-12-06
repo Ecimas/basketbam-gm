@@ -519,6 +519,8 @@ export interface PlayEvent {
   /** The main player, so the line can open his page. */
   playerId?: string;
   other?: string;
+  /** The second player (sub going off, player robbed, shooter blocked, passer). */
+  otherId?: string;
   shot?: string;
   score: [number, number];
 }
