@@ -4,6 +4,7 @@ import type { PlayerRow, TeamRef } from '../game/dto';
 import { Icons } from './icons';
 import { EmbeddedContext } from './app-context';
 import { FlagName } from './Flag';
+import { Face } from './Face';
 
 export function TopBar({ title, sub, team, onBack, right }: { title: string; sub?: string; team?: TeamRef; onBack?: () => void; right?: ReactNode }) {
   const { t } = useI18n();
@@ -73,10 +74,10 @@ export function PlayerLine({ p, onClick, right, highlight, extra, controls }: { 
   const Tag = controls ? 'div' : 'button';
   return (
     <Tag className="row" onClick={onClick} style={highlight ? { background: 'var(--accent-soft)' } : undefined}>
-      <div className="ovr">
-        <b>{p.ovr}</b>
-        <span>OVR</span>
-      </div>
+      <span className="dot has-face row-face">
+        <Face id={p.id} name={p.name} age={p.age} size={44} />
+        <b className="ovb num">{p.ovr}</b>
+      </span>
       <div className="grow">
         <div className="name"><FlagName id={p.id} name={p.name} /></div>
         <div className="small muted">

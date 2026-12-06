@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Face } from '../ui/Face';
 import { Flag } from '../ui/Flag';
 import { LockerSummary } from './Locker';
 import { useI18n } from '../i18n';
@@ -146,7 +147,10 @@ export function RosterScreen() {
     <div className="bench-strip">
       {list.map((p) => (
         <button key={p.id} className={`bchip${picked === p.id ? ' on' : ''}${p.injuryGames > 0 ? ' hurt' : ''}${fitClass(p)}`} onClick={() => tapCourt(p)}>
-          <span className="dot num">{p.injuryGames > 0 ? '🤕' : p.ovr}</span>
+          <span className="dot has-face">
+            <Face id={p.id} name={p.name} age={p.age} colors={r.team.colors} size={46} />
+            <b className="ovb num">{p.injuryGames > 0 ? '🤕' : p.ovr}</b>
+          </span>
           <span className="nm">{p.name.split(' ').slice(-1)[0]}</span>
           <span className="pos"><Flag id={p.id} name={p.name} size={13} />{p.position}</span>
           {p.injuryGames === 0 && <Fresh v={p.fitness} />}
@@ -171,7 +175,7 @@ export function RosterScreen() {
           </section>
         )}
         <section className="card full">
-          <Court starters={r.rotation} picked={picked} onTap={tapCourt} captainId={r.captainId} />
+          <Court colors={r.team.colors} starters={r.rotation} picked={picked} onTap={tapCourt} captainId={r.captainId} />
           {pickedRow ? (
             <div className="pickbar">
               <div className="small">{t('ro.pickedHint', { player: pickedRow.name })}</div>

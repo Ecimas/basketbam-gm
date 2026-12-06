@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Face } from '../ui/Face';
 import { POSITIONS } from '@basketbam/engine';
 import { useI18n } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
@@ -112,15 +113,6 @@ export function MarketScreen() {
   );
 }
 
-function initials(name: string): string {
-  return name
-    .split(' ')
-    .map((x) => x[0] ?? '')
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-}
-
 /** One player for sale: face, rating, club, price and a plain-word verdict on the price. */
 function MarketCard({ r, onClick }: { r: MarketRow; onClick: () => void }) {
   const { t, money, division } = useI18n();
@@ -131,9 +123,7 @@ function MarketCard({ r, onClick }: { r: MarketRow; onClick: () => void }) {
   return (
     <button className="card mcard" onClick={onClick}>
       <div className="mc-face">
-        <span className="mc-av" style={r.team ? { background: r.team.colors[0] } : undefined}>
-          {initials(r.name)}
-        </span>
+        <Face className="mc-av" id={r.id} name={r.name} age={r.age} colors={r.team?.colors} size={52} />
         <span className="mc-ovr num">{r.ovr}</span>
       </div>
       <div className="grow" style={{ minWidth: 0 }}>

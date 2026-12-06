@@ -645,3 +645,16 @@ button.plain { background: none; border: 0; padding: 0; color: inherit; cursor: 
 /* Mini country flags next to player names. */
 .flag { display: inline-block; vertical-align: -1px; margin-right: 5px; border-radius: 2px; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25); flex: none; }
 .pl-country { display: flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 600; margin-top: 2px; }
+
+/* Generated player portraits. */
+.face { display: block; border-radius: 50%; overflow: hidden; flex: none; }
+.dot.has-face { position: relative; padding: 0; overflow: visible; background: none; }
+.dot.has-face .face { width: 100%; height: 100%; }
+.dot.has-face .ovb { position: absolute; right: -8px; bottom: -4px; min-width: 22px; height: 20px; padding: 0 4px; border-radius: 10px; background: var(--blue); color: #fff; font-size: 13px; font-weight: 700; font-style: normal; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; line-height: 1; }
+.bchip .dot.has-face .ovb { background: #64748b; font-size: 12px; }
+.tok.on .dot.has-face .ovb { background: var(--accent); }
+.tok.hurt .dot.has-face .face, .bchip.hurt .dot.has-face .face { filter: grayscale(1); opacity: .7; }
+.pl-av .face { width: 100%; height: 100%; }
+.row-face { width: 44px; height: 44px; margin-right: 4px; }
+.row-face .ovb { right: -6px; bottom: -3px; font-size: 12px; min-width: 20px; height: 18px; }
+.op-court.theirs .dot.has-face .ovb { background: var(--red); }
