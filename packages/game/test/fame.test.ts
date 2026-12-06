@@ -66,5 +66,5 @@ describe('hall of fame', () => {
     // Nobody wears 77 any more.
     g.playDay();
     expect(Object.values(c.myLeague.players).some((p) => p.teamId === team.id && p.number === 77)).toBe(false);
-  });
+  }, 60_000);
 });

@@ -14,6 +14,7 @@ import { MoreScreen } from './screens/More';
 import { PlayerScreen } from './screens/Player';
 import { OfferSheet } from './screens/OfferSheet';
 import { NegotiationsPage } from './screens/Negotiations';
+import { ContractsPage } from './screens/Contracts';
 import { LoanMarketPage, LoanOfferSheet, LoanReportPage, LoansPage } from './screens/Loans';
 import { ExtendSheet } from './screens/ExtendSheet';
 import { TacticsSheet } from './screens/TacticsSheet';
@@ -57,6 +58,13 @@ export function App() {
   const [hasGame, setHasGame] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [sections, setSections] = useState<Record<Tab, Section | null>>(FIRST);
+  const segRef = useRef<HTMLDivElement>(null);
+  // A long section switch scrolls sideways: keep the chosen section in view.
+  useEffect(() => {
+    const b = segRef.current?.querySelector<HTMLElement>('button[aria-pressed="true"]');
+    const bar = segRef.current;
+    if (b && bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = b.offsetLeft - (bar.clientWidth - b.offsetWidth) / 2;
+  }, [tab, sections]);
   const [overlays, setOverlays] = useState<Overlay[]>([]);
   const [version, setVersion] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -217,7 +225,7 @@ export function App() {
                     </div>
                   </header>
                   <div className="secbar">
-                    <div className={`seg${SECTIONS[tab].length > 4 ? ' tight' : ''}`} role="tablist">
+                    <div ref={segRef} className={`seg${SECTIONS[tab].length > 4 ? ' tight' : ''}`} role="tablist">
                       {SECTIONS[tab].map((sec) => (
                         <button
                           key={sec}
@@ -244,6 +252,7 @@ export function App() {
                         case 'staff': return <StaffPage />;
                         case 'youth': return <YouthPage />;
                         case 'loans': return <LoansPage />;
+                        case 'contracts': return <ContractsPage />;
                         case 'loanMarket': return <LoanMarketPage />;
                         case 'search': return <MarketScreen />;
                         case 'scout': return <ScoutPage />;

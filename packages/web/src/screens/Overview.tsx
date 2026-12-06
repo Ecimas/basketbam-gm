@@ -5,6 +5,7 @@ import { Card, Crest, Loading, Pill, Sheet, TopBar } from '../ui/components';
 import { Icons } from '../ui/icons';
 import { newsText } from '../ui/news';
 import { roundLabel } from './Honours';
+import { pluralKey } from './Contracts';
 import type { Decision, Overview } from '../game/dto';
 
 export function phaseLine(o: Pick<Overview, 'phase' | 'round' | 'totalRounds'>, t: ReturnType<typeof useI18n>['t']): string {
@@ -76,6 +77,20 @@ export function OverviewScreen() {
       items.push(<AttentionRow key="cap" icon="©" tone="warn" title={t('att.noCaptain')} sub={t('att.noCaptainSub')} action={t('att.pick')} onClick={() => goTab('team', 'roster')} />);
   }
   for (const d of o.decisions)
+    if (d.kind === 'contracts') {
+      const n = d.count ?? 1;
+      items.push(
+        <AttentionRow
+          key="contracts"
+          icon="📝"
+          tone="warn"
+          title={t(pluralKey(n, 'ct.attOne', 'ct.attFew', 'ct.attMany'), { n })}
+          sub={t('ct.attSub')}
+          action={t('ct.attAct')}
+          onClick={() => goTab('team', 'contracts')}
+        />,
+      );
+    } else
     items.push(
       <DecisionRow key={d.id} d={d} onOpen={() => (d.kind === 'expiring' ? open({ kind: 'extend', playerId: d.playerId }) : open({ kind: 'player', id: d.playerId }))} />,
     );
