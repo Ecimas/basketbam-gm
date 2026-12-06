@@ -58,6 +58,8 @@ export interface NewsItem {
     | 'jerseyRetired'
     | 'legendNight'
     | 'legendCoach'
+    | 'lockerEvent'
+    | 'pressComplaint'
     | 'staffExtended';
   params: Record<string, string | number>;
 }
@@ -132,6 +134,8 @@ export interface Overview {
   roundTeam: RoundTeamDto | null;
   /** Reminder before the next game: injured players the lineup still counts on. */
   squadWarnings: SquadWarning[];
+  /** Locker room: mood and an open event that needs an answer. */
+  locker: { mood: number; event: LockerDto['event']; complaining: number } | null;
 }
 
 export interface SquadWarning {
@@ -1276,4 +1280,44 @@ export interface FameDto {
   canLegendNight: boolean;
   legendNightDone: boolean;
   rules: { legendSeasons: number; legendPir: number; greatSeasons: number; greatWins: number; greatPir: number; longSeasons: number; longPir: number };
+}
+
+// ---------- locker room ----------
+
+export type LockerEventKindDto = 'late' | 'fight' | 'role' | 'complaint' | 'dinner';
+
+export interface LockerDto {
+  mood: number;
+  /** Where the mood is heading. */
+  target: number;
+  moodLog: number[];
+  chemistry: number;
+  /** Training effect of the mood in % (+/-). */
+  trainingPct: number;
+  players: {
+    id: string;
+    name: string;
+    initials: string;
+    position: string;
+    morale: number;
+    captain: boolean;
+    leader: boolean;
+    young: boolean;
+    complaining: boolean;
+    friends: number;
+    rivals: number;
+  }[];
+  /** Strong bonds only (friends and rivals). */
+  bonds: { a: string; b: string; value: number; reasons: string[] }[];
+  event: {
+    id: number;
+    kind: LockerEventKindDto;
+    a: { id: string; name: string };
+    b: { id: string; name: string } | null;
+    choices: string[];
+    daysLeft: number;
+    cost?: number;
+  } | null;
+  log: { kind: LockerEventKindDto; choice: string; a: string; b: string | null; failed: boolean; season: number; round: number }[];
+  complaining: { id: string; name: string }[];
 }

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useI18n } from '../i18n';
+import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Crest, Loading, Pill, Sheet, TopBar } from '../ui/components';
 import { Icons } from '../ui/icons';
@@ -71,6 +71,18 @@ export function OverviewScreen() {
           sub={t(w.starter ? 'att.injuredStarter' : 'att.injuredBench', { n: w.injuryGames })}
           action={t('att.fix')}
           onClick={() => goTab('team', 'roster')}
+        />,
+      );
+    if (o.locker?.event)
+      items.push(
+        <AttentionRow
+          key="locker"
+          icon={({ late: '⏰', fight: '🥊', role: '⭐', complaint: '📢', dinner: '🍽️' } as Record<string, string>)[o.locker.event.kind] ?? '🚪'}
+          tone="warn"
+          title={t(`lk.ev.${o.locker.event.kind}` as Key, { a: o.locker.event.a.name, b: o.locker.event.b?.name ?? '' })}
+          sub={t('lk.attSub')}
+          action={t('lk.attAct')}
+          onClick={() => open({ kind: 'page', page: 'locker' })}
         />,
       );
     if (!o.captain)

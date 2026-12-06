@@ -1,4 +1,5 @@
 import { Rng, clamp, hash01 } from './rng.js';
+import { lockerChemistryShift, lockerGrowth } from './season/locker.js';
 import type { AttributeKey, League, Player, Position, Team } from './types.js';
 import { ATTRIBUTE_GROUPS, POSITIONS } from './types.js';
 import { computeOvr } from './ratings.js';
@@ -317,7 +318,7 @@ export function progressionMods(league: League, team: Team | undefined, p: Playe
   const mentor = mentorOf(league, team, p);
   const extra = (mentor ? mentorBonus(mentor) : 0) + (t.camp?.season === league.season ? (CAMP_LEVELS[t.camp.level]?.growth ?? 0) : 0) - (grumbling(team, p.id) ? 0.05 : 0);
   return {
-    growth: clamp(growth + specGrowth + extra, -0.3, 0.4),
+    growth: clamp(growth + specGrowth + extra + (academy ? 0 : lockerGrowth(team)), -0.3, 0.4),
     physicalDecline: clamp((1 - (fitness - 50) * 0.004) * specDecline, 0.75, 1.2),
     focus,
     focusStrength: focus === 'balanced' ? 0 : 0.6 + (group - 50) * 0.01 + specFocus,
@@ -351,7 +352,8 @@ export function focusKeys(focus: TrainingFocus): readonly AttributeKey[] {
 
 /** 0..100 chemistry, or neutral if the club has none yet. */
 export function chemistryOf(team: Team | undefined): number {
-  return team?.chemistry ?? NEUTRAL_CHEMISTRY;
+  // Without its own chemistry yet, a club with a locker room gets it from the room's mood.
+  return team?.chemistry ?? (team?.locker ? Math.round((NEUTRAL_CHEMISTRY + lockerChemistryShift(team)) * 10) / 10 : NEUTRAL_CHEMISTRY);
 }
 
 /**
@@ -363,7 +365,7 @@ export function updateChemistry(league: League, team: Team, stableShare: number)
   const coach = staffSkill(league, team, 'headCoach');
   const pairs = Object.keys(team.training?.mentors ?? {}).length;
   const grumblers = Object.values(team.training?.hardStreak ?? {}).filter((n) => n >= HARD_STREAK_LIMIT).length;
-  const target = clamp(30 + stableShare * 50 + (coach - 50) * 0.3 + Math.min(6, pairs * 2) - Math.min(6, grumblers * 2), 0, 100);
+  const target = clamp(30 + stableShare * 50 + (coach - 50) * 0.3 + Math.min(6, pairs * 2) - Math.min(6, grumblers * 2) + lockerChemistryShift(team), 0, 100);
   const cur = chemistryOf(team);
   team.chemistry = Math.round((cur + (target - cur) * 0.25) * 10) / 10;
   return team.chemistry;

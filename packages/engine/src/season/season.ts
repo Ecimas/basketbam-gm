@@ -3,6 +3,7 @@ import { RULES } from '../constants.js';
 import { fatigueInjuryFactor, fitnessCost, fitnessOf, recoverTeams } from '../condition.js';
 import type { AttributeKey, League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team, TeamRecord, TrainingLogEntry } from '../types.js';
 import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/simulate.js';
+import { lockerEdges } from './locker.js';
 import { ensureNumbers, fameSeasonEnd, recordGame } from './fame.js';
 import { addStats, efficiency, emptyStats } from '../stats.js';
 import { homeGameRevenue, settleSeasonFinances, updateMood } from '../finance.js';
@@ -77,7 +78,7 @@ function matchInput(league: League, team: Team, opp: Team): { input: MatchTeamIn
     }
   }
   const captainId = players.some((p) => p.id === team.captainId) ? team.captainId : undefined;
-  const edges = playerEdges(team, players);
+  const edges = mergeEdges(playerEdges(team, players), lockerEdges(league, team, players));
   const { plan, tactics } = planForGame(league, team, opp);
   return { input: { team, players, tactics, chemistry: chemistryOf(team), plan, ...(captainId ? { captainId } : {}), ...(edges ? { edges } : {}), ...(depth ? { depth } : {}) }, extra };
 }
@@ -415,3 +416,10 @@ export function playToSeasonEnd(league: League): SeasonSummary {
 }
 
 export { autoTactics };
+
+function mergeEdges(a: Record<string, number> | undefined, b: Record<string, number> | undefined): Record<string, number> | undefined {
+  if (!b || Object.keys(b).length === 0) return a;
+  const out = { ...(a ?? {}) };
+  for (const [id, e] of Object.entries(b)) out[id] = Math.round(((out[id] ?? 0) + e) * 10000) / 10000;
+  return out;
+}

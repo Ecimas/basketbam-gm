@@ -16,6 +16,7 @@ import type {
   YouthDto,
   HonoursDto,
   FameDto,
+  LockerDto,
   ActionResult,
   ClubDto,
   GameReportDto,
@@ -267,6 +268,12 @@ export class GameService {
   }
   setSecondTeam(playerId: string, on: boolean): Promise<ActionResult> {
     return this.act(this.c.setSecondTeam(playerId, on));
+  }
+  locker(): LockerDto {
+    return this.c.locker();
+  }
+  lockerChoice(eventId: number, choice: string): Promise<ActionResult> {
+    return this.act(this.c.lockerChoice(eventId, choice));
   }
   fame(): FameDto {
     return this.c.fame();
