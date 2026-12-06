@@ -232,6 +232,7 @@ import type { StaffMember, TeamTraining } from './staff.js';
 import type { GamePlan } from './opponent.js';
 import type { DepthChart } from './depth.js';
 import type { ClubFame, Records } from './season/fame.js';
+import type { LockerRoom } from './season/locker.js';
 
 export interface Team {
   id: string;
@@ -263,6 +264,8 @@ export interface Team {
   depth?: DepthChart;
   /** Hall of fame: trophies, careers at the club, retired numbers and records. */
   fame?: ClubFame;
+  /** Locker room (clubs run by people only). */
+  locker?: LockerRoom;
 }
 
 export interface TrainingLogEntry {

@@ -26,6 +26,7 @@ import { YouthPage } from './screens/Youth';
 import { OpponentPage } from './screens/Opponent';
 import { ScoutPage, ScoutReportPage } from './screens/Scout';
 import { FamePage } from './screens/Fame';
+import { LockerPage } from './screens/Locker';
 import { HonoursPage } from './screens/Honours';
 import { DepthPage } from './screens/Depth';
 import { PlayerTrainingSheet, StaffPage, StaffSheet, TrainingScreen } from './screens/Training';
@@ -226,7 +227,7 @@ export function App() {
               ) : top?.kind === 'report' ? (
                 <ReportScreen key={top.id} id={top.id} />
               ) : top?.kind === 'page' ? (
-                <DepthPage />
+                top.page === 'locker' ? <LockerPage /> : <DepthPage />
               ) : tab === 'overview' ? (
                 <OverviewScreen />
               ) : (
