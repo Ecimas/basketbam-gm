@@ -104,3 +104,5 @@ export {
   trueWorth,
 } from './market/scout.js';
 export type { ScoutGroup, TeamNeeds, ScoutEstimate, FitReport, FitReason, FitConcern, TraitBand } from './market/scout.js';
+export { playerWishes, refusalReasons, clubStance, acceptChance, likelySalary } from './market/negotiation.js';
+export type { PlayerWishes, RefusalReason, ClubStance } from './market/negotiation.js';

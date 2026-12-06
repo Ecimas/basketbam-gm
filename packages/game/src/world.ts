@@ -124,9 +124,13 @@ import {
   scoutFit,
   scoutResultCount,
   scoutSkillFactor,
+  playerWishes,
+  refusalReasons,
+  clubStance,
   type FitReport,
   type TeamNeeds,
 } from '@basketbam/engine';
+import type { RefusalReason } from '@basketbam/engine';
 import type {
   OpponentReportDto,
   ScoutCandidateDto,
@@ -149,6 +153,8 @@ import type {
   ExtensionDto,
   GameResultDto,
   MarketDto,
+  NegotiationsDto,
+  NegotiationDto,
   MarketFilter,
   MarketRow,
   NewsItem,
@@ -201,6 +207,40 @@ export interface MyOffer {
   day: number;
   /** Loan instead of a permanent transfer. */
   kind?: 'transfer' | 'loan';
+}
+
+/** One offer the club made, kept for the negotiations page. */
+export interface OfferLogEntry {
+  id: string;
+  playerId: string;
+  playerName: string;
+  /** Club that owned him when the offer was made (null: free agent or own player). */
+  clubId: string | null;
+  kind: 'transfer' | 'loan' | 'extension';
+  toPerson?: boolean;
+  fee: number;
+  salary: number;
+  years: number;
+  day: number;
+  season: number;
+  round: number;
+  status: 'pending' | 'accepted' | 'rejected' | 'withdrawn' | 'expired';
+  answeredDay?: number;
+  /** OfferOutcome reason, or 'ownerDeclined' when a person said no. */
+  reason?: string;
+  why?: RefusalReason[];
+  /** The least the club wanted when the fee was too low (null: not for sale). */
+  askingFee?: number | null;
+}
+
+const OFFER_LOG_KEEP = 60;
+
+/** Record the answer to a pending offer in the club's negotiations history. */
+function settleOffer(m: ManagerState | undefined, id: string, day: number, patch: Partial<OfferLogEntry>): void {
+  const e = m?.offerLog?.find((x) => x.id === id);
+  if (!e || e.status !== 'pending') return;
+  Object.assign(e, { answeredDay: day }, patch);
+  for (const k of Object.keys(e) as (keyof OfferLogEntry)[]) if (e[k] === undefined) delete e[k];
 }
 
 /** An offer from one person's club to another person's club, waiting for the owner. */
@@ -269,6 +309,8 @@ export interface ManagerState {
   sponsorOffers?: Record<string, SponsorDeal[]>;
   /** Players the club's scout follows. */
   scouting?: ScoutFollow[];
+  /** Offers this club made, newest first (negotiations page). */
+  offerLog?: OfferLogEntry[];
 }
 
 /** A player the scout follows, with what he looked like on the first day. */
@@ -558,7 +600,11 @@ export class GameWorld {
     }
     s.day += 1;
     // Offers between people wait three days for an answer.
-    s.humanOffers = (s.humanOffers ?? []).filter((o) => s.day - o.day <= 3 && s.managers[o.toTeamId] && s.managers[o.fromTeamId]);
+    s.humanOffers = (s.humanOffers ?? []).filter((o) => {
+      const keep = s.day - o.day <= 3 && s.managers[o.toTeamId] && s.managers[o.fromTeamId];
+      if (!keep) settleOffer(s.managers[o.fromTeamId], o.id, s.day, { status: 'expired' });
+      return keep;
+    });
 
     // Offers made before today are answered now, oldest first across all people
     // (first come, first served when two people want the same player).
@@ -573,9 +619,23 @@ export class GameWorld {
       const name = fullName(found.p);
       const fromTeam = found.p.teamId ? this.findTeam(found.p.teamId) : undefined;
       let res: { ok: boolean; reason?: string };
+      let why: RefusalReason[] | undefined;
+      const asking = o.kind === 'loan' ? this.aiLoanFee(found.p) : aiAskingFee(found.lg, found.p);
       if (fromTeam && fromTeam.controller !== 'ai') res = { ok: false, reason: 'humanOwner' };
       else if (o.kind === 'loan') res = this.resolveAiLoan(m.teamId, o);
-      else res = withMarketView(world, (view) => resolveHumanOffer(view, m.teamId, o.playerId, { fee: o.fee, salary: o.salary, years: o.years }, this.rng()));
+      else
+        res = withMarketView(world, (view) => {
+          const r = resolveHumanOffer(view, m.teamId, o.playerId, { fee: o.fee, salary: o.salary, years: o.years }, this.rng());
+          const buyer = view.teams.find((t) => t.id === m.teamId);
+          if (!r.ok && r.reason === 'playerRefused' && buyer) why = refusalReasons(view, found.p, buyer, o.salary, o.years);
+          return r;
+        });
+      settleOffer(m, o.id, s.day, {
+        status: res.ok ? 'accepted' : 'rejected',
+        reason: res.ok ? undefined : res.reason ?? 'rejected',
+        why,
+        askingFee: res.reason === 'feeTooLow' || res.reason === 'notForSale' ? asking : undefined,
+      });
       if (o.kind === 'loan') {
         fresh.get(m.teamId)!.push(c.addNews(res.ok ? 'loanIn' : 'loanRefused', { player: name, playerId: o.playerId, team: fromTeam ? teamName(fromTeam) : '' }));
         continue;
@@ -1436,6 +1496,80 @@ export class ClubSession {
     return { rows, myOffers, total: cands.length };
   }
 
+  private logOffer(e: Omit<OfferLogEntry, 'day' | 'season' | 'round' | 'status'>, patch: Partial<OfferLogEntry> = {}): void {
+    const lg = this.myLeague;
+    const log = (this.m.offerLog ??= []);
+    const entry: OfferLogEntry = { ...e, day: this.g.save.day, season: lg.season, round: lg.round, status: 'pending', ...patch };
+    for (const k of Object.keys(entry) as (keyof OfferLogEntry)[]) if (entry[k] === undefined) delete entry[k];
+    log.unshift(entry);
+    if (log.length > OFFER_LOG_KEEP) this.m.offerLog = log.filter((x, i) => i < OFFER_LOG_KEEP || x.status === 'pending');
+  }
+
+  /** Every offer this club made, grouped by player, with what would interest him and his club now. */
+  negotiations(): NegotiationsDto {
+    const log = this.m.offerLog ?? [];
+    const order: string[] = [];
+    const byPlayer = new Map<string, OfferLogEntry[]>();
+    for (const e of log) {
+      if (!byPlayer.has(e.playerId)) {
+        byPlayer.set(e.playerId, []);
+        order.push(e.playerId);
+      }
+      byPlayer.get(e.playerId)!.push(e);
+    }
+    const skill = this.scoutSkill();
+    const me = this.myTeam;
+    const items = order.map((playerId): NegotiationDto => {
+      const entries = byPlayer.get(playerId)!;
+      const attempts = entries.map((e) => ({
+        id: e.id,
+        kind: e.kind,
+        toPerson: !!e.toPerson,
+        fee: e.fee,
+        salary: e.salary,
+        years: e.years,
+        season: e.season,
+        round: e.round,
+        status: e.status,
+        reason: e.reason ?? null,
+        why: e.why ?? [],
+        askingFee: e.askingFee ?? null,
+        clubName: e.clubId ? (() => { const t = this.g.findTeam(e.clubId); return t ? teamName(t) : null; })() : null,
+      }));
+      const found = this.g.findPlayer(playerId);
+      const pending = entries.some((e) => e.status === 'pending');
+      const base = { playerId, playerName: entries[0]!.playerName, attempts, pending };
+      if (!found || found.p.status === 'retired') return { ...base, player: null, own: false, wishes: null, club: null, next: null };
+      const { p, lg } = found;
+      const own = p.teamId === me.id;
+      const w = playerWishes(withPlayer(this.myLeague, p), p, me, skill);
+      const wishes = { salaryLo: w.salaryLo, salaryHi: w.salaryHi, years: w.years, betterPlayers: w.betterPlayers, roleOk: w.roleOk, wantsWinner: w.wantsWinner, winnerOk: w.winnerOk };
+      const owner = !own && p.teamId ? this.g.findTeam(p.teamId) : undefined;
+      const onLoan = !!this.g.loanOf(p.id);
+      const askingFee = owner && owner.controller === 'ai' && !onLoan ? aiAskingFee(lg, p) : owner ? null : 0;
+      const loanFee = owner && owner.controller === 'ai' && !onLoan ? this.g.aiLoanFee(p) : null;
+      const club = owner ? { name: teamName(owner), stance: clubStance(lg, p), askingFee, loanFee } : null;
+      const last = entries[0]!;
+      let next: NegotiationDto['next'] = null;
+      if (last.status === 'accepted' || pending) {
+        // Done deal or still waiting: nothing to offer now.
+      } else if (own) {
+        if (p.status === 'roster' && !onLoan) next = { kind: 'extension', fee: 0, salary: w.salaryLikely, years: w.years };
+      } else if (!onLoan) {
+        const human = !!owner && owner.controller !== 'ai';
+        const wantLoan = last.kind === 'loan' && !!owner && p.status === 'roster';
+        if (wantLoan && (loanFee !== null || human)) {
+          next = { kind: 'loan', fee: human ? Math.round((last.fee * 1.2) / 1000) * 1000 : loanFee!, salary: p.contract?.salary ?? 0, years: 1 };
+        } else if (human || askingFee !== null) {
+          const fee = human ? Math.max(Math.round((last.fee * 1.15) / 1000) * 1000, Math.round(p.marketValue / 1000) * 1000) : askingFee!;
+          next = { kind: 'transfer', fee, salary: Math.max(w.salaryLikely, last.kind === 'transfer' ? last.salary : 0), years: w.years };
+        }
+      }
+      return { ...base, player: this.marketRow(p, lg), own, wishes, club, next };
+    });
+    return { items };
+  }
+
   offerQuote(playerId: string): OfferQuoteDto | null {
     const found = this.g.findPlayer(playerId);
     if (!found) return null;
@@ -1614,9 +1748,11 @@ export class ClubSession {
     const committed = this.m.myOffers.reduce((s, o) => s + o.fee, 0) + this.sentHumanOffers().reduce((s, o) => s + o.fee, 0);
     if (committed + fee > this.myTeam.finances.cash) return { ok: false, reason: 'cash' };
     const offer = { id: `o${this.g.save.nextId++}`, playerId, fee: Math.round(fee), salary: Math.round(salary), years: Math.round(years), day: this.g.save.day, kind };
-    if (owner && owner.controller !== 'ai') {
-      if (!this.g.save.managers[owner.id]) return { ok: false, reason: 'gone' };
-      this.g.save.humanOffers = [...(this.g.save.humanOffers ?? []), { ...offer, fromTeamId: this.m.teamId, toTeamId: owner.id }];
+    const toPerson = !!owner && owner.controller !== 'ai';
+    if (toPerson && !this.g.save.managers[owner!.id]) return { ok: false, reason: 'gone' };
+    this.logOffer({ id: offer.id, playerId, playerName: fullName(found.p), clubId: owner?.id ?? null, kind, toPerson, fee: offer.fee, salary: offer.salary, years: offer.years });
+    if (toPerson) {
+      this.g.save.humanOffers = [...(this.g.save.humanOffers ?? []), { ...offer, fromTeamId: this.m.teamId, toTeamId: owner!.id }];
       return { ok: true };
     }
     this.m.myOffers.push(offer);
@@ -1624,6 +1760,7 @@ export class ClubSession {
   }
 
   cancelOffer(id: string): ActionResult {
+    settleOffer(this.m, id, this.g.save.day, { status: 'withdrawn' });
     this.m.myOffers = this.m.myOffers.filter((o) => o.id !== id);
     this.g.save.humanOffers = (this.g.save.humanOffers ?? []).filter((o) => !(o.id === id && o.fromTeamId === this.m.teamId));
     return { ok: true };
@@ -1671,6 +1808,7 @@ export class ClubSession {
     const buyerTeam = this.g.findTeam(o.fromTeamId);
     const buyerSession = new ClubSession(this.g, buyer);
     if (!accept) {
+      settleOffer(buyer, o.id, s.day, { status: 'rejected', reason: 'ownerDeclined' });
       buyerSession.addNews('dealRejected', { player: name, playerId: p.id, team: teamName(this.myTeam) });
       return { ok: true };
     }
@@ -1679,8 +1817,16 @@ export class ClubSession {
       return { ok: false, reason: 'rosterMin' };
     }
     let res: { ok: boolean; reason?: string };
+    let why: RefusalReason[] | undefined;
     if (o.kind === 'loan') res = this.g.startLoan(o.fromTeamId, p, o.fee);
-    else res = withMarketView(this.world, (view) => resolveHumanOffer(view, o.fromTeamId, o.playerId, { fee: o.fee, salary: o.salary, years: o.years }, this.g.rng(), { sellerAgreed: true }));
+    else
+      res = withMarketView(this.world, (view) => {
+        const r = resolveHumanOffer(view, o.fromTeamId, o.playerId, { fee: o.fee, salary: o.salary, years: o.years }, this.g.rng(), { sellerAgreed: true });
+        const bt = view.teams.find((t) => t.id === o.fromTeamId);
+        if (!r.ok && r.reason === 'playerRefused' && bt) why = refusalReasons(view, p, bt, o.salary, o.years);
+        return r;
+      });
+    settleOffer(buyer, o.id, s.day, { status: res.ok ? 'accepted' : 'rejected', reason: res.ok ? undefined : res.reason ?? 'playerRefused', why });
     if (res.ok) {
       this.m.listed = this.m.listed.filter((x) => x !== p.id);
       this.m.incoming = this.m.incoming.filter((x) => x.playerId !== p.id);
@@ -2615,6 +2761,12 @@ export class ClubSession {
     if (!p || p.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
     if (this.g.loanOf(p.id)) return { ok: false, reason: 'onLoan' };
     const res = extendContract(lg, this.m.teamId, playerId, salary, Math.round(years), this.g.rng());
+    this.logOffer(
+      { id: `x${this.g.save.nextId++}`, playerId, playerName: fullName(p), clubId: null, kind: 'extension', fee: 0, salary: Math.round(salary), years: Math.round(years) },
+      res.ok
+        ? { status: 'accepted', answeredDay: this.g.save.day }
+        : { status: 'rejected', answeredDay: this.g.save.day, reason: res.reason, why: res.reason === 'playerRefused' ? refusalReasons(lg, p, this.myTeam, salary, years) : undefined },
+    );
     if (res.ok) this.addNews('extended', { player: fullName(p), playerId: p.id, salary: Math.round(salary), years: Math.round(years) });
     else if (res.reason === 'playerRefused') this.addNews('extensionRefused', { player: fullName(p), playerId: p.id });
     return res.ok ? { ok: true } : { ok: false, reason: res.reason };
@@ -2812,6 +2964,7 @@ export const QUERY_METHODS = [
   'opponentReport',
   'scout',
   'scoutReport',
+  'negotiations',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
 export const ACTION_METHODS = [

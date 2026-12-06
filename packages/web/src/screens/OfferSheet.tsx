@@ -4,7 +4,7 @@ import { useApp } from '../ui/app-context';
 import { BudgetBar, Sheet, Stepper, moneyStep } from '../ui/components';
 import type { OfferQuoteDto } from '../game/dto';
 
-export function OfferSheet({ playerId, fee: suggested }: { playerId: string; fee?: number }) {
+export function OfferSheet({ playerId, fee: suggested, salary: wantSalary, years: wantYears, loan: wantLoan }: { playerId: string; fee?: number; salary?: number; years?: number; loan?: boolean }) {
   const { t, money } = useI18n();
   const { api, act, close, toast } = useApp();
   const [q, setQ] = useState<OfferQuoteDto | null>(null);
@@ -12,7 +12,7 @@ export function OfferSheet({ playerId, fee: suggested }: { playerId: string; fee
   const [salary, setSalary] = useState(0);
   const [years, setYears] = useState(2);
   const [error, setError] = useState<string | null>(null);
-  const [kind, setKind] = useState<'transfer' | 'loan'>('transfer');
+  const [kind, setKind] = useState<'transfer' | 'loan'>(wantLoan ? 'loan' : 'transfer');
 
   useEffect(() => {
     api.offerQuote(playerId).then((d) => {
@@ -20,10 +20,10 @@ export function OfferSheet({ playerId, fee: suggested }: { playerId: string; fee
       setQ(d);
       // A scout's report can suggest the fee; the club's asking price still is the floor for AI clubs.
       setFee(suggested !== undefined && (d.askingFee === null || suggested >= d.askingFee) ? suggested : d.askingFee ?? (d.humanOwned ? d.marketValue : 0));
-      setSalary(d.salaryDemand);
-      setYears(d.preferredYears);
+      setSalary(wantSalary ?? d.salaryDemand);
+      setYears(wantYears ?? d.preferredYears);
     });
-  }, [api, playerId, suggested]);
+  }, [api, playerId, suggested, wantSalary, wantYears]);
 
   if (!q) return <Sheet onClose={close} label={t('of.title')}><div className="muted">{t('loading')}</div></Sheet>;
   const p = q.player;

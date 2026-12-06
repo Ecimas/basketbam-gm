@@ -13,6 +13,7 @@ import { LeagueScreen } from './screens/League';
 import { MoreScreen } from './screens/More';
 import { PlayerScreen } from './screens/Player';
 import { OfferSheet } from './screens/OfferSheet';
+import { NegotiationsPage } from './screens/Negotiations';
 import { ExtendSheet } from './screens/ExtendSheet';
 import { TacticsSheet } from './screens/TacticsSheet';
 import { StarterSheet } from './screens/StarterSheet';
@@ -240,6 +241,7 @@ export function App() {
                         case 'youth': return <YouthPage />;
                         case 'search': return <MarketScreen />;
                         case 'scout': return <ScoutPage />;
+                        case 'offers': return <NegotiationsPage />;
                         case 'table': return <LeagueScreen />;
                         case 'games': return <SchedulePage />;
                         case 'honours': return <HonoursPage />;
@@ -275,8 +277,8 @@ export function App() {
             </nav>
           </div>
         )}
-        {sheet?.kind === 'offer' && <OfferSheet playerId={sheet.playerId} fee={sheet.fee} />}
-        {sheet?.kind === 'extend' && <ExtendSheet playerId={sheet.playerId} />}
+        {sheet?.kind === 'offer' && <OfferSheet playerId={sheet.playerId} fee={sheet.fee} salary={sheet.salary} years={sheet.years} loan={sheet.loan} />}
+        {sheet?.kind === 'extend' && <ExtendSheet playerId={sheet.playerId} salary={sheet.salary} years={sheet.years} />}
         {sheet?.kind === 'tactics' && <TacticsSheet />}
         {sheet?.kind === 'news' && <NewsSheet />}
         {sheet?.kind === 'starter' && <StarterSheet playerId={sheet.playerId} />}

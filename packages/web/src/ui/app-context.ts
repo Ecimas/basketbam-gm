@@ -3,9 +3,9 @@ import type { GameApi } from '../game/client';
 
 export type Overlay =
   | { kind: 'player'; id: string }
-  | { kind: 'offer'; playerId: string; fee?: number }
+  | { kind: 'offer'; playerId: string; fee?: number; salary?: number; years?: number; loan?: boolean }
   | { kind: 'scoutReport'; playerId: string }
-  | { kind: 'extend'; playerId: string }
+  | { kind: 'extend'; playerId: string; salary?: number; years?: number }
   | { kind: 'tactics' }
   | { kind: 'news' }
   | { kind: 'starter'; playerId: string }
@@ -37,7 +37,7 @@ export type Tab = 'overview' | 'team' | 'market' | 'league' | 'club';
 export const SECTIONS = {
   overview: [],
   team: ['roster', 'plan', 'training', 'staff', 'youth'],
-  market: ['search', 'scout'],
+  market: ['search', 'scout', 'offers'],
   league: ['table', 'games', 'honours'],
   club: ['club', 'settings'],
 } as const satisfies Record<Tab, readonly string[]>;
