@@ -4,7 +4,7 @@ import { OFFSEASON_SHARE, developPlayer } from '../progression.js';
 import { progressionMods, staffOffseason } from '../staff.js';
 import { generatePlayer, randomAdultAge } from '../generator.js';
 import { academyIntake, aiAcademyDecisions, aiAcademyInvestment } from '../ai/academy.js';
-import { autoRotation, autoTactics, rosterOf } from '../ai/rotation.js';
+import { autoRotation, autoTactics, rosterCap, rosterOf } from '../ai/rotation.js';
 import { updateStrategies } from '../ai/strategy.js';
 import { playerUtility, rosterStrength } from '../ai/evaluate.js';
 import { runAiTransferWindow } from '../ai/market.js';
@@ -167,7 +167,7 @@ export function offseasonAfterMarket(league: League, report: OffseasonReport): v
   // 7) Trim oversized rosters (release with half the remaining salary paid).
   for (const team of league.teams) {
     const roster = rosterOf(league, team.id).sort((a, b) => playerUtility(team, a) - playerUtility(team, b));
-    while (roster.length > RULES.rosterMax) {
+    while (roster.length > rosterCap(team)) {
       const p = roster.shift() as Player;
       if (p.contract) addExpense(team, 'releases', p.contract.salary * p.contract.yearsLeft * ECONOMY.releaseCostShare);
       p.status = 'freeAgent';

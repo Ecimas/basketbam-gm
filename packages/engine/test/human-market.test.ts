@@ -10,6 +10,9 @@ import {
   acceptIncomingOffer,
   extendContract,
   transferQuote,
+  precheckOffer,
+  rosterCap,
+  RULES,
   salaryDemand,
   type League,
 } from '../src/index.js';
@@ -81,5 +84,17 @@ describe('human transfer market', () => {
     const res = extendContract(lg, me, p.id, salaryDemand(p) * 3, 4, Rng.fromSeed(9));
     expect(res).toEqual({ ok: true });
     expect(p.contract?.yearsLeft).toBe(4);
+  });
+
+  it('lets a person-run club hold more than the AI roster maximum', () => {
+    const { lg, me } = setup();
+    const fas = Object.values(lg.players).filter((p) => p.status === 'roster' && p.teamId !== me).slice(0, 20);
+    for (const p of fas) p.teamId = me;
+    expect(rosterOf(lg, me).length).toBeGreaterThan(RULES.rosterMax);
+    expect(rosterCap(lg.teams[0])).toBe(Infinity);
+    expect(rosterCap(lg.teams[1])).toBe(RULES.rosterMax);
+    const target = rosterOf(lg, lg.teams[5]!.id)[0]!;
+    expect(transferQuote(lg, me, target.id).rosterFull).toBe(false);
+    expect(precheckOffer(lg, me, target.id, { fee: 0, salary: 0, years: 1 })).toEqual({ ok: true });
   });
 });

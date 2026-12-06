@@ -21,6 +21,7 @@ export const RULES = {
   personRosterMin: 7,
   /** Players needed on the bench sheet to play a game at all (trialists fill the rest). */
   minFielded: 5,
+  /** First-team maximum for AI clubs; clubs run by people have none (see rosterCap). */
   rosterMax: 15,
   /** Players registered for a game (European rules): the first healthy ones in the rotation. */
   gameSquad: 12,
