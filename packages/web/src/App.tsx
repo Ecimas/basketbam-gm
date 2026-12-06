@@ -6,7 +6,7 @@ import { AppContext, EmbeddedContext, PAGE_HOME, SECTIONS, type AppCtx, type Ove
 import { Icons } from './ui/icons';
 import { Welcome } from './screens/Welcome';
 import { LoginScreen } from './screens/Login';
-import { OverviewScreen } from './screens/Overview';
+import { NewsSheet, OverviewScreen } from './screens/Overview';
 import { RosterScreen } from './screens/Roster';
 import { MarketScreen } from './screens/Market';
 import { LeagueScreen } from './screens/League';
@@ -277,6 +277,7 @@ export function App() {
         {sheet?.kind === 'offer' && <OfferSheet playerId={sheet.playerId} fee={sheet.fee} />}
         {sheet?.kind === 'extend' && <ExtendSheet playerId={sheet.playerId} />}
         {sheet?.kind === 'tactics' && <TacticsSheet />}
+        {sheet?.kind === 'news' && <NewsSheet />}
         {sheet?.kind === 'starter' && <StarterSheet playerId={sheet.playerId} />}
         {sheet?.kind === 'staff' && <StaffSheet role={sheet.role} />}
         {sheet?.kind === 'playerTraining' && <PlayerTrainingSheet playerId={sheet.playerId} />}

@@ -1,8 +1,10 @@
+import { useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
-import { BudgetBar, Card, Loading, Pill, TopBar } from '../ui/components';
+import { Card, Crest, Loading, Pill, Sheet, TopBar } from '../ui/components';
+import { Icons } from '../ui/icons';
 import { newsText } from '../ui/news';
-import { RoundTeamList, roundLabel } from './Honours';
+import { roundLabel } from './Honours';
 import type { Decision, Overview } from '../game/dto';
 
 export function phaseLine(o: Pick<Overview, 'phase' | 'round' | 'totalRounds'>, t: ReturnType<typeof useI18n>['t']): string {
@@ -25,10 +27,18 @@ function whenText(iso: string, lang: 'lt' | 'en'): string {
 
 export function OverviewScreen() {
   const i = useI18n();
-  const { t, money, num, division } = i;
+  const { t, division } = i;
   const { api, act, toast, goTab, open, online } = useApp();
   const o = useData((a) => a.overview());
   const info = useData((a) => a.serverInfo());
+  const [showAll, setShowAll] = useState(false);
+  const [seenNews, setSeenNews] = useState<number[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('seenNews') ?? '[]') as number[];
+    } catch {
+      return [];
+    }
+  });
   if (!o) return <Loading />;
 
   const playDay = () =>
@@ -41,48 +51,93 @@ export function OverviewScreen() {
       toast(parts.join(' — '));
     });
 
-  const wagePct = o.wageBudget > 0 ? Math.round((o.payroll / o.wageBudget) * 100) : 0;
-  const zoneHint = o.upByPlayoffs
-    ? o.canRelegate
-      ? t('ov.zoneHintPo', { p: o.playoffTeams, n: o.relegated })
-      : t('ov.zoneHintPoBottom', { p: o.playoffTeams })
-    : o.division.tier === 0
-      ? o.canRelegate
-        ? t('ov.zoneHintTop', { n: o.relegated })
-        : t('ov.zoneHintTopOnly')
-      : o.canRelegate
-        ? t('ov.zoneHint', { n: o.relegated })
-        : t('ov.zoneHintBottom');
+  // Rough win chance from team strength (home court worth ~1.5 points of strength).
+  const winPct = o.nextGame
+    ? Math.round(100 / (1 + Math.exp(-((o.nextGame.myStrength - o.nextGame.oppStrength + (o.nextGame.home ? 1.5 : -1.5)) / 6))))
+    : 0;
+  const lineupOk = o.squadWarnings.length === 0 && !!o.captain;
+
+  // Everything that needs the manager, most urgent first; only 3 shown until expanded.
+  const items: ReactNode[] = [];
+  if (o.phase !== 'offseason') {
+    for (const w of o.squadWarnings)
+      items.push(
+        <AttentionRow
+          key={`w-${w.playerId}`}
+          icon="🤕"
+          tone="bad"
+          title={t('att.injured', { player: w.name })}
+          sub={t(w.starter ? 'att.injuredStarter' : 'att.injuredBench', { n: w.injuryGames })}
+          action={t('att.fix')}
+          onClick={() => goTab('team', 'roster')}
+        />,
+      );
+    if (!o.captain)
+      items.push(<AttentionRow key="cap" icon="©" tone="warn" title={t('att.noCaptain')} sub={t('att.noCaptainSub')} action={t('att.pick')} onClick={() => goTab('team', 'roster')} />);
+  }
+  for (const d of o.decisions)
+    items.push(
+      <DecisionRow key={d.id} d={d} onOpen={() => (d.kind === 'expiring' ? open({ kind: 'extend', playerId: d.playerId }) : open({ kind: 'player', id: d.playerId }))} />,
+    );
+  const shown = showAll ? items : items.slice(0, 3);
+
+  const unseen = o.news.filter((n) => !seenNews.includes(n.id)).length;
+  const bell = (
+    <button
+      className="iconbtn bell"
+      aria-label={t('ov.news')}
+      onClick={() => {
+        const ids = o.news.map((n) => n.id);
+        localStorage.setItem('seenNews', JSON.stringify(ids));
+        setSeenNews(ids);
+        open({ kind: 'news' });
+      }}
+    >
+      <Icons.bell />
+      {unseen > 0 && <span className="badge-dot">{unseen}</span>}
+    </button>
+  );
 
   return (
     <>
-      <TopBar team={o.team} title={o.team.name} sub={`${division(o.division.tier, o.division.index)} · ${phaseLine(o, t)}`} />
+      <TopBar team={o.team} title={o.team.name} sub={`${division(o.division.tier, o.division.index)} · ${phaseLine(o, t)}`} right={bell} />
       <main className="content">
-        <section className="hero">
+        <section className="hero today">
           {o.nextGame ? (
             <>
-              <div className="small" style={{ opacity: 0.85 }}>
-                {t('ov.next')} · {o.nextGame.home ? t('ov.home') : t('ov.away')}
+              <div className="today-top">
+                <span>
+                  {t('ov.next')} · {o.nextGame.home ? t('ov.home') : t('ov.away')}
+                </span>
+                {online && info?.nextDayAt && <b>⏱ {whenText(info.nextDayAt, i.lang)}</b>}
               </div>
               <div className="vs">
                 <div className="side">
+                  <Crest team={o.team} size={56} />
                   <div className="n">{o.team.name}</div>
-                  <div className="s">{num(o.nextGame.myStrength, 1)}</div>
                 </div>
-                <div className="num" style={{ fontSize: 18, opacity: 0.8 }}>
-                  {t('ov.vs')}
-                </div>
-                <div className="side">
+                <div className="num vs-mid">{t('ov.vs')}</div>
+                <button className="side plain" onClick={() => goTab('team', 'plan')}>
+                  <Crest team={o.nextGame.opponent} size={56} />
                   <div className="n">{o.nextGame.opponent.name}</div>
-                  <div className="s">{num(o.nextGame.oppStrength, 1)}</div>
-                </div>
+                </button>
               </div>
-              <div className="small" style={{ opacity: 0.75, textAlign: 'center', marginTop: -6, marginBottom: 12 }}>
-                {t('ov.strength')}
+              <div className="small" style={{ opacity: 0.85, textAlign: 'center' }}>
+                {t('ov.winChance')}
               </div>
-              <button className="btn light" style={{ width: '100%', marginBottom: 8 }} onClick={() => open({ kind: 'page', page: 'opponent' })}>
-                {t('ov.scoutOpp')}
+              <div className="chance" aria-label={`${winPct} %`}>
+                <i style={{ width: `${winPct}%` }} />
+              </div>
+              <div className="chance-n num">
+                <span>{winPct} %</span>
+                <span>{100 - winPct} %</span>
+              </div>
+              <button className="btn primary big" style={{ width: '100%', marginTop: 12 }} onClick={() => goTab('team', 'plan')}>
+                🏀 {t('ov.getReady')}
               </button>
+              <div className="small" style={{ opacity: 0.8, textAlign: 'center', marginTop: 6 }}>
+                {lineupOk ? `✓ ${t('ov.lineupOk')}` : `⚠ ${t('ov.lineupFix')}`}
+              </div>
             </>
           ) : (
             <>
@@ -97,200 +152,120 @@ export function OverviewScreen() {
               </p>
               {o.seasonWait && <p className="small" style={{ opacity: 0.85, marginTop: 0 }}>{t('ov.offseasonWhat')}</p>}
               {o.seasonWait?.kind === 'playoffs' && (
-                <button className="btn light" style={{ width: '100%', marginBottom: 8 }} onClick={() => goTab('league')}>
+                <button className="btn light" style={{ width: '100%', marginBottom: 8 }} onClick={() => goTab('league', 'table')}>
                   {t('ov.seePlayoffs')}
                 </button>
+              )}
+              {online && info?.nextDayAt && (
+                <div className="num" style={{ fontSize: 18, fontWeight: 700 }}>
+                  {t('ov.nextDay', { time: whenText(info.nextDayAt, i.lang) })}
+                </div>
               )}
             </>
           )}
           {online ? (
-            <>
-              <button className="btn light" style={{ width: '100%' }} onClick={() => goTab('team', 'roster')}>
-                {t('ov.prepare')}
+            info?.playNow && (
+              <button className="btn light" style={{ width: '100%', marginTop: 10 }} onClick={playDay}>
+                {t('ov.playNow')}
               </button>
-              {info?.nextDayAt && (
-                <div className="num" style={{ fontSize: 18, fontWeight: 700, marginTop: 10 }}>
-                  {t('ov.nextDay', { time: whenText(info.nextDayAt, i.lang) })}
-                </div>
-              )}
-              <div className="small" style={{ opacity: 0.7, marginTop: 4 }}>
-                {t('ov.nextDayHint')}
-              </div>
-              {info?.playNow && (
-                <>
-                  <button className="btn primary" style={{ width: '100%', marginTop: 10 }} onClick={playDay}>
-                    {t('ov.playNow')}
-                  </button>
-                  <div className="small" style={{ opacity: 0.7, marginTop: 4 }}>
-                    {t('ov.playNowHint')}
-                  </div>
-                </>
-              )}
-            </>
+            )
           ) : (
-            <>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <button className="btn light" onClick={() => goTab('team', 'roster')}>
-                  {t('ov.prepare')}
-                </button>
-                <button className="btn primary" onClick={playDay}>
-                  {t('ov.playDay')}
-                </button>
-              </div>
-              <div className="small" style={{ opacity: 0.7, marginTop: 8 }}>
-                {t('ov.playDayHint')}
-              </div>
-            </>
+            <button className="btn light" style={{ width: '100%', marginTop: 10 }} onClick={playDay}>
+              ▶ {t('ov.playDay')}
+            </button>
           )}
         </section>
 
-
-        {o.phase !== 'offseason' && (o.squadWarnings.length > 0 || !o.captain) && (
-          <Card className="full remind" title={t('rem.title')}>
-            {o.squadWarnings.map((w) => (
-              <p key={w.playerId} className="small" style={{ margin: '0 0 6px' }}>
-                {t(w.starter ? 'rem.starter' : 'rem.bench', { player: w.name, n: w.injuryGames })}
-                {w.captain ? ` ${t('rem.captain')}` : ''}
-              </p>
-            ))}
-            {!o.captain && <p className="small" style={{ margin: '0 0 6px' }}>{t('rem.noCaptain')}</p>}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn primary" style={{ flex: 1 }} onClick={() => goTab('team', 'roster')}>
-                {t('rem.fix')}
-              </button>
-              {o.squadWarnings.length > 0 && (
-                <button className="btn" style={{ flex: 1 }} onClick={() => act(() => api.autoLineup())}>
-                  {t('rem.auto')}
-                </button>
-              )}
-            </div>
-          </Card>
-        )}
-
-        <Card title={t('ov.decisions')} tight>
-          {o.decisions.length === 0 && (
+        <Card title={items.length > 0 ? `${t('att.title')} · ${items.length}` : t('att.title')} tight>
+          {items.length === 0 && (
             <p className="muted small" style={{ marginTop: 0 }}>
-              {t('ov.noDecisions')}
+              ✓ {t('ov.noDecisions')}
             </p>
           )}
-          {o.decisions.map((d) => (
-            <DecisionRow
-              key={d.id}
-              d={d}
-              onOpen={() => (d.kind === 'expiring' ? open({ kind: 'extend', playerId: d.playerId }) : open({ kind: 'player', id: d.playerId }))}
-            />
-          ))}
+          {shown}
+          {items.length > 3 && !showAll && (
+            <button className="linkbtn" style={{ padding: '10px 0' }} onClick={() => setShowAll(true)}>
+              {t('att.more', { n: items.length - 3 })}
+            </button>
+          )}
         </Card>
 
-        <Card
-          title={division(o.division.tier, o.division.index)}
-          action={
-            <button className="linkbtn" onClick={() => goTab('league')}>
-              {t('ov.table')}
-            </button>
-          }
-        >
-          <table className="tbl">
-            <tbody>
-              {o.standings.map((r) => (
-                <tr key={r.team.id} className={r.team.isMine ? 'me' : undefined}>
-                  <td style={{ width: 34 }}>
-                    <span className={`zone ${r.zone ?? ''}`} />
-                    {r.rank}
-                  </td>
-                  <td>{r.team.name}</td>
-                  <td className="n">
-                    {r.w}–{r.l}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="small muted" style={{ marginTop: 6 }}>
-            {zoneHint}
-          </div>
-        </Card>
-
-        <Card
-          title={t('ov.last')}
-          action={
-            <button className="linkbtn" onClick={() => open({ kind: 'page', page: 'schedule' })}>
-              {t('ov.allGames')}
-            </button>
-          }
-        >
-          {o.lastResults.length === 0 ? (
-            <p className="small muted" style={{ margin: 0 }}>
-              {t('ov.noGamesYet')}
-            </p>
-          ) : (
-            <div className="results">
+        <section className="card formcard">
+          <button className="plain" onClick={() => goTab('league', 'games')}>
+            <div className="small muted">{t('ov.form')}</div>
+            <div className="formdots">
+              {o.lastResults.length === 0 && <span className="small muted">{t('ov.noGamesYet')}</span>}
               {o.lastResults.map((r, k) => (
-                <span key={k} className={r.won ? 'w' : 'l'} title={r.oppName}>
-                  {r.won ? t('ov.won') : t('ov.lost')} {r.my}:{r.opp}
-                </span>
+                <b key={k} className={r.won ? 'w' : 'l'} title={`${r.my}:${r.opp} · ${r.oppName}`}>
+                  {r.won ? t('ov.won') : t('ov.lost')}
+                </b>
               ))}
             </div>
-          )}
-        </Card>
-
-        {o.roundTeam && (
-          <Card
-            title={`${t('hn.roundTeam')} · ${roundLabel(o.roundTeam, t)}`}
-            tight
-            action={
-              <button className="linkbtn" onClick={() => open({ kind: 'page', page: 'honours' })}>
-                {t('hn.all')}
-              </button>
-            }
-          >
-            <RoundTeamList team={o.roundTeam} />
-          </Card>
-        )}
-
-        <div className="tiles">
-          <div className="tile">
-            <div className="k">{t('ov.cash')}</div>
-            <div className="v">{money(o.cash)}</div>
-          </div>
-          <div className="tile">
-            <div className="k">{t('ov.wages')}</div>
-            <div className="v">{wagePct} %</div>
-            <BudgetBar used={o.payroll} budget={o.wageBudget} />
-            <div className="small muted" style={{ marginTop: 4 }}>
-              {t('ov.wagesOf', { budget: money(o.wageBudget) })}
+          </button>
+          <button className="plain" style={{ textAlign: 'right' }} onClick={() => goTab('league', 'table')}>
+            <div className="small muted">{t('ov.place')}</div>
+            <div className="num place">
+              {o.myRank}
+              <span> / {o.groupSize}</span>
             </div>
-          </div>
-          <div className="tile">
-            <div className="k">{t('ov.fans')}</div>
-            <div className="v">{num(o.fans)}</div>
-            <div className="small muted">{t('ov.mood', { n: o.mood })}</div>
-          </div>
-          <div className="tile">
-            <div className="k">{t('ov.followers')}</div>
-            <div className="v">{num(o.followers)}</div>
-          </div>
-        </div>
-
-        {o.news.length > 0 && (
-          <Card title={t('ov.news')} tight>
-            {o.news.map((n) => {
-              const pid = typeof n.params.playerId === 'string' ? n.params.playerId : null;
-              return pid ? (
-                <button key={n.id} className="kv newslink" onClick={() => open({ kind: 'player', id: pid })}>
-                  <span>{newsText(n, i)}</span>
-                  <span className="chev">›</span>
-                </button>
-              ) : (
-                <div key={n.id} className="kv" style={{ display: 'block' }}>
-                  {newsText(n, i)}
-                </div>
-              );
-            })}
-          </Card>
-        )}
+          </button>
+        </section>
       </main>
     </>
+  );
+}
+
+function AttentionRow({ icon, tone, title, sub, action, onClick }: { icon: string; tone: 'bad' | 'warn'; title: string; sub: string; action: string; onClick: () => void }) {
+  return (
+    <button className="row att" onClick={onClick}>
+      <span className={`att-ic ${tone}`} aria-hidden="true">
+        {icon}
+      </span>
+      <div className="grow">
+        <div className="name">{title}</div>
+        <div className="small muted">{sub}</div>
+      </div>
+      <span className="att-act">{action}</span>
+    </button>
+  );
+}
+
+/** News list, opened from the bell on the Today screen. */
+export function NewsSheet() {
+  const i = useI18n();
+  const { close, open } = useApp();
+  const o = useData((a) => a.overview());
+  return (
+    <Sheet onClose={close} label={i.t('ov.news')}>
+      <div className="card-head">
+        <h2>{i.t('ov.news')}</h2>
+        <button className="linkbtn" onClick={close}>
+          {i.t('close')}
+        </button>
+      </div>
+      {o?.roundTeam && (
+        <button className="kv newslink" onClick={() => { close(); setTimeout(() => open({ kind: 'page', page: 'honours' }), 50); }}>
+          <span>
+            🏅 {i.t('hn.roundTeam')} · {roundLabel(o.roundTeam, i.t)}: {o.roundTeam.players[0]?.name} (PIR {o.roundTeam.players[0]?.pir})
+          </span>
+          <span className="chev">›</span>
+        </button>
+      )}
+      {o && o.news.length === 0 && <p className="small muted">{i.t('ov.noNews')}</p>}
+      {o?.news.map((n) => {
+        const pid = typeof n.params.playerId === 'string' ? n.params.playerId : null;
+        return pid ? (
+          <button key={n.id} className="kv newslink" onClick={() => { close(); setTimeout(() => open({ kind: 'player', id: pid }), 50); }}>
+            <span>{newsText(n, i)}</span>
+            <span className="chev">›</span>
+          </button>
+        ) : (
+          <div key={n.id} className="kv" style={{ display: 'block' }}>
+            {newsText(n, i)}
+          </div>
+        );
+      })}
+    </Sheet>
   );
 }
 
