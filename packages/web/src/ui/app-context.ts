@@ -38,7 +38,7 @@ export type Tab = 'overview' | 'team' | 'market' | 'league' | 'club';
 /** Sections inside each bottom tab (shown as a segmented switch at the top). */
 export const SECTIONS = {
   overview: [],
-  team: ['roster', 'plan', 'training', 'staff', 'youth', 'loans'],
+  team: ['roster', 'plan', 'training', 'staff', 'youth', 'loans', 'contracts'],
   market: ['search', 'loanMarket', 'scout', 'offers'],
   league: ['table', 'games', 'honours'],
   club: ['club', 'settings'],
@@ -55,6 +55,7 @@ export const PAGE_HOME: Partial<Record<string, [Tab, Section]>> = {
   scout: ['market', 'scout'],
   honours: ['league', 'honours'],
   schedule: ['league', 'games'],
+  contracts: ['team', 'contracts'],
 };
 
 /** True while a page is shown as a tab section: its own top bar is hidden. */

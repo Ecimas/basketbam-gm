@@ -23,6 +23,7 @@ import type {
   LoanListingDto,
   LoanMarketDto,
   LoanReportDto,
+  ContractsDto,
   ScheduleDto,
   StaffMarketDto,
   TrainingDto,
@@ -219,6 +220,12 @@ export class GameService {
   }
   loans(): LoanDto[] {
     return this.c.loans();
+  }
+  contracts(): ContractsDto {
+    return this.c.contracts();
+  }
+  setLetGo(playerId: string, on: boolean): Promise<ActionResult> {
+    return this.act(this.c.setLetGo(playerId, on));
   }
   loanReport(playerId: string): LoanReportDto | null {
     return this.c.loanReport(playerId);

@@ -56,6 +56,8 @@ import {
   takeOverTeam,
   teamStrength,
   wageBudget,
+  wageRoom,
+  dealGain,
   withMarketView,
   setGameObserver,
   sponsorOffers,
@@ -195,6 +197,10 @@ import type {
   LoanMarketDto,
   LoanMarketRow,
   LoanReportDto,
+  ContractsDto,
+  ContractPlayerDto,
+  ContractNote,
+  ContractVerdict,
   HonoursDto,
   RoundTeamDto,
   AwardDto,
@@ -361,6 +367,8 @@ export interface ManagerState {
   loanListed?: LoanListing[];
   /** Offers this club made, newest first (negotiations page). */
   offerLog?: OfferLogEntry[];
+  /** Players whose ending contract the person chose not to renew. */
+  letGo?: string[];
 }
 
 /** A player the scout follows, with what he looked like on the first day. */
@@ -1426,9 +1434,9 @@ export class ClubSession {
     }
     const late = lg.phase !== 'regular' || lg.round >= this.totalRounds(lg) / 2;
     if (late) {
-      for (const p of rosterOf(lg, this.m.teamId)) {
-        if ((p.contract?.yearsLeft ?? 0) <= 1) out.push({ kind: 'expiring', id: `x${p.id}`, playerId: p.id, playerName: fullName(p) });
-      }
+      // One entry for all ending contracts that still wait for a decision (page Team > Contracts).
+      const open = this.endingContracts().filter((p) => !this.decidedContract(p));
+      if (open.length) out.push({ kind: 'contracts', id: 'contracts', playerId: open[0]!.id, playerName: fullName(open[0]!), count: open.length });
     }
     for (const p of academyOf(lg, this.m.teamId)) {
       if (p.age >= 18 && p.ovr >= 42) out.push({ kind: 'academy', id: `a${p.id}`, playerId: p.id, playerName: fullName(p), age: Math.floor(p.age) });
@@ -2770,6 +2778,178 @@ export class ClubSession {
     };
   }
 
+  // ---------- contracts ending ----------
+
+  /** Own players (first team, second team, on loan elsewhere) whose contract ends after this season. */
+  private endingContracts(years = 1): Player[] {
+    const lg = this.myLeague;
+    const own = rosterOf(lg, this.m.teamId);
+    for (const l of this.g.save.loans ?? []) {
+      if (l.fromTeamId !== this.m.teamId) continue;
+      const p = this.g.findPlayer(l.playerId)?.p;
+      if (p && !own.includes(p)) own.push(p);
+    }
+    return own.filter((p) => this.g.loanOf(p.id)?.toTeamId !== this.m.teamId && (years === 1 ? (p.contract?.yearsLeft ?? 0) <= 1 : (p.contract?.yearsLeft ?? 0) === years));
+  }
+
+  /** The person already decided: listed for sale or letting him go. */
+  private decidedContract(p: Player): boolean {
+    return this.m.listed.includes(p.id) || (this.m.letGo ?? []).includes(p.id);
+  }
+
+  /** Team > Contracts: every ending contract with a full report and the staff's advice. */
+  contracts(): ContractsDto {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const coach = staffMember(lg, team, 'headCoach');
+    const scout = staffMember(lg, team, 'scout');
+    const first = rosterOf(lg, team.id).filter((p) => !isSentDown(team, p));
+    const byOvr = [...first].sort((a, b) => b.ovr - a.ovr);
+    const games = teamGamesPlayed(lg, team.id);
+    // Efficiency per game of players with a few games, best first.
+    const effs = first.filter((p) => p.stats.gp >= 3).map((p) => efficiency(p.stats) / p.stats.gp).sort((a, b) => b - a);
+    const ending = this.endingContracts();
+    const endingIds = new Set(ending.map((p) => p.id));
+    // AI clubs of this division that could buy (cash, wages, room, and he makes them better).
+    const buyers = lg.teams.filter((t) => t.controller === 'ai' && t.id !== team.id).map((t) => ({ t, roster: rosterOf(lg, t.id), room: wageRoom(lg, t) }));
+    const room = wageBudget(team) - payroll(lg, team.id);
+    const out: ContractPlayerDto[] = ending.map((p) => {
+      const gp = p.stats.gp;
+      const per = (v: number) => (gp ? round1(v / gp) : 0);
+      const onLoan = !!this.g.loanOf(p.id);
+      const spot = team.rotation.filter((id) => first.some((x) => x.id === id)).indexOf(p.id);
+      const rank = byOvr.indexOf(p);
+      const role: ContractPlayerDto['role'] =
+        onLoan || isSentDown(team, p) || spot < 0 ? 'out' : rank >= 0 && rank <= 1 && spot < 5 ? 'star' : spot < 5 ? 'starter' : spot < 8 ? 'rotation' : spot < 12 ? 'bench' : 'out';
+      const report = this.reportOf(p);
+      const form = this.formOf(p);
+      const demand = salaryDemand(p);
+      const quote = p.status === 'roster' && !onLoan ? extensionQuote(lg, team.id, p.id) : null;
+      const rise = demand - (p.contract?.salary ?? 0);
+      const affordable = rise <= 0 || rise <= room;
+      const mv = p.marketValue;
+      const canBuy = buyers.filter(({ t, roster, room: r }) => t.finances.cash >= mv * 1.1 && r >= demand && roster.length < RULES.rosterMax && dealGain(lg, t, [p], [], roster) > 0.25).length;
+      const sale = { lo: Math.round((mv * 0.85) / 5000) * 5000, hi: Math.round((mv * 1.1) / 5000) * 5000, buyers: canBuy };
+      const traitOf = (k: string) => report.traits.find((x) => x.key === k);
+
+      // ----- head coach: how he plays and whether the team needs him -----
+      const cn: ContractNote[] = [];
+      let cs = { star: 3, starter: 2, rotation: 1, bench: 0, out: -1 }[role];
+      cn.push({ key: `role.${role}`, tone: role === 'star' || role === 'starter' ? 'good' : role === 'out' ? 'bad' : 'info' });
+      if (gp >= 3) {
+        const e = efficiency(p.stats) / gp;
+        const pos = effs.findIndex((x) => x <= e);
+        if (pos >= 0 && pos < 3) {
+          cn.push({ key: 'topEff', tone: 'good', params: { n: pos + 1 } });
+          cs += 0.5;
+        } else if (pos >= Math.ceil(effs.length * 0.66)) {
+          cn.push({ key: 'lowEff', tone: 'bad' });
+          cs -= 0.5;
+        }
+      } else if (!onLoan) cn.push({ key: 'fewGames', tone: 'info' });
+      if (form === 'up') cn.push({ key: 'formUp', tone: 'good' });
+      else if (form === 'down') cn.push({ key: 'formDown', tone: 'bad' });
+      if (report.outlook === 'grow') {
+        cn.push({ key: 'grows', tone: 'good' });
+        cs += 1;
+      } else if (report.outlook === 'decline') {
+        cn.push({ key: 'declines', tone: 'bad' });
+        cs -= 0.5;
+      } else if (report.outlook === 'declineFast') {
+        cn.push({ key: 'declinesFast', tone: 'bad' });
+        cs -= 1.5;
+      }
+      // Who would play his position if he left.
+      const cover = first.filter((x) => x.id !== p.id && x.position === p.position && !endingIds.has(x.id) && x.ovr >= p.ovr - 2);
+      if (role !== 'out' && role !== 'bench') {
+        if (cover.length === 0) {
+          cn.push({ key: 'noCover', tone: 'bad', params: { pos: p.position } });
+          cs += 1;
+        } else {
+          cn.push({ key: 'cover', tone: 'info', params: { name: fullName(cover[0]!) } });
+          cs -= 0.5;
+        }
+      }
+      // Character counts in the advice; the scout's report below already names it.
+      if (traitOf('leadership')?.level === 'high') {
+        cs += 0.5;
+      }
+      if (traitOf('workEthic')?.level === 'high') {
+        cs += 0.5;
+      } else if (traitOf('workEthic')?.level === 'low') {
+        cs -= 0.5;
+      }
+      if (traitOf('injuryProne')?.level === 'high') {
+        cs -= 0.5;
+      }
+      const coachVerdict: ContractVerdict = cs >= 1.5 ? 'extend' : cs <= 0 ? 'letGo' : 'sell';
+
+      // ----- scout: money, market and whether he wants to stay -----
+      const sn: ContractNote[] = [];
+      const fair = fairSalary(p.ovr, p.age);
+      const payRatio = demand / Math.max(1, fair);
+      const chance = quote?.chanceAtDemand ?? 0;
+      if (quote) {
+        sn.push(chance >= 0.65 ? { key: 'wantsStay', tone: 'good' } : chance >= 0.35 ? { key: 'unsure', tone: 'info' } : { key: 'wantsLeave', tone: 'bad' });
+        sn.push(payRatio > 1.25 ? { key: 'asksTooMuch', tone: 'bad' } : payRatio < 0.9 ? { key: 'cheap', tone: 'good' } : { key: 'fairPay', tone: 'info' });
+        if (!affordable) sn.push({ key: 'noRoom', tone: 'bad' });
+      }
+      if (report.outlook === 'grow') sn.push({ key: 'valueRises', tone: 'good' });
+      else if (report.outlook === 'decline' || report.outlook === 'declineFast') sn.push({ key: 'valueFalls', tone: 'bad' });
+      sn.push(canBuy >= 3 ? { key: 'manyBuyers', tone: 'good', params: { n: canBuy } } : canBuy > 0 ? { key: 'fewBuyers', tone: 'info', params: { n: canBuy } } : { key: 'noBuyers', tone: 'bad' });
+      sn.push({ key: 'leavesFree', tone: 'info' });
+      let scoutVerdict: ContractVerdict;
+      const worthKeeping = report.outlook === 'grow' || (payRatio <= 1.1 && report.outlook !== 'declineFast');
+      if (!quote) scoutVerdict = canBuy > 0 ? 'sell' : 'letGo';
+      else if (worthKeeping && chance >= 0.35 && affordable) scoutVerdict = 'extend';
+      else if (canBuy > 0) scoutVerdict = 'sell';
+      else scoutVerdict = payRatio > 1.1 || report.outlook === 'declineFast' ? 'letGo' : 'extend';
+
+      // ----- joint advice: the coach wins for key players who will sign, otherwise money decides -----
+      let advice: ContractVerdict;
+      if (coachVerdict === scoutVerdict) advice = coachVerdict;
+      else if (coachVerdict === 'extend' && (role === 'star' || role === 'starter') && quote && affordable && chance >= 0.2) advice = 'extend';
+      else if (scoutVerdict === 'sell' || coachVerdict === 'sell') advice = canBuy > 0 ? 'sell' : 'letGo';
+      else advice = scoutVerdict === 'extend' && coachVerdict !== 'letGo' ? 'extend' : 'letGo';
+
+      return {
+        player: this.row(p),
+        role,
+        stats: { gp, min: per(p.stats.min), pts: per(p.stats.pts), reb: per(p.stats.orb + p.stats.drb), ast: per(p.stats.ast), eff: per(efficiency(p.stats)) },
+        teamGames: games,
+        form,
+        report,
+        ext: quote ? { salaryDemand: demand, preferredYears: quote.preferredYears, chance: Math.round(chance * 100) / 100, affordable } : null,
+        sale,
+        coach: { notes: cn, verdict: coachVerdict },
+        scout: { notes: sn, verdict: scoutVerdict },
+        advice,
+        lettingGo: (this.m.letGo ?? []).includes(p.id),
+        onLoan,
+      };
+    });
+    const order = { star: 0, starter: 1, rotation: 2, bench: 3, out: 4 };
+    out.sort((a, b) => order[a.role] - order[b.role] || b.player.ovr - a.player.ovr);
+    return {
+      season: lg.season,
+      coachName: coach ? `${coach.firstName} ${coach.lastName}` : null,
+      scoutName: scout ? `${scout.firstName} ${scout.lastName}` : null,
+      wageRoom: room,
+      ending: out,
+      nextYear: this.endingContracts(2).sort((a, b) => b.ovr - a.ovr).map((p) => this.row(p)),
+    };
+  }
+
+  /** Mark an ending contract as "let him go" (on) or undo it. */
+  setLetGo(playerId: string, on: boolean): ActionResult {
+    const p = this.g.findPlayer(playerId)?.p;
+    if (!p || (p.teamId !== this.m.teamId && this.g.loanOf(p.id)?.fromTeamId !== this.m.teamId)) return { ok: false, reason: 'gone' };
+    const list = (this.m.letGo ?? []).filter((x) => x !== playerId);
+    if (on) list.push(playerId);
+    this.m.letGo = list;
+    return { ok: true };
+  }
+
   respondIncoming(id: string, accept: boolean): ActionResult {
     const o = this.m.incoming.find((x) => x.id === id);
     if (!o) return { ok: false, reason: 'gone' };
@@ -3143,6 +3323,7 @@ export class ClubSession {
         ? { status: 'accepted', answeredDay: this.g.save.day }
         : { status: 'rejected', answeredDay: this.g.save.day, reason: res.reason, why: res.reason === 'playerRefused' ? refusalReasons(lg, p, this.myTeam, salary, years) : undefined },
     );
+    if (res.ok) this.m.letGo = (this.m.letGo ?? []).filter((x) => x !== playerId);
     if (res.ok) this.addNews('extended', { player: fullName(p), playerId: p.id, salary: Math.round(salary), years: Math.round(years) });
     else if (res.reason === 'playerRefused') this.addNews('extensionRefused', { player: fullName(p), playerId: p.id });
     return res.ok ? { ok: true } : { ok: false, reason: res.reason };
@@ -3344,6 +3525,7 @@ export const QUERY_METHODS = [
   'scout',
   'scoutReport',
   'negotiations',
+  'contracts',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
 export const ACTION_METHODS = [
@@ -3380,6 +3562,7 @@ export const ACTION_METHODS = [
   'scoutFollow',
   'setLoanListed',
   'recallLoan',
+  'setLetGo',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];
