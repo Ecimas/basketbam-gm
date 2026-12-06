@@ -5,6 +5,7 @@ import { addExpense, addRevenue, wageRoom } from '../finance.js';
 import { computeMarketValue } from './value.js';
 import { salaryDemand, preferredYears, acceptsOffer } from './contracts.js';
 import { signToTeam } from '../generator.js';
+import { noteAcquired } from './acquired.js';
 import { rosterOf } from '../ai/rotation.js';
 
 export function leagueTick(league: League): number {
@@ -93,6 +94,7 @@ export function completeTransfer(league: League, listing: TransferListing, buyer
     kind: 'transfer',
   };
   league.transfers.push(rec);
+  noteAcquired(p, rec);
   // Selling a fan favourite hurts the mood.
   if (p.popularity > 50) seller.finances.mood = Math.max(0, seller.finances.mood - (p.popularity - 50) / 8);
   return true;

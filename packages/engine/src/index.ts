@@ -41,8 +41,12 @@ export {
   acceptIncomingOffer,
   extensionQuote,
   extendContract,
+  aiMaxFee,
+  aiAnswerCounter,
+  COUNTER_ROUNDS,
 } from './market/human.js';
-export type { TransferQuote, OfferTerms, OfferOutcome, IncomingOffer, ExtensionQuote } from './market/human.js';
+export type { TransferQuote, OfferTerms, OfferOutcome, IncomingOffer, ExtensionQuote, CounterAnswer } from './market/human.js';
+export { noteAcquired, acquisitionOf } from './market/acquired.js';
 export { withMarketView, division, groupsInTier } from './world.js';
 export { rosterStrength } from './ai/evaluate.js';
 export {

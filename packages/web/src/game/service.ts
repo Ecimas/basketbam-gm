@@ -190,6 +190,9 @@ export class GameService {
   respondIncoming(id: string, accept: boolean): Promise<ActionResult> {
     return this.act(this.c.respondIncoming(id, accept));
   }
+  counterOffer(id: string, fee: number): Promise<ActionResult> {
+    return this.act(this.c.counterOffer(id, fee));
+  }
   toggleListed(playerId: string): Promise<ActionResult> {
     return this.act(this.c.toggleListed(playerId));
   }

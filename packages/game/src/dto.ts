@@ -35,6 +35,9 @@ export interface NewsItem {
     | 'released'
     | 'dealAccepted'
     | 'dealRejected'
+    | 'buyerWalked'
+    | 'priceAsked'
+    | 'bidRaised'
     | 'playerBought'
     | 'loanIn'
     | 'loanOut'
@@ -77,7 +80,8 @@ export interface NewsItem {
 }
 
 export interface Decision {
-  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'contracts' | 'staffContracts' | 'staffBid';
+  /** humanCounter: the owner of a player I bid for asks a higher fee. */
+  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'humanCounter' | 'contracts' | 'staffContracts' | 'staffBid';
   id: string;
   /** contracts: how many expiring contracts still wait for a decision. */
   count?: number;
@@ -91,6 +95,28 @@ export interface Decision {
   loan?: boolean;
   /** Loan request: minutes per game the borrower promises. */
   minMinutes?: number;
+  /** Bid for my player (not a loan): what I paid, profit and haggling. */
+  sale?: SaleInfo;
+  /** humanCounter: the fee I offered before the owner asked for more. */
+  myFee?: number;
+}
+
+/** What a bid for one of my players means for the club's money. */
+export interface SaleInfo {
+  /** What my club paid for him (0: academy, free agent or there from the start). */
+  paid: number;
+  how: 'transfer' | 'trade' | 'freeAgent' | 'academy' | 'start';
+  /** Season he joined (0: not known). */
+  season: number;
+  marketValue: number;
+  /** Offered fee minus what was paid. */
+  profit: number;
+  /** My latest asking price (null: not asked yet). */
+  asked: number | null;
+  /** The buyer said this is its last offer. */
+  final: boolean;
+  /** I asked a price and wait for the other person's answer. */
+  waiting: boolean;
 }
 
 export interface StandingRow {
@@ -520,9 +546,14 @@ export interface MarketDto {
 /** One offer in the negotiations history. */
 export interface OfferAttemptDto {
   id: string;
-  kind: 'transfer' | 'loan' | 'extension';
+  /** 'sale': a club's bid for my player. */
+  kind: 'transfer' | 'loan' | 'extension' | 'sale';
   toPerson: boolean;
   fee: number;
+  /** Haggling, oldest first ('me' = my club). */
+  steps: { by: 'me' | 'them'; fee: number }[];
+  /** sale: what my club had paid for him. */
+  paid: number | null;
   salary: number;
   years: number;
   season: number;

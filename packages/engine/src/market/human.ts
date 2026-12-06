@@ -6,7 +6,7 @@
  * and are deterministic given the league's RNG, so a server can run them
  * exactly like the local client does.
  */
-import type { Rng } from '../rng.js';
+import { hash01, type Rng } from '../rng.js';
 import type { League, Player, Team, TransferListing, TransferRecord } from '../types.js';
 import { RULES } from '../constants.js';
 import { addExpense, addRevenue, wageRoom } from '../finance.js';
@@ -16,6 +16,7 @@ import { dealGain } from '../ai/evaluate.js';
 import { computeMarketValue } from './value.js';
 import { acceptsOffer, offerScore, preferredYears, salaryDemand } from './contracts.js';
 import { completeTransfer } from './transfers.js';
+import { noteAcquired } from './acquired.js';
 
 function team(league: League, id: string): Team {
   const t = league.teams.find((x) => x.id === id);
@@ -157,6 +158,7 @@ export function resolveHumanOffer(
     kind: fromTeamId ? 'transfer' : 'freeAgent',
   };
   league.transfers.push(rec);
+  noteAcquired(p, rec);
   return { ok: true };
 }
 
@@ -194,6 +196,34 @@ export function aiOffersForPlayers(league: League, sellerId: string, listed: Rea
     offers.push({ playerId: p.id, buyerId: best.t.id, fee });
   }
   return offers;
+}
+
+/**
+ * The most a computer club would pay after haggling: a little above its first
+ * bid (how much depends on the club, fixed per offer so asking again does not
+ * help), never more than its cash.
+ */
+export function aiMaxFee(buyer: Team | undefined, offer: Pick<IncomingOffer, 'fee'>, key: string): number {
+  const stretch = 1.08 + hash01('maxFee', key) * 0.14 + (buyer?.personality.risk ?? 0.5) * 0.08;
+  const cap = buyer ? buyer.finances.cash : offer.fee;
+  return Math.max(offer.fee, Math.min(cap, Math.round((offer.fee * stretch) / 1000) * 1000));
+}
+
+export type CounterAnswer = { kind: 'accept'; fee: number } | { kind: 'raise'; fee: number; final: boolean } | { kind: 'walkAway' };
+
+/** Rounds of haggling before a computer club makes its final offer. */
+export const COUNTER_ROUNDS = 2;
+
+/**
+ * A computer club answers the seller's price: yes if it fits its limit,
+ * otherwise it meets in the middle (up to its limit), and walks away when the
+ * price is far too high or its final offer was turned down.
+ */
+export function aiAnswerCounter(current: number, maxFee: number, ask: number, rounds: number, final: boolean): CounterAnswer {
+  if (ask <= maxFee) return { kind: 'accept', fee: Math.max(current, Math.round(ask)) };
+  if (final || ask > maxFee * 1.4) return { kind: 'walkAway' };
+  const fee = Math.min(maxFee, Math.max(current, Math.round((current + ask) / 2 / 1000) * 1000));
+  return { kind: 'raise', fee, final: fee >= maxFee || rounds + 1 >= COUNTER_ROUNDS };
 }
 
 /** The person accepts an AI offer. False if the player refuses to move or the buyer can no longer pay. */

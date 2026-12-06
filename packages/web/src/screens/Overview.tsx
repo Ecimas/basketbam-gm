@@ -8,6 +8,7 @@ import { newsText } from '../ui/news';
 import { roundLabel } from './Honours';
 import { pluralKey } from './Contracts';
 import { PressCard } from './Press';
+import { OfferDecision } from './SaleOffer';
 import type { Decision, Overview } from '../game/dto';
 
 export function phaseLine(o: Pick<Overview, 'phase' | 'round' | 'totalRounds'>, t: ReturnType<typeof useI18n>['t']): string {
@@ -332,37 +333,7 @@ export function NewsSheet() {
 function DecisionRow({ d, onOpen }: { d: Decision; onOpen: () => void }) {
   const { t, money } = useI18n();
   const { api, act, toast } = useApp();
-  if (d.kind === 'incoming' || d.kind === 'humanOffer') {
-    const human = d.kind === 'humanOffer';
-    const respond = (accept: boolean) =>
-      act(async () => {
-        const r = human ? await api.respondHumanOffer(d.id, accept) : await api.respondIncoming(d.id, accept);
-        if (!r.ok) toast(t(`reason.${r.reason}` as never));
-      });
-    const params = { team: d.teamName ?? '', fee: money(d.fee ?? 0), player: d.playerName };
-    return (
-      <div className="row" style={{ cursor: 'default', flexWrap: 'wrap' }}>
-        <div className="grow" role="button" tabIndex={0} onClick={onOpen} style={{ cursor: 'pointer' }}>
-          <Pill tone="warn">{human ? t('dec.human') : d.loan ? t('dec.loanReq') : t('dec.incoming')}</Pill>
-          <div style={{ marginTop: 4 }}>
-            {d.loan ? t('dec.loanText', params) : t('dec.incomingText', params)}
-            {d.loan && d.minMinutes ? ` ${t('dec.loanMin', { n: d.minMinutes })}` : ''}
-          </div>
-          <div className="small" style={{ color: 'var(--accent)', fontWeight: 600, marginTop: 2 }}>
-            {d.expiresInDays && d.expiresInDays > 1 ? t('dec.incomingDays', { n: d.expiresInDays }) : t('dec.incomingToday')}
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8, width: '100%' }}>
-          <button className="btn" style={{ flex: 1 }} onClick={() => respond(false)}>
-            {t('reject')}
-          </button>
-          <button className="btn primary" style={{ flex: 1 }} onClick={() => respond(true)}>
-            {t('accept')}
-          </button>
-        </div>
-      </div>
-    );
-  }
+  if (d.kind === 'incoming' || d.kind === 'humanOffer' || d.kind === 'humanCounter') return <OfferDecision d={d} onOpen={onOpen} />;
   const tone = d.kind === 'expiring' ? 'bad' : 'info';
   const label = d.kind === 'expiring' ? t('dec.expiring') : t('dec.academy');
   const text = d.kind === 'expiring' ? t('dec.expiringText', { player: d.playerName }) : t('dec.academyText', { player: d.playerName, age: d.age ?? 18 });
