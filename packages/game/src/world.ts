@@ -137,7 +137,9 @@ import {
   type TeamNeeds,
 } from '@basketbam/engine';
 import type { RefusalReason } from '@basketbam/engine';
+import { fameQuery, hireLegendAction, legendNightAction, retireJerseyAction } from './fame.js';
 import type {
+  FameDto,
   OpponentReportDto,
   ScoutCandidateDto,
   ScoutDto,
@@ -3475,6 +3477,24 @@ export class ClubSession {
     };
   }
 
+  // ---------- hall of fame ----------
+
+  fame(): FameDto {
+    return fameQuery(this.g, this);
+  }
+
+  retireJersey(playerId: string): ActionResult {
+    return retireJerseyAction(this.g, this, playerId);
+  }
+
+  legendNight(): ActionResult {
+    return legendNightAction(this);
+  }
+
+  hireLegend(playerId: string): ActionResult {
+    return hireLegendAction(this.g, this, playerId);
+  }
+
   promoteFromAcademy(playerId: string): ActionResult {
     const lg = this.myLeague;
     const p = lg.players[playerId];
@@ -3568,6 +3588,7 @@ export const QUERY_METHODS = [
   'scout',
   'scoutReport',
   'negotiations',
+  'fame',
   'contracts',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
@@ -3606,6 +3627,9 @@ export const ACTION_METHODS = [
   'scoutFollow',
   'setLoanListed',
   'recallLoan',
+  'retireJersey',
+  'legendNight',
+  'hireLegend',
   'setLetGo',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];

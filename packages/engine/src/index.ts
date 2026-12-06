@@ -109,3 +109,5 @@ export {
 export type { ScoutGroup, TeamNeeds, ScoutEstimate, FitReport, FitReason, FitConcern, TraitBand } from './market/scout.js';
 export { playerWishes, refusalReasons, clubStance, acceptChance, likelySalary } from './market/negotiation.js';
 export type { PlayerWishes, RefusalReason, ClubStance } from './market/negotiation.js';
+export { FAME, GAME_RECORDS, SEASON_RECORDS, TEAM_RECORDS, fameOf, legendLevel, legendProgress, pirPerGame, ensureNumbers, retireJersey } from './season/fame.js';
+export type { ClubFame, Alumnus, Trophy, TrophyKind, RetiredJersey, RecordEntry, RecordKey, Records } from './season/fame.js';

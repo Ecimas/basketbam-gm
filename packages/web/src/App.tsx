@@ -7,6 +7,7 @@ import { Icons } from './ui/icons';
 import { Welcome } from './screens/Welcome';
 import { LoginScreen } from './screens/Login';
 import { NewsSheet, OverviewScreen } from './screens/Overview';
+import { Sheet } from './ui/components';
 import { RosterScreen } from './screens/Roster';
 import { MarketScreen } from './screens/Market';
 import { LeagueScreen } from './screens/League';
@@ -24,6 +25,7 @@ import { ClubScreen } from './screens/Club';
 import { YouthPage } from './screens/Youth';
 import { OpponentPage } from './screens/Opponent';
 import { ScoutPage, ScoutReportPage } from './screens/Scout';
+import { FamePage } from './screens/Fame';
 import { HonoursPage } from './screens/Honours';
 import { DepthPage } from './screens/Depth';
 import { PlayerTrainingSheet, StaffExtendSheet, StaffPage, StaffSheet, TrainingScreen } from './screens/Training';
@@ -35,6 +37,12 @@ const TABS: { id: Tab; key: Key; icon: keyof typeof Icons }[] = [
   { id: 'league', key: 'tab.league', icon: 'league' },
   { id: 'club', key: 'tab.club', icon: 'club' },
 ];
+
+/** Icons for sections in the "More" grid. */
+const SEC_ICON: Partial<Record<Section, string>> = {
+  roster: '🏀', plan: '🎯', training: '🏋️', staff: '🧑‍🏫', youth: '🎓', loans: '🔁', contracts: '✍️',
+  search: '🔎', loanMarket: '🤝', scout: '🔭', offers: '📨', table: '📊', games: '📅', honours: '🏆', club: '🏟️', settings: '⚙️',
+};
 
 const FIRST: Record<Tab, Section | null> = { overview: null, team: 'roster', market: 'search', league: 'table', club: 'club' };
 
@@ -58,6 +66,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>('overview');
   const [sections, setSections] = useState<Record<Tab, Section | null>>(FIRST);
   const segRef = useRef<HTMLDivElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   // A long section switch scrolls sideways: keep the chosen section in view.
   useEffect(() => {
     const b = segRef.current?.querySelector<HTMLElement>('button[aria-pressed="true"]');
@@ -176,6 +185,11 @@ export function App() {
   );
 
   const setLang = (l: Lang) => setLangState(l);
+  const goSection = (sec: Section) => {
+    setSections((x) => ({ ...x, [tab]: sec }));
+    setMoreOpen(false);
+    window.scrollTo(0, 0);
+  };
 
   let body;
   if (ONLINE && account === null) body = <LoginScreen lang={lang} setLang={setLang} />;
@@ -224,22 +238,29 @@ export function App() {
                     </div>
                   </header>
                   <div className="secbar">
-                    <div ref={segRef} className={`seg${SECTIONS[tab].length > 4 ? ' tight' : ''}`} role="tablist">
-                      {SECTIONS[tab].map((sec) => (
-                        <button
-                          key={sec}
-                          role="tab"
-                          aria-pressed={sections[tab] === sec}
-                          aria-selected={sections[tab] === sec}
-                          onClick={() => {
-                            setSections((s) => ({ ...s, [tab]: sec }));
-                            window.scrollTo(0, 0);
-                          }}
-                        >
-                          {i18n.t(`sec.${sec}` as Key)}
-                        </button>
-                      ))}
-                    </div>
+                    {(() => {
+                      // At most 4 buttons: the first 3 sections, then "More" for the rest (opens a tile grid).
+                      const all = SECTIONS[tab] as readonly Section[];
+                      const cur = sections[tab];
+                      const many = all.length > 4;
+                      const shown = many ? all.slice(0, 3) : all;
+                      const hiddenCur = many && cur && !shown.includes(cur) ? cur : null;
+                      const go = goSection;
+                      return (
+                        <div ref={segRef} className="seg" role="tablist">
+                          {shown.map((sec) => (
+                            <button key={sec} role="tab" aria-pressed={cur === sec} aria-selected={cur === sec} onClick={() => go(sec)}>
+                              {i18n.t(`sec.${sec}` as Key)}
+                            </button>
+                          ))}
+                          {many && (
+                            <button aria-pressed={hiddenCur !== null} aria-haspopup="dialog" onClick={() => setMoreOpen(true)}>
+                              {hiddenCur ? `${SEC_ICON[hiddenCur] ?? ''} ${i18n.t(`sec.${hiddenCur}` as Key)}` : i18n.t('sec.more')} ▾
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                   </div>
                   <EmbeddedContext.Provider value={true}>
@@ -260,6 +281,7 @@ export function App() {
                         case 'games': return <SchedulePage />;
                         case 'honours': return <HonoursPage />;
                         case 'club': return <ClubScreen />;
+                        case 'fame': return <FamePage />;
                         default:
                           return (
                             <MoreScreen
@@ -296,6 +318,24 @@ export function App() {
         {sheet?.kind === 'loanOffer' && <LoanOfferSheet playerId={sheet.playerId} />}
         {sheet?.kind === 'tactics' && <TacticsSheet />}
         {sheet?.kind === 'news' && <NewsSheet />}
+                          {moreOpen && tab !== 'overview' && (
+                            <Sheet onClose={() => setMoreOpen(false)} label={i18n.t(`tab.${tab}` as Key)}>
+                              <div className="card-head">
+                                <h2>{i18n.t(`tab.${tab}` as Key)}</h2>
+                                <button className="linkbtn" onClick={() => setMoreOpen(false)}>
+                                  {i18n.t('close')}
+                                </button>
+                              </div>
+                              <div className="sec-grid">
+                                {(SECTIONS[tab] as readonly Section[]).map((sec) => (
+                                  <button key={sec} className="sec-tile" aria-pressed={sections[tab] === sec} onClick={() => goSection(sec)}>
+                                    <span className="ic" aria-hidden="true">{SEC_ICON[sec] ?? '•'}</span>
+                                    {i18n.t(`sec.${sec}` as Key)}
+                                  </button>
+                                ))}
+                              </div>
+                            </Sheet>
+                          )}
         {sheet?.kind === 'starter' && <StarterSheet playerId={sheet.playerId} />}
         {sheet?.kind === 'staff' && <StaffSheet role={sheet.role} />}
         {sheet?.kind === 'staffExtend' && <StaffExtendSheet staffId={sheet.staffId} />}

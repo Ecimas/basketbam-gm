@@ -15,7 +15,7 @@ export type Overlay =
   | { kind: 'report'; id: string }
   | { kind: 'loan'; playerId: string }
   | { kind: 'loanOffer'; playerId: string }
-  | { kind: 'page'; page: 'club' | 'staff' | 'training' | 'schedule' | 'youth' | 'opponent' | 'scout' | 'honours' | 'depth' };
+  | { kind: 'page'; page: 'club' | 'staff' | 'training' | 'schedule' | 'youth' | 'opponent' | 'scout' | 'honours' | 'depth' | 'fame' };
 
 export interface AppCtx {
   api: GameApi;
@@ -42,7 +42,7 @@ export const SECTIONS = {
   team: ['roster', 'plan', 'training', 'staff', 'youth', 'loans', 'contracts'],
   market: ['search', 'loanMarket', 'scout', 'offers'],
   league: ['table', 'games', 'honours'],
-  club: ['club', 'settings'],
+  club: ['club', 'fame', 'settings'],
 } as const satisfies Record<Tab, readonly string[]>;
 export type Section = (typeof SECTIONS)[keyof typeof SECTIONS][number];
 
@@ -55,6 +55,7 @@ export const PAGE_HOME: Partial<Record<string, [Tab, Section]>> = {
   opponent: ['team', 'plan'],
   scout: ['market', 'scout'],
   honours: ['league', 'honours'],
+  fame: ['club', 'fame'],
   schedule: ['league', 'games'],
   contracts: ['team', 'contracts'],
 };

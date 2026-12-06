@@ -3,6 +3,7 @@ import { RULES } from '../constants.js';
 import { fatigueInjuryFactor, fitnessCost, fitnessOf, recoverTeams } from '../condition.js';
 import type { AttributeKey, League, Player, PlayoffSeries, ScheduledGame, SeasonSummary, StatLine, Team, TeamRecord, TrainingLogEntry } from '../types.js';
 import { simulateMatch, type MatchResult, type MatchTeamInput } from '../match/simulate.js';
+import { ensureNumbers, fameSeasonEnd, recordGame } from './fame.js';
 import { addStats, efficiency, emptyStats } from '../stats.js';
 import { homeGameRevenue, settleSeasonFinances, updateMood } from '../finance.js';
 import { IN_SEASON_SHARE, developPlayer, injuryChance, injuryLength } from '../progression.js';
@@ -164,6 +165,9 @@ function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boole
       addTeamGame(as, totals[1], totals[0], result.possessions[1], result.possessions[0]);
     }
   }
+  ensureNumbers(league, home);
+  ensureNumbers(league, away);
+  recordGame(league, game, result);
   const margin = result.score[0] - result.score[1];
   updateMorale(league, home, result.box[0], margin);
   updateMorale(league, away, result.box[1], -margin);
@@ -398,6 +402,7 @@ export function endSeason(league: League): SeasonSummary {
   for (const p of Object.values(league.players)) {
     if (p.stats.gp > 0) p.history.push({ season: league.season, teamId: p.teamId, ovr: p.ovr, stats: p.stats });
   }
+  fameSeasonEnd(league, summary);
   league.phase = 'offseason';
   return summary;
 }
