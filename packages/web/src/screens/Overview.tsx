@@ -102,6 +102,19 @@ export function OverviewScreen() {
           onClick={() => goTab('team', 'contracts')}
         />,
       );
+    } else if (d.kind === 'staffContracts') {
+      const n = d.count ?? 1;
+      items.push(
+        <AttentionRow
+          key="staffContracts"
+          icon="🧑‍🏫"
+          tone="warn"
+          title={n === 1 ? t('sx.attOne', { name: d.playerName }) : t('sx.attMany', { n })}
+          sub={t('sx.attSub')}
+          action={t('ct.attAct')}
+          onClick={() => goTab('team', 'staff')}
+        />,
+      );
     } else
     items.push(
       <DecisionRow key={d.id} d={d} onOpen={() => (d.kind === 'expiring' ? open({ kind: 'extend', playerId: d.playerId }) : open({ kind: 'player', id: d.playerId }))} />,
