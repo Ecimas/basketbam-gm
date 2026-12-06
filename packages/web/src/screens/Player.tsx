@@ -182,7 +182,7 @@ export function PlayerScreen({ id }: { id: string }) {
         <section className="card full pl-hero" style={{ ['--club' as string]: p.team?.colors[0] ?? 'var(--accent)' }}>
           <div className="pl-hero-top">
             <div className="pl-av" aria-hidden="true">
-              <Face id={p.id} name={p.name} age={p.age} colors={p.team?.colors} size={72} />
+              <Face id={p.id} name={p.name} age={p.age} kit={p.team} size={72} />
               {p.isCaptain && <span className="cap">C</span>}
             </div>
             <div className="grow" style={{ minWidth: 0 }}>

@@ -243,12 +243,24 @@ import type { DepthChart } from './depth.js';
 import type { ClubFame, Records } from './season/fame.js';
 import type { LockerRoom } from './season/locker.js';
 
+export const JERSEY_PATTERNS = ['plain', 'stripes', 'sides', 'sash', 'band', 'fade', 'split', 'pins'] as const;
+export type JerseyPattern = (typeof JERSEY_PATTERNS)[number];
+export interface JerseyDesign {
+  pattern: JerseyPattern;
+  /** Main colour (also the club colour). */
+  base: string;
+  /** Pattern, trim and number colour. */
+  accent: string;
+}
+
 export interface Team {
   id: string;
   city: string;
   name: string;
   abbrev: string;
   colors: [string, string];
+  /** Kit chosen by the club's manager; missing = a pattern picked from the club id (see jerseyOf). */
+  jersey?: JerseyDesign;
   controller: 'ai' | 'human';
   ownerUserId: string | null;
   personality: AiPersonality;

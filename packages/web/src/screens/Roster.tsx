@@ -148,7 +148,7 @@ export function RosterScreen() {
       {list.map((p) => (
         <button key={p.id} className={`bchip${picked === p.id ? ' on' : ''}${p.injuryGames > 0 ? ' hurt' : ''}${fitClass(p)}`} onClick={() => tapCourt(p)}>
           <span className="dot has-face">
-            <Face id={p.id} name={p.name} age={p.age} colors={r.team.colors} size={46} />
+            <Face id={p.id} name={p.name} age={p.age} kit={r.team} size={46} />
             <b className="ovb num">{p.injuryGames > 0 ? '🤕' : p.ovr}</b>
           </span>
           <span className="nm">{p.name.split(' ').slice(-1)[0]}</span>
@@ -175,7 +175,7 @@ export function RosterScreen() {
           </section>
         )}
         <section className="card full">
-          <Court colors={r.team.colors} starters={r.rotation} picked={picked} onTap={tapCourt} captainId={r.captainId} />
+          <Court kit={r.team} starters={r.rotation} picked={picked} onTap={tapCourt} captainId={r.captainId} />
           {pickedRow ? (
             <div className="pickbar">
               <div className="small">{t('ro.pickedHint', { player: pickedRow.name })}</div>

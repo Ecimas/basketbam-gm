@@ -47,7 +47,7 @@ export const SECTIONS = {
   team: ['roster', 'plan', 'training', 'staff', 'youth', 'loans', 'contracts'],
   market: ['search', 'loanMarket', 'scout', 'offers'],
   league: ['table', 'games', 'honours'],
-  club: ['club', 'fame', 'settings'],
+  club: ['club', 'kit', 'fame', 'settings'],
 } as const satisfies Record<Tab, readonly string[]>;
 export type Section = (typeof SECTIONS)[keyof typeof SECTIONS][number];
 
