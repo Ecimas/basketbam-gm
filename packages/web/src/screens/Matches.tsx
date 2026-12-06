@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Crest, Loading, Pill, TopBar } from '../ui/components';
+import { Replay } from './Replay';
 import type { BoxLine, GameReportDto, PlayEvent, ScheduleDto } from '../game/dto';
 
 /** My club's games this season: results (tap for the report) and what is still to come. */
@@ -113,9 +114,10 @@ export function ReportScreen({ id }: { id: string }) {
   const { t, num } = useI18n();
   const { close } = useApp();
   const r = useData((a) => a.gameReport(id), [id]);
-  const [view, setView] = useState<'box' | 'pbp'>('box');
+  const [view, setView] = useState<'2d' | 'box' | 'pbp' | null>(null);
   const [side, setSide] = useState<0 | 1 | null>(null);
   if (!r) return <><TopBar title={t('rep.title')} onBack={close} /><Loading /></>;
+  const shownView = view ?? (r.events && r.events.length > 0 ? '2d' : 'box');
   const mySide: 0 | 1 = r.away.isMine ? 1 : 0;
   const shown = side ?? mySide;
   const teams = [r.home, r.away] as const;
@@ -129,7 +131,7 @@ export function ReportScreen({ id }: { id: string }) {
             <div className="big">{r.score[0]}:{r.score[1]}</div>
             <div className="tm"><Crest team={r.away} size={42} />{r.away.name}</div>
           </div>
-          <div className="box-scroll" style={{ marginTop: 10 }}>
+          {shownView !== '2d' && <div className="box-scroll" style={{ marginTop: 10 }}>
             <table className="tbl">
               <thead>
                 <tr>
@@ -152,16 +154,19 @@ export function ReportScreen({ id }: { id: string }) {
                 ))}
               </tbody>
             </table>
-          </div>
-          {!r.youth && <div className="small muted" style={{ marginTop: 8 }}>{t('rep.attendance', { n: num(r.attendance) })}</div>}
+          </div>}
+          {!r.youth && shownView !== '2d' && <div className="small muted" style={{ marginTop: 8 }}>{t('rep.attendance', { n: num(r.attendance) })}</div>}
         </section>
 
         {!r.youth && <div className="seg full">
-          <button aria-pressed={view === 'box'} onClick={() => setView('box')}>{t('rep.box')}</button>
-          <button aria-pressed={view === 'pbp'} onClick={() => setView('pbp')}>{t('rep.pbp')}</button>
+          <button aria-pressed={shownView === '2d'} onClick={() => setView('2d')}>{t('rep.2d')}</button>
+          <button aria-pressed={shownView === 'box'} onClick={() => setView('box')}>{t('rep.box')}</button>
+          <button aria-pressed={shownView === 'pbp'} onClick={() => setView('pbp')}>{t('rep.pbp')}</button>
         </div>}
 
-        {view === 'box' || r.youth ? (
+        {shownView === '2d' && !r.youth ? (
+          <Replay r={r} />
+        ) : shownView === 'box' || r.youth ? (
           <Card className="full" tight>
             <div className="chips" style={{ marginBottom: 6 }}>
               {[0, 1].map((s) => (
