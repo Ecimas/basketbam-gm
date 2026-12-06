@@ -23,6 +23,9 @@ import {
   acceptIncomingOffer,
   aiAskingFee,
   aiOffersForPlayers,
+  aiMaxFee,
+  aiAnswerCounter,
+  acquisitionOf,
   autoRotation,
   cleanDepth,
   depthOf,
@@ -172,6 +175,7 @@ import type {
   TrainingPlayerDto,
   DayReport,
   Decision,
+  SaleInfo,
   DivisionRef,
   ExtensionDto,
   GameResultDto,
@@ -253,8 +257,13 @@ export interface OfferLogEntry {
   playerName: string;
   /** Club that owned him when the offer was made (null: free agent or own player). */
   clubId: string | null;
-  kind: 'transfer' | 'loan' | 'extension';
+  /** 'sale': another club's offer for one of this club's players. */
+  kind: 'transfer' | 'loan' | 'extension' | 'sale';
   toPerson?: boolean;
+  /** Haggling so far, oldest first ('me' = this club). */
+  steps?: { by: 'me' | 'them'; fee: number }[];
+  /** sale: what this club had paid for him. */
+  paid?: number;
   fee: number;
   salary: number;
   years: number;
@@ -271,6 +280,22 @@ export interface OfferLogEntry {
 }
 
 const OFFER_LOG_KEEP = 60;
+
+/** Put an entry at the top of a club's negotiations history. */
+function addLog(m: ManagerState, entry: OfferLogEntry): void {
+  for (const k of Object.keys(entry) as (keyof OfferLogEntry)[]) if (entry[k] === undefined) delete entry[k];
+  const log = (m.offerLog ??= []);
+  log.unshift(entry);
+  if (log.length > OFFER_LOG_KEEP) m.offerLog = log.filter((x, i) => i < OFFER_LOG_KEEP || x.status === 'pending');
+}
+
+/** One more step of haggling on a club's history entry (and the fee now on the table). */
+function logStep(m: ManagerState | undefined, id: string, by: 'me' | 'them', fee: number): void {
+  const e = m?.offerLog?.find((x) => x.id === id);
+  if (!e) return;
+  (e.steps ??= []).push({ by, fee });
+  if (by === 'them' || e.kind !== 'sale') e.fee = fee;
+}
 
 /** Record the answer to a pending offer in the club's negotiations history. */
 function settleOffer(m: ManagerState | undefined, id: string, day: number, patch: Partial<OfferLogEntry>): void {
@@ -293,6 +318,10 @@ export interface HumanOffer {
   day: number;
   /** Loan: minutes per game the borrower promises. */
   minMinutes?: number;
+  /** The owner asked for this fee instead: now the buyer answers. */
+  counterFee?: number;
+  /** Times the owner asked for more. */
+  rounds?: number;
 }
 
 export interface Loan {
@@ -368,6 +397,14 @@ export interface IncomingSaved {
   /** A loan request (the club wants to borrow him), not a transfer bid. */
   kind?: 'loan';
   minMinutes?: number;
+  /** Hidden: the most the club pays after haggling. */
+  maxFee?: number;
+  /** Times the person asked for more. */
+  rounds?: number;
+  /** The club said this is its last offer. */
+  final?: boolean;
+  /** The person's latest asking price. */
+  asked?: number;
 }
 
 /** Everything that belongs to one person's club besides the engine data. */
@@ -798,12 +835,20 @@ export class GameWorld {
       const offers = withMarketView(world, (view) => aiOffersForPlayers(view, m.teamId, listed, this.rng(), 2)).filter((o) => !this.loanOf(o.playerId));
       for (const o of offers) {
         if (m.incoming.some((x) => x.playerId === o.playerId && x.buyerId === o.buyerId)) continue;
-        m.incoming.push({ id: `i${s.nextId++}`, playerId: o.playerId, buyerId: o.buyerId, fee: o.fee, expiresDay: s.day + INCOMING_DAYS });
+        const id = `i${s.nextId++}`;
+        const maxFee = aiMaxFee(this.findTeam(o.buyerId), o, `${world.id}:${id}`);
+        m.incoming.push({ id, playerId: o.playerId, buyerId: o.buyerId, fee: o.fee, expiresDay: s.day + INCOMING_DAYS, maxFee });
+        const p = c.myLeague.players[o.playerId];
+        if (p) addLog(m, { id, playerId: p.id, playerName: fullName(p), clubId: o.buyerId, kind: 'sale', paid: acquisitionOf(p, world.divisions.map((d) => d.league)).fee, fee: o.fee, salary: 0, years: 0, day: s.day, season: c.myLeague.season, round: c.myLeague.round, status: 'pending', steps: [{ by: 'them', fee: o.fee }] });
       }
       if (m.loanListed?.length) {
         m.loanListed = m.loanListed.filter((x) => c.myLeague.players[x.playerId]?.teamId === m.teamId);
         m.incoming.push(...this.aiLoanRequests(m));
       }
+      // Offers for my players that are gone (expired, player left) end in the history too.
+      for (const e of m.offerLog ?? [])
+        if (e.kind === 'sale' && e.status === 'pending' && !m.incoming.some((x) => x.id === e.id) && !(s.humanOffers ?? []).some((x) => x.id === e.id))
+          settleOffer(m, e.id, s.day, { status: 'expired' });
     }
 
     // Scouts keep track of the players they follow.
@@ -1526,6 +1571,13 @@ export class ClubSession {
     };
   }
 
+  /** What a bid of `fee` for my player means: what I paid for him and the profit. */
+  private saleInfo(p: Player, fee: number, asked: number | null, final: boolean, waiting: boolean): SaleInfo {
+    const a = acquisitionOf(p, this.world.divisions.map((d) => d.league));
+    const how: SaleInfo['how'] = a.known ? a.how : p.academyTeamId === this.m.teamId ? 'academy' : 'start';
+    return { paid: a.fee, how, season: a.known ? a.season : 0, marketValue: Math.round(p.marketValue), profit: fee - a.fee, asked, final, waiting };
+  }
+
   private decisions(): Decision[] {
     const lg = this.myLeague;
     const out: Decision[] = [];
@@ -1533,14 +1585,26 @@ export class ClubSession {
       const p = lg.players[o.playerId];
       const buyer = this.g.findTeam(o.buyerId);
       if (!p || !buyer) continue;
-      out.push({ kind: 'incoming', id: o.id, playerId: p.id, playerName: fullName(p), teamName: teamName(buyer), fee: o.fee, expiresInDays: Math.max(0, o.expiresDay - this.g.save.day), ...(o.kind === 'loan' ? { loan: true, minMinutes: o.minMinutes ?? 0 } : {}) });
+      out.push({
+        kind: 'incoming',
+        id: o.id,
+        playerId: p.id,
+        playerName: fullName(p),
+        teamName: teamName(buyer),
+        fee: o.fee,
+        expiresInDays: Math.max(0, o.expiresDay - this.g.save.day),
+        ...(o.kind === 'loan' ? { loan: true, minMinutes: o.minMinutes ?? 0 } : { sale: this.saleInfo(p, o.fee, o.asked ?? null, !!o.final, false) }),
+      });
     }
     for (const o of this.g.save.humanOffers ?? []) {
-      if (o.toTeamId !== this.m.teamId) continue;
+      const mine = o.fromTeamId === this.m.teamId;
+      if (o.toTeamId !== this.m.teamId && !(mine && o.counterFee)) continue;
       const p = this.g.findPlayer(o.playerId)?.p;
-      const buyer = this.g.findTeam(o.fromTeamId);
-      if (!p || !buyer) continue;
-      out.push({ kind: 'humanOffer', id: o.id, playerId: p.id, playerName: fullName(p), teamName: teamName(buyer), fee: o.fee, loan: o.kind === 'loan', expiresInDays: Math.max(0, o.day + 3 - this.g.save.day), ...(o.minMinutes ? { minMinutes: o.minMinutes } : {}) });
+      const other = this.g.findTeam(mine ? o.toTeamId : o.fromTeamId);
+      if (!p || !other) continue;
+      const base = { id: o.id, playerId: p.id, playerName: fullName(p), teamName: teamName(other), loan: o.kind === 'loan', expiresInDays: Math.max(0, o.day + 3 - this.g.save.day), ...(o.minMinutes ? { minMinutes: o.minMinutes } : {}) };
+      if (mine) out.push({ ...base, kind: 'humanCounter', fee: o.counterFee, myFee: o.fee });
+      else out.push({ ...base, kind: 'humanOffer', fee: o.fee, ...(o.kind === 'transfer' ? { sale: this.saleInfo(p, o.fee, o.counterFee ?? null, false, !!o.counterFee) } : {}) });
     }
     const late = lg.phase !== 'regular' || lg.round >= this.totalRounds(lg) / 2;
     if (late) {
@@ -1815,11 +1879,7 @@ export class ClubSession {
 
   private logOffer(e: Omit<OfferLogEntry, 'day' | 'season' | 'round' | 'status'>, patch: Partial<OfferLogEntry> = {}): void {
     const lg = this.myLeague;
-    const log = (this.m.offerLog ??= []);
-    const entry: OfferLogEntry = { ...e, day: this.g.save.day, season: lg.season, round: lg.round, status: 'pending', ...patch };
-    for (const k of Object.keys(entry) as (keyof OfferLogEntry)[]) if (entry[k] === undefined) delete entry[k];
-    log.unshift(entry);
-    if (log.length > OFFER_LOG_KEEP) this.m.offerLog = log.filter((x, i) => i < OFFER_LOG_KEEP || x.status === 'pending');
+    addLog(this.m, { ...e, day: this.g.save.day, season: lg.season, round: lg.round, status: 'pending', ...patch });
   }
 
   /** Every offer this club made, grouped by player, with what would interest him and his club now. */
@@ -1843,6 +1903,8 @@ export class ClubSession {
         kind: e.kind,
         toPerson: !!e.toPerson,
         fee: e.fee,
+        steps: e.steps ?? [],
+        paid: e.paid ?? null,
         salary: e.salary,
         years: e.years,
         season: e.season,
@@ -1868,7 +1930,7 @@ export class ClubSession {
       const club = owner ? { name: teamName(owner), stance: clubStance(lg, p), askingFee, loanFee } : null;
       const last = entries[0]!;
       let next: NegotiationDto['next'] = null;
-      if (last.status === 'accepted' || pending) {
+      if (last.status === 'accepted' || pending || last.kind === 'sale') {
         // Done deal or still waiting: nothing to offer now.
       } else if (own) {
         if (p.status === 'roster' && !onLoan) next = { kind: 'extension', fee: 0, salary: w.salaryLikely, years: w.years };
@@ -2118,6 +2180,11 @@ export class ClubSession {
       // A player offered for a loan comes with the minutes the owner asked for.
       const promise = kind === 'loan' ? Math.min(40, Math.max(Math.round(minMinutes), ownerM!.loanListed?.find((x) => x.playerId === playerId)?.minMinutes ?? 0)) : 0;
       this.g.save.humanOffers = [...(this.g.save.humanOffers ?? []), { ...offer, fromTeamId: this.m.teamId, toTeamId: owner!.id, ...(promise ? { minMinutes: promise } : {}) }];
+      // The owner keeps the bid in their own history too.
+      if (kind === 'transfer') {
+        const olg = leagueOfTeam(this.world, owner!.id) ?? lg;
+        addLog(ownerM!, { id: offer.id, playerId, playerName: fullName(found.p), clubId: this.m.teamId, kind: 'sale', toPerson: true, paid: acquisitionOf(found.p, this.world.divisions.map((d) => d.league)).fee, fee: offer.fee, salary: offer.salary, years: offer.years, day: this.g.save.day, season: olg.season, round: olg.round, status: 'pending', steps: [{ by: 'them', fee: offer.fee }] });
+      }
       return { ok: true };
     }
     this.m.myOffers.push(offer);
@@ -2164,6 +2231,35 @@ export class ClubSession {
   /** The owner answers another person's offer. */
   respondHumanOffer(id: string, accept: boolean): ActionResult {
     const s = this.g.save;
+    // The buyer answers the owner's asking price.
+    const c = (s.humanOffers ?? []).find((x) => x.id === id && x.fromTeamId === this.m.teamId && x.counterFee);
+    if (c) {
+      const sellerM = s.managers[c.toTeamId];
+      const p = this.g.findPlayer(c.playerId)?.p;
+      if (!sellerM || !p) return { ok: false, reason: 'gone' };
+      const seller = new ClubSession(this.g, sellerM);
+      if (!accept) {
+        s.humanOffers = (s.humanOffers ?? []).filter((x) => x.id !== id);
+        settleOffer(this.m, id, s.day, { status: 'withdrawn' });
+        settleOffer(sellerM, id, s.day, { status: 'rejected', reason: 'buyerDeclined' });
+        seller.addNews('buyerWalked', { player: fullName(p), playerId: p.id, team: teamName(this.myTeam) });
+        return { ok: true };
+      }
+      const fee = c.counterFee!;
+      const others = this.m.myOffers.reduce((x, y) => x + y.fee, 0) + this.sentHumanOffers().reduce((x, y) => x + (y.id === id ? 0 : y.fee), 0);
+      if (others + fee > this.myTeam.finances.cash) return { ok: false, reason: 'cash' };
+      logStep(this.m, id, 'me', fee);
+      logStep(sellerM, id, 'them', fee);
+      c.fee = fee;
+      delete c.counterFee;
+      return seller.sellToPerson(id);
+    }
+    return this.sellToPerson(id, accept);
+  }
+
+  /** The owner answers another person's bid (accept: sell at the bid's fee). */
+  private sellToPerson(id: string, accept = true): ActionResult {
+    const s = this.g.save;
     const o = (s.humanOffers ?? []).find((x) => x.id === id && x.toTeamId === this.m.teamId);
     if (!o) return { ok: false, reason: 'gone' };
     s.humanOffers = (s.humanOffers ?? []).filter((x) => x.id !== id);
@@ -2175,6 +2271,7 @@ export class ClubSession {
     const buyerSession = new ClubSession(this.g, buyer);
     if (!accept) {
       settleOffer(buyer, o.id, s.day, { status: 'rejected', reason: 'ownerDeclined' });
+      settleOffer(this.m, o.id, s.day, { status: 'rejected', reason: 'declinedByMe' });
       buyerSession.addNews('dealRejected', { player: name, playerId: p.id, team: teamName(this.myTeam) });
       return { ok: true };
     }
@@ -2193,6 +2290,7 @@ export class ClubSession {
         return r;
       });
     settleOffer(buyer, o.id, s.day, { status: res.ok ? 'accepted' : 'rejected', reason: res.ok ? undefined : res.reason ?? 'playerRefused', why });
+    settleOffer(this.m, o.id, s.day, res.ok ? { status: 'accepted', fee: o.fee } : { status: 'rejected', reason: res.reason ?? 'playerRefused' });
     if (res.ok) {
       this.m.listed = this.m.listed.filter((x) => x !== p.id);
       this.m.incoming = this.m.incoming.filter((x) => x.playerId !== p.id);
@@ -3520,7 +3618,80 @@ export class ClubSession {
     const o = this.m.incoming.find((x) => x.id === id);
     if (!o) return { ok: false, reason: 'gone' };
     this.m.incoming = this.m.incoming.filter((x) => x.id !== id);
-    if (!accept) return { ok: true };
+    if (!accept) {
+      settleOffer(this.m, id, this.g.save.day, { status: 'rejected', reason: 'declinedByMe' });
+      return { ok: true };
+    }
+    return this.sellToAi(o);
+  }
+
+  /**
+   * Ask a higher fee than offered. A computer club answers at once: yes, a
+   * fee in between (its last one when it says so), or it walks away. Another
+   * person gets the price to accept, decline or answer with their own.
+   */
+  counterOffer(id: string, fee: number): ActionResult {
+    if (!Number.isFinite(fee) || fee <= 0) return { ok: false, reason: 'invalid' };
+    fee = Math.round(fee / 1000) * 1000;
+    const s = this.g.save;
+    const o = this.m.incoming.find((x) => x.id === id && x.kind !== 'loan');
+    if (o) {
+      const p = this.myLeague.players[o.playerId];
+      if (!p || p.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
+      if (fee <= o.fee) return { ok: false, reason: 'askHigher' };
+      if (p.status === 'roster' && rosterOf(this.myLeague, this.m.teamId).length <= RULES.personRosterMin) return { ok: false, reason: 'rosterMin' };
+      const maxFee = o.maxFee ?? aiMaxFee(this.g.findTeam(o.buyerId), o, `${this.world.id}:${o.id}`);
+      const ans = aiAnswerCounter(o.fee, maxFee, fee, o.rounds ?? 0, !!o.final);
+      logStep(this.m, o.id, 'me', fee);
+      const buyer = this.g.findTeam(o.buyerId);
+      const news = { player: fullName(p), playerId: p.id, team: buyer ? teamName(buyer) : '?' };
+      if (ans.kind === 'walkAway') {
+        this.m.incoming = this.m.incoming.filter((x) => x.id !== o.id);
+        settleOffer(this.m, o.id, s.day, { status: 'rejected', reason: 'walkedAway' });
+        this.addNews('buyerWalked', news);
+        return { ok: true, message: 'walkAway' };
+      }
+      if (ans.kind === 'accept') {
+        logStep(this.m, o.id, 'them', ans.fee);
+        this.m.incoming = this.m.incoming.filter((x) => x.id !== o.id);
+        const r = this.sellToAi({ ...o, fee: ans.fee });
+        return r.ok ? { ok: true, message: 'accept' } : r;
+      }
+      logStep(this.m, o.id, 'them', ans.fee);
+      Object.assign(o, { fee: ans.fee, rounds: (o.rounds ?? 0) + 1, final: ans.final, asked: fee, maxFee });
+      return { ok: true, message: ans.final ? 'final' : 'raise' };
+    }
+    const h = (s.humanOffers ?? []).find((x) => x.id === id && x.kind === 'transfer');
+    if (!h) return { ok: false, reason: 'gone' };
+    const sellerSide = h.toTeamId === this.m.teamId && !h.counterFee;
+    const buyerSide = h.fromTeamId === this.m.teamId && !!h.counterFee;
+    if (!sellerSide && !buyerSide) return { ok: false, reason: 'gone' };
+    const p = this.g.findPlayer(h.playerId)?.p;
+    const otherM = s.managers[sellerSide ? h.fromTeamId : h.toTeamId];
+    if (!p || !otherM) return { ok: false, reason: 'gone' };
+    const other = new ClubSession(this.g, otherM);
+    const news = { player: fullName(p), playerId: p.id, team: teamName(this.myTeam), fee };
+    if (sellerSide) {
+      if (fee <= h.fee) return { ok: false, reason: 'askHigher' };
+      h.counterFee = fee;
+      h.rounds = (h.rounds ?? 0) + 1;
+      other.addNews('priceAsked', news);
+    } else {
+      if (fee <= h.fee || fee >= h.counterFee!) return { ok: false, reason: 'between' };
+      const committed = this.m.myOffers.reduce((x, y) => x + y.fee, 0) + this.sentHumanOffers().reduce((x, y) => x + (y.id === h.id ? 0 : y.fee), 0);
+      if (committed + fee > this.myTeam.finances.cash) return { ok: false, reason: 'cash' };
+      h.fee = fee;
+      delete h.counterFee;
+      other.addNews('bidRaised', news);
+    }
+    h.day = s.day;
+    logStep(this.m, h.id, 'me', fee);
+    logStep(otherM, h.id, 'them', fee);
+    return { ok: true, message: 'sent' };
+  }
+
+  /** Sell to a computer club at the offer's fee. */
+  private sellToAi(o: IncomingSaved): ActionResult {
     const lg = this.myLeague;
     const p = lg.players[o.playerId];
     if (!p) return { ok: false, reason: 'gone' };
@@ -3540,8 +3711,10 @@ export class ClubSession {
       return { ok: true };
     }
     const ok = withMarketView(this.world, (view) => acceptIncomingOffer(view, { playerId: o.playerId, buyerId: o.buyerId, fee: o.fee }, this.g.rng()));
+    settleOffer(this.m, o.id, this.g.save.day, ok ? { status: 'accepted', fee: o.fee } : { status: 'rejected', reason: 'playerRefused' });
     if (ok) {
       this.m.listed = this.m.listed.filter((x) => x !== o.playerId);
+      for (const x of this.m.incoming) if (x.playerId === o.playerId) settleOffer(this.m, x.id, this.g.save.day, { status: 'withdrawn' });
       this.m.incoming = this.m.incoming.filter((x) => x.playerId !== o.playerId);
       this.addNews('sold', { player: name, playerId: o.playerId, team: buyer ? teamName(buyer) : '?', fee: o.fee });
     } else {
@@ -4170,6 +4343,7 @@ export const ACTION_METHODS = [
   'submitOffer',
   'cancelOffer',
   'respondIncoming',
+  'counterOffer',
   'toggleListed',
   'setRotation',
   'setDepth',

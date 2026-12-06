@@ -3,6 +3,7 @@ import type { League, Player, Team, TransferRecord } from '../types.js';
 import { ECONOMY, RULES } from '../constants.js';
 import { wageRoom } from '../finance.js';
 import { signToTeam } from '../generator.js';
+import { noteAcquired } from '../market/acquired.js';
 import { acceptsOffer, offerScore, preferredYears, salaryDemand } from '../market/contracts.js';
 import { rosterOf } from './rotation.js';
 import { dealGain, playerUtility, rosterIndex, satiatedTeams } from './evaluate.js';
@@ -17,7 +18,7 @@ export function freeAgents(league: League): Player[] {
 }
 
 function record(league: League, p: Player, teamId: string, kind: TransferRecord['kind']): void {
-  league.transfers.push({
+  const rec: TransferRecord = {
     season: league.season,
     round: league.round,
     playerId: p.id,
@@ -29,7 +30,9 @@ function record(league: League, p: Player, teamId: string, kind: TransferRecord[
     age: p.age,
     position: p.position,
     kind,
-  });
+  };
+  league.transfers.push(rec);
+  noteAcquired(p, rec);
 }
 
 /**
