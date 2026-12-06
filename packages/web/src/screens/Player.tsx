@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
-import { Card, Loading, Pill, TopBar, ValueDelta } from '../ui/components';
-import { AdviceBox, Delta, FitnessBar } from './Training';
+import { Card, Loading, Pill, Sheet, TopBar, ValueDelta } from '../ui/components';
+import { AdviceBox, Delta } from './Training';
 import { SLOTS } from '../ui/RosterLine';
 import { PlayerReportView } from '../ui/PlayerReport';
 
@@ -17,6 +17,8 @@ export function PlayerScreen({ id }: { id: string }) {
   const { api, act, close, open, toast } = useApp();
   const p = useData((a) => a.player(id), [id]);
   const [confirmRelease, setConfirmRelease] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [allTags, setAllTags] = useState(false);
   if (!p) return <Loading />;
 
   const deltas = new Map((p.condition?.seasonAttrs ?? []).map((x) => [x.key, x.delta]));
@@ -31,13 +33,9 @@ export function PlayerScreen({ id }: { id: string }) {
       } else toast(t(`reason.${r.reason}` as Key));
     });
 
-  const releaseCard = p.isMine && p.status === 'roster' && !p.borrowed && (
+  const releaseCard = p.isMine && p.status === 'roster' && !p.borrowed && confirmRelease && (
     <Card tight className="full">
-          {!confirmRelease ? (
-            <button className="btn danger" style={{ width: '100%' }} onClick={() => setConfirmRelease(true)}>
-              {t('pl.release')}
-            </button>
-          ) : (
+          {(
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div>{t('pl.releaseConfirm', { player: p.name, cost: money(p.releaseCost) })}</div>
               <div style={{ display: 'flex', gap: 8 }}>
@@ -53,92 +51,108 @@ export function PlayerScreen({ id }: { id: string }) {
         </Card>
   );
 
-  const actions = p.isMine ? (
-    <>
-      <div className="btngrid full" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
-        {p.status === 'academy' ? (
-          <button className="btn primary" style={{ gridColumn: 'span 2' }} onClick={() => act(async () => {
-            const r = await api.promoteFromAcademy(p.id);
-            if (!r.ok) toast(t(`reason.${r.reason}` as Key));
-          })}>
-            {t('ro.promote')}
+  const runRes = (fn: () => Promise<{ ok: boolean; reason?: string }>, ok?: string) =>
+    act(async () => {
+      const r = await fn();
+      if (!r.ok) toast(t(`reason.${r.reason}` as Key));
+      else if (ok) toast(ok);
+    });
+
+  // One clear main button; everything else lives in the "Actions" sheet.
+  type Act = { icon: string; label: string; run: () => void; danger?: boolean };
+  let primary: Act | null = null;
+  const more: Act[] = [];
+  if (p.isMine) {
+    if (p.status === 'academy') primary = { icon: '⬆️', label: t('ro.promote'), run: () => runRes(() => api.promoteFromAcademy(p.id)) };
+    else if (!p.sentDown) primary = { icon: '🏀', label: p.rotationSpot !== null && p.rotationSpot < 5 ? t('pl.changeSpot') : t('pl.toStarters'), run: () => open({ kind: 'starter', playerId: p.id }) };
+    if (p.status === 'roster' && !p.isCaptain) more.push({ icon: '©️', label: t('cap.make'), run: () => runRes(() => api.setCaptain(p.id), t('cap.set', { player: p.name })) });
+    if (p.status !== 'academy' && !p.borrowed) more.push({ icon: '✍️', label: t('pl.extend'), run: () => open({ kind: 'extend', playerId: p.id }) });
+    if (p.condition) more.push({ icon: '🏋️', label: t('tr.setTraining'), run: () => open({ kind: 'playerTraining', playerId: p.id }) });
+    if (p.sendDown)
+      more.push({
+        icon: p.sentDown ? '↩️' : '🔽',
+        label: p.sentDown ? t('yt.recallLong') : t('yt.send'),
+        run: () => runRes(() => api.setSecondTeam(p.id, !p.sentDown), p.sentDown ? t('yt.recalled', { player: p.name }) : t('yt.sent', { player: p.name })),
+      });
+    if (!p.borrowed) more.push({ icon: '🏷️', label: p.listed ? t('pl.unlist') : t('pl.list'), run: () => runRes(() => api.toggleListed(p.id), p.listed ? t('list.off') : t('list.on')) });
+    if (p.status === 'roster' && !p.borrowed) more.push({ icon: '🔁', label: p.loanListed !== null ? `${t('ln.offer')} ✓` : t('ln.offer'), run: () => open({ kind: 'loanOffer', playerId: p.id }) });
+    if (p.status === 'roster' && !p.borrowed) more.push({ icon: '✖️', label: t('pl.release'), danger: true, run: () => setConfirmRelease(true) });
+  } else if (!p.loanedOut && p.status !== 'retired') {
+    if (p.pendingOfferId === null && p.loan === null) primary = { icon: '💰', label: t('pl.offer'), run: () => open({ kind: 'offer', playerId: p.id }) };
+    more.push({ icon: '🔍', label: t('sc.open'), run: () => open({ kind: 'scoutReport', playerId: p.id }) });
+  }
+  const blockedNote = !p.isMine && !p.loanedOut && p.status !== 'retired' && primary === null ? (p.loan ? t('pl.onLoanNoOffer') : t('pl.offerPending')) : null;
+
+  const actions = (primary || more.length > 0 || blockedNote) && (
+    <div className="pl-actions full">
+      {primary ? (
+        <button className="btn primary big" onClick={primary.run}>
+          {primary.icon} {primary.label}
+        </button>
+      ) : blockedNote ? (
+        <div className="panel small" style={{ flex: 1, display: 'flex', alignItems: 'center' }}>{blockedNote}</div>
+      ) : (
+        <div style={{ flex: 1 }} />
+      )}
+      {more.length === 1 && !p.isMine ? (
+        <button className="btn big" onClick={more[0]!.run}>
+          {more[0]!.icon} {primary ? '' : more[0]!.label}
+        </button>
+      ) : (
+        more.length > 0 && (
+          <button className="btn big" onClick={() => setSheet(true)} aria-label={t('pl.actions')}>
+            ⋯ {primary ? '' : t('pl.actions')}
           </button>
-        ) : p.sentDown ? null : (
-          <button className="btn primary" style={{ gridColumn: 'span 2' }} onClick={() => open({ kind: 'starter', playerId: p.id })}>
-            {p.rotationSpot !== null && p.rotationSpot < 5 ? t('pl.changeSpot') : t('pl.toStarters')}
-          </button>
-        )}
-        {p.sendDown && (
-          <button
-            className="btn"
-            style={{ gridColumn: 'span 2' }}
-            onClick={() =>
-              act(async () => {
-                const r = await api.setSecondTeam(p.id, !p.sentDown);
-                if (!r.ok) toast(t(`reason.${r.reason}` as Key));
-                else toast(p.sentDown ? t('yt.recalled', { player: p.name }) : t('yt.sent', { player: p.name }));
-              })
-            }
-          >
-            {p.sentDown ? t('yt.recallLong') : t('yt.send')}
-          </button>
-        )}
-        {p.status === 'roster' && !p.isCaptain && (
-          <button
-            className="btn"
-            style={{ gridColumn: 'span 2' }}
-            onClick={() =>
-              act(async () => {
-                const r = await api.setCaptain(p.id);
-                if (!r.ok) toast(t(`reason.${r.reason}` as Key));
-                else toast(t('cap.set', { player: p.name }));
-              })
-            }
-          >
-            {t('cap.make')}
-          </button>
-        )}
-        {p.status !== 'academy' && !p.borrowed && (
-          <button className="btn" onClick={() => open({ kind: 'extend', playerId: p.id })}>
-            {t('pl.extend')}
-          </button>
-        )}
-        {p.status === 'roster' && !p.borrowed && (
-          <button className="btn" style={{ gridColumn: 'span 2' }} onClick={() => open({ kind: 'loanOffer', playerId: p.id })}>
-            {p.loanListed !== null ? `${t('ln.offer')} ✓` : t('ln.offer')}
-          </button>
-        )}
-        {!p.borrowed && (
-          <button
-            className="btn"
-            onClick={() =>
-              act(async () => {
-                const r = await api.toggleListed(p.id);
-                if (!r.ok) toast(t(`reason.${r.reason}` as Key));
-                else toast(p.listed ? t('list.off') : t('list.on'));
-              })
-            }
-          >
-            {p.listed ? t('pl.unlist') : t('pl.list')}
-          </button>
-        )}
-      </div>
-    </>
-  ) : p.loanedOut || p.status === 'retired' ? null : (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <button className="btn primary big full" disabled={p.pendingOfferId !== null || p.loan !== null} onClick={() => open({ kind: 'offer', playerId: p.id })}>
-        {p.loan ? t('pl.onLoanNoOffer') : p.pendingOfferId ? t('pl.offerPending') : t('pl.offer')}
-      </button>
-      <button className="btn full" onClick={() => open({ kind: 'scoutReport', playerId: p.id })}>
-        🔍 {t('sc.open')}
-      </button>
+        )
+      )}
     </div>
+  );
+
+  const actionSheet = sheet && (
+    <Sheet onClose={() => setSheet(false)} label={t('pl.actions')}>
+      <div className="card-head">
+        <h2>{t('pl.actions')}</h2>
+        <button className="linkbtn" onClick={() => setSheet(false)}>
+          {t('close')}
+        </button>
+      </div>
+      <div className="act-list">
+        {more.map((x) => (
+          <button
+            key={x.label}
+            className={`act-item${x.danger ? ' danger' : ''}`}
+            onClick={() => {
+              setSheet(false);
+              x.run();
+            }}
+          >
+            <span aria-hidden="true">{x.icon}</span>
+            {x.label}
+          </button>
+        ))}
+      </div>
+    </Sheet>
   );
 
   const spot = p.rotationSpot;
   const slot = spot !== null && spot < 5 ? SLOTS[spot]! : null;
   const roleText =
     p.status === 'academy' ? t('ro.academy') : p.sentDown ? t('ro.secondTeam') : spot === null ? null : spot < 5 ? t('pl.spotStarter', { slot: slot! }) : spot < 12 ? t('ro.bench') : t('ro.deep');
+  const tags = [
+    p.injuryGames > 0 && <Pill key="inj" tone="bad">🤕 {t('ro.injured', { n: p.injuryGames })}</Pill>,
+    p.listed && <Pill key="listed" tone="warn">{t('ro.listed')}</Pill>,
+    ...p.honours.awards.slice(0, 3).map((a) => (
+      <Pill key={`${a.season}${a.kind}`} tone="good">
+        🏆 {t(`hn.award.${a.kind}` as Key)} · {t('hn.season', { n: a.season })}
+      </Pill>
+    )),
+    p.honours.rounds > 0 && <Pill key="rounds" tone="good">⭐ {t('hn.picks', { n: p.honours.rounds })}</Pill>,
+    ...p.tags.map((tag) => (
+      <Pill key={tag.key} tone={tag.tone}>
+        {t(`tag.${tag.key}` as Key)}
+      </Pill>
+    )),
+  ].filter(Boolean);
   const bestPos = SLOTS.reduce((a, b) => (p.positionOvr[b] > p.positionOvr[a] ? b : a), p.position);
   const s = p.stats;
   const statCells: [string, string][] = [
@@ -162,47 +176,38 @@ export function PlayerScreen({ id }: { id: string }) {
       <TopBar title={p.name} sub={p.team ? p.team.name : t('pl.freeAgent')} onBack={close} />
       <main className="content">
         {/* Who he is. */}
-        <section className="card full">
-          <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-            <div className="avatar" style={{ width: 64, height: 64, fontSize: 24, background: p.team?.colors[0] ?? '#ffedd5', color: p.team ? '#fff' : 'var(--accent)' }} aria-hidden="true">
+        <section className="card full pl-hero" style={{ ['--club' as string]: p.team?.colors[0] ?? 'var(--accent)' }}>
+          <div className="pl-hero-top">
+            <div className="pl-av" aria-hidden="true">
               {p.initials}
+              {p.isCaptain && <span className="cap">C</span>}
             </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 700 }}>
-                {p.position} · {t(`ro.posName.${p.position}` as Key)}
-              </div>
+            <div className="grow" style={{ minWidth: 0 }}>
+              <div className="pl-pos">{t(`ro.posName.${p.position}` as Key)}</div>
               <div className="small muted">
-                {t('pl.age', { n: p.age })} · {t('pl.height', { n: p.heightCm })} · {t('pl.wingspan', { n: p.wingspanCm })}
+                {p.position} · {t('pl.age', { n: p.age })} · {p.heightCm} cm
               </div>
+              {roleText && <div className="pl-role">{roleText}</div>}
             </div>
-            <div className="pl-big">
-              <div>
-                <b className="num" style={{ color: 'var(--blue)' }}>{p.ovr}</b>
+            <div className="pl-num">
+              <div className="ovr-b">
+                <b className="num">{p.ovr}</b>
                 <span>OVR</span>
               </div>
-              <div>
+              <div className="pot-b">
                 <b className="num">{pot}</b>
                 <span>POT</span>
               </div>
             </div>
           </div>
-          {(roleText || p.injuryGames > 0 || p.listed || p.tags.length > 0 || p.isCaptain || p.honours.rounds > 0 || p.honours.awards.length > 0) && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
-              {p.isCaptain && <Pill tone="warn">{t('cap.title')}</Pill>}
-              {roleText && <Pill tone="info">{roleText}</Pill>}
-              {p.honours.rounds > 0 && <Pill tone="good">{t('hn.picks', { n: p.honours.rounds })}</Pill>}
-              {p.honours.awards.slice(0, 3).map((a) => (
-                <Pill key={`${a.season}${a.kind}`} tone="good">
-                  {t(`hn.award.${a.kind}` as Key)} · {t('hn.season', { n: a.season })}
-                </Pill>
-              ))}
-              {p.injuryGames > 0 && <Pill tone="bad">{t('ro.injured', { n: p.injuryGames })}</Pill>}
-              {p.listed && <Pill tone="warn">{t('ro.listed')}</Pill>}
-              {p.tags.map((tag) => (
-                <Pill key={tag.key} tone={tag.tone}>
-                  {t(`tag.${tag.key}` as Key)}
-                </Pill>
-              ))}
+          {tags.length > 0 && (
+            <div className="pl-tags">
+              {(allTags || tags.length <= 3 ? tags : tags.slice(0, 2)).map((x) => x)}
+              {tags.length > 3 && !allTags && (
+                <button className="tag grey" onClick={() => setAllTags(true)}>
+                  +{tags.length - 2}
+                </button>
+              )}
             </div>
           )}
           {p.loan && (
@@ -231,35 +236,64 @@ export function PlayerScreen({ id }: { id: string }) {
 
         {actions}
 
-        {/* How he is right now. */}
-        <div className="pl-tiles full">
+        {/* How he is right now: four small gauges. */}
+        {(p.condition || p.morale !== null) && (
+        <section className="card full pl-gauges">
           {p.condition && (
-            <div className="tile">
-              <div className="k">{t('ro.fitness')}</div>
-              <div className="v">{p.condition.fitness} %</div>
-              <FitnessBar v={p.condition.fitness} />
-            </div>
+            <Gauge pct={p.condition.fitness} color={p.condition.fitness >= 85 ? 'var(--green)' : p.condition.fitness >= 70 ? 'var(--blue)' : p.condition.fitness >= 55 ? 'var(--amber)' : '#dc2626'} label={t('ro.fitness')}>
+              {p.condition.fitness}
+            </Gauge>
           )}
-          <div className="tile">
-            <div className="k">{t('pl.form')}</div>
-            <div className={`v form-${p.form ?? 'none'}`}>{p.form === 'up' ? '▲' : p.form === 'down' ? '▼' : p.form === 'flat' ? '▬' : '–'}</div>
-            <div className="small muted">{p.form ? t(`ro.form.${p.form}` as Key) : t('pl.formNone')}</div>
-          </div>
+          <Gauge pct={p.form === 'up' ? 85 : p.form === 'down' ? 25 : p.form === 'flat' ? 55 : 0} color={p.form === 'up' ? 'var(--green)' : p.form === 'down' ? '#dc2626' : 'var(--blue)'} label={t('pl.form')}>
+            {p.form === 'up' ? '▲' : p.form === 'down' ? '▼' : p.form === 'flat' ? '▬' : '–'}
+          </Gauge>
           {p.morale !== null && (
-            <div className="tile">
-              <div className="k">{t('mor.title')}</div>
-              <div className="v" style={{ color: p.morale >= 65 ? 'var(--green)' : p.morale <= 35 ? '#d97706' : undefined }}>{p.morale}</div>
-              <div className="small muted">{t(p.morale >= 65 ? 'mor.high' : p.morale <= 35 ? 'mor.low' : 'mor.mid')}</div>
-            </div>
+            <Gauge pct={p.morale} color={p.morale >= 65 ? 'var(--green)' : p.morale <= 35 ? 'var(--amber)' : 'var(--blue)'} label={t('mor.title')}>
+              {p.morale >= 65 ? '😀' : p.morale <= 35 ? '😟' : '🙂'}
+            </Gauge>
           )}
           {p.condition && (
-            <div className="tile">
-              <div className="k">{t('pl.riskShort')}</div>
-              <div className="v" style={{ color: p.condition.injuryRisk >= 0.04 ? '#dc2626' : undefined }}>{num(p.condition.injuryRisk * 100, 1)} %</div>
-              <div className="small muted">{t('pl.nextGame')}</div>
-            </div>
+            <Gauge
+              pct={Math.min(100, p.condition.injuryRisk * 1000)}
+              color={p.condition.injuryRisk >= 0.04 ? '#dc2626' : p.condition.injuryRisk >= 0.02 ? 'var(--amber)' : 'var(--green)'}
+              label={t('pl.riskShort')}
+            >
+              {p.condition.injuryRisk >= 0.04 ? '⚠' : p.condition.injuryRisk >= 0.02 ? '!' : '✓'}
+            </Gauge>
           )}
-        </div>
+        </section>
+        )}
+
+        {/* What he is good at: a hexagon of the six skill groups. */}
+        <Card title={t('pl.attributes')}>
+          <SkillHex skills={p.skills} />
+          <details className="grp" style={{ marginTop: 6 }}>
+            <summary>
+              {t('pl.allAttrs')}
+              <span style={{ color: 'var(--faint)', fontSize: 14 }}>▾</span>
+            </summary>
+            {p.groups.map((g) => (
+              <div key={g.key} style={{ marginTop: 8 }}>
+                <div className="small" style={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between' }}>
+                  <span>{t(`grp.${g.key}` as Key)}</span>
+                  <span className="num" style={{ fontSize: 15 }}>{g.avg}</span>
+                </div>
+                {g.attrs.map((a) => (
+                  <div key={a} className="attr">
+                    <span className="l">{t(`attr.${a}` as Key)}</span>
+                    <div className="bar">
+                      <div style={{ width: `${p.attrs[a]}%`, background: barColor(p.attrs[a]) }} />
+                    </div>
+                    <span className="v">
+                      {p.attrs[a]}
+                      {deltas.get(a) ? <sup style={{ fontSize: 10, marginLeft: 2, color: deltas.get(a)! > 0 ? 'var(--green)' : '#dc2626' }}>{deltas.get(a)! > 0 ? `+${deltas.get(a)}` : deltas.get(a)}</sup> : null}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </details>
+        </Card>
 
         {/* This season. */}
         <Card title={t('pl.season')}>
@@ -345,45 +379,6 @@ export function PlayerScreen({ id }: { id: string }) {
           <div className="small muted" style={{ marginTop: 8 }}>{t('pl.positionsHint', { pos: p.position })}</div>
         </Card>
 
-        {/* What he is good at. */}
-        <Card title={t('pl.attributes')}>
-          {(['sht', 'ins', 'ply', 'def', 'reb', 'sta'] as const).map((k) => (
-            <div key={k} className="attr">
-              <span className="l">{t(`pl.sk.${k}` as Key)}</span>
-              <div className="bar">
-                <div style={{ width: `${p.skills[k]}%`, background: barColor(p.skills[k]) }} />
-              </div>
-              <span className="v">{p.skills[k]}</span>
-            </div>
-          ))}
-          <details className="grp" style={{ marginTop: 6 }}>
-            <summary>
-              {t('pl.allAttrs')}
-              <span style={{ color: 'var(--faint)', fontSize: 14 }}>▾</span>
-            </summary>
-            {p.groups.map((g) => (
-              <div key={g.key} style={{ marginTop: 8 }}>
-                <div className="small" style={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between' }}>
-                  <span>{t(`grp.${g.key}` as Key)}</span>
-                  <span className="num" style={{ fontSize: 15 }}>{g.avg}</span>
-                </div>
-                {g.attrs.map((a) => (
-                  <div key={a} className="attr">
-                    <span className="l">{t(`attr.${a}` as Key)}</span>
-                    <div className="bar">
-                      <div style={{ width: `${p.attrs[a]}%`, background: barColor(p.attrs[a]) }} />
-                    </div>
-                    <span className="v">
-                      {p.attrs[a]}
-                      {deltas.get(a) ? <sup style={{ fontSize: 10, marginLeft: 2, color: deltas.get(a)! > 0 ? 'var(--green)' : '#dc2626' }}>{deltas.get(a)! > 0 ? `+${deltas.get(a)}` : deltas.get(a)}</sup> : null}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ))}
-          </details>
-        </Card>
-
         {p.condition && (
           <Card title={t('pl.training')} action={<button className="linkbtn" onClick={() => open({ kind: 'playerTraining', playerId: p.id })}>{t('tr.setTraining')}</button>}>
             <div className="kv" style={{ borderTop: 0 }}>
@@ -446,6 +441,65 @@ export function PlayerScreen({ id }: { id: string }) {
 
         {releaseCard}
       </main>
+      {actionSheet}
     </>
+  );
+}
+
+/** A small ring gauge with a symbol or number inside and a label under it. */
+function Gauge({ pct, color, label, children }: { pct: number; color: string; label: string; children: React.ReactNode }) {
+  const r = 22;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="gauge">
+      <svg viewBox="0 0 52 52" width="52" height="52" aria-hidden="true">
+        <circle cx="26" cy="26" r={r} fill="none" stroke="var(--line2)" strokeWidth="5" />
+        <circle cx="26" cy="26" r={r} fill="none" stroke={color} strokeWidth="5" strokeLinecap="round" strokeDasharray={`${(Math.max(0, Math.min(100, pct)) / 100) * c} ${c}`} transform="rotate(-90 26 26)" />
+      </svg>
+      <b style={{ color }}>{children}</b>
+      <span>{label}</span>
+    </div>
+  );
+}
+
+const HEX_KEYS = ['sht', 'ins', 'reb', 'def', 'sta', 'ply'] as const;
+
+/** Six skill groups as a filled hexagon (radar), values at the corners. */
+function SkillHex({ skills }: { skills: Record<(typeof HEX_KEYS)[number], number> }) {
+  const { t } = useI18n();
+  const cx = 150;
+  const cy = 118;
+  const R = 82;
+  const pt = (i: number, v: number) => {
+    const ang = -Math.PI / 2 + (i * Math.PI) / 3;
+    return [cx + Math.cos(ang) * R * (v / 100), cy + Math.sin(ang) * R * (v / 100)] as const;
+  };
+  const ring = (v: number) => HEX_KEYS.map((_, i) => pt(i, v).join(',')).join(' ');
+  const shape = HEX_KEYS.map((k, i) => pt(i, Math.max(4, skills[k])).join(',')).join(' ');
+  return (
+    <svg className="hex" viewBox="0 0 300 240" role="img" aria-label={HEX_KEYS.map((k) => `${t(`pl.sk.${k}` as Key)} ${skills[k]}`).join(', ')}>
+      {[25, 50, 75, 100].map((v) => (
+        <polygon key={v} points={ring(v)} fill="none" stroke="var(--line)" strokeWidth="1" />
+      ))}
+      {HEX_KEYS.map((_, i) => {
+        const [x, y] = pt(i, 100);
+        return <line key={i} x1={cx} y1={cy} x2={x} y2={y} stroke="var(--line)" strokeWidth="1" />;
+      })}
+      <polygon points={shape} fill="rgba(29,78,216,.22)" stroke="var(--blue)" strokeWidth="2.5" strokeLinejoin="round" />
+      {HEX_KEYS.map((k, i) => {
+        const [x, y] = pt(i, 128);
+        const v = skills[k];
+        return (
+          <g key={k}>
+            <text x={x} y={y - 2} textAnchor="middle" className="hex-v" fill={v >= 65 ? 'var(--green)' : v < 45 ? '#9ca3af' : 'var(--ink)'}>
+              {v}
+            </text>
+            <text x={x} y={y + 12} textAnchor="middle" className="hex-l">
+              {t(`pl.sk.${k}` as Key)}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
