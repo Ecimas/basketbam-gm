@@ -4,6 +4,7 @@ import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Crest, Loading, Pill, Sheet, TopBar } from '../ui/components';
 import type { DefendFocusDto, GamePlanDto, MatchupAdviceDto, OpponentReportDto, PlanPlayerDto, ScoutAreaDto } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 /**
  * Opponent scouting and the game plan, built for a phone:
@@ -278,7 +279,7 @@ function ScoutTab({ r }: { r: OpponentReportDto }) {
             </div>
             <div className="grow" style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600 }}>
-                {l.name} {l.injured && <Pill tone="bad">{t('tag.injured')}</Pill>}
+                <FlagName id={l.id} name={l.name} /> {l.injured && <Pill tone="bad">{t('tag.injured')}</Pill>}
               </div>
               <div className="small muted">
                 {t('op.age', { n: l.age })}
@@ -420,7 +421,7 @@ function DefenseTab({ r, plan, setPlan, openGuard }: { r: OpponentReportDto; pla
                   {p.position}
                 </div>
                 <div className="grow" style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 600 }}>{p.name}</div>
+                  <div style={{ fontWeight: 600 }}><FlagName id={p.id} name={p.name} /></div>
                   <div className="small muted">
                     <StatLine p={p} />
                   </div>
@@ -481,7 +482,7 @@ function GuardSheet({ r, plan, setPlan, oppId, onClose }: { r: OpponentReportDto
         <div>
           <div className="small muted">{t('op2.opponentPlayer')}</div>
           <div className="num" style={{ fontSize: 22, fontWeight: 700 }}>
-            {o.position} {o.name}
+            {o.position} <FlagName id={o.id} name={o.name} />
           </div>
           <div className="small muted">
             {o.heightCm} cm · <StatLine p={o} />
@@ -541,7 +542,7 @@ function GuardSheet({ r, plan, setPlan, oppId, onClose }: { r: OpponentReportDto
               </div>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <b>{p.name}</b>
+                  <b><FlagName id={p.id} name={p.name} /></b>
                   {fit && (
                     <span className="op-fit" style={{ color: FIT_COLOR[fit], borderColor: FIT_COLOR[fit] }}>
                       {t(`op2.fit.${fit}`)}
@@ -640,7 +641,7 @@ function OffenseTab({ r, plan, openRole, openAttack }: { r: OpponentReportDto; p
               </div>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 600 }}>
-                  {p.name} {plan.focusPlayerId === p.id ? '★' : ''}
+                  <FlagName id={p.id} name={p.name} /> {plan.focusPlayerId === p.id ? '★' : ''}
                   {plan.clutchPlayerId === p.id ? '⏱' : ''}
                 </div>
                 <div className="small muted">
@@ -673,7 +674,7 @@ function RoleSheet({ r, plan, setPlan, myId, onClose }: { r: OpponentReportDto; 
         <div>
           <div className="small muted">{t('op2.ourPlayer')}</div>
           <div className="num" style={{ fontSize: 22, fontWeight: 700 }}>
-            {p.position} {p.name}
+            {p.position} <FlagName id={p.id} name={p.name} />
           </div>
           <div className="small muted">
             <StatLine p={p} />
@@ -773,7 +774,7 @@ function AttackSheet({ r, plan, setPlan, onClose }: { r: OpponentReportDto; plan
             </div>
             <div className="grow" style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600 }}>
-                {p.name}
+                <FlagName id={p.id} name={p.name} />
                 {sug === p.id && <span className="op-star"> ★ {t('op2.suggested')}</span>}
               </div>
               <div className="op-skills compact">

@@ -3,6 +3,7 @@ import { useI18n } from '../i18n';
 import type { PlayerRow, TeamRef } from '../game/dto';
 import { Icons } from './icons';
 import { EmbeddedContext } from './app-context';
+import { FlagName } from './Flag';
 
 export function TopBar({ title, sub, team, onBack, right }: { title: string; sub?: string; team?: TeamRef; onBack?: () => void; right?: ReactNode }) {
   const { t } = useI18n();
@@ -77,7 +78,7 @@ export function PlayerLine({ p, onClick, right, highlight, extra, controls }: { 
         <span>OVR</span>
       </div>
       <div className="grow">
-        <div className="name">{p.name}</div>
+        <div className="name"><FlagName id={p.id} name={p.name} /></div>
         <div className="small muted">
           {p.position} · {t('pl.age', { n: p.age })} · POT {p.potLo === p.potHi ? p.potLo : `${p.potLo}–${p.potHi}`}
           {p.salary > 0 && <> · {money(p.salary)}</>}

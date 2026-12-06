@@ -4,6 +4,7 @@ import { useApp, useData } from '../ui/app-context';
 import { Card, Crest, Loading, Pill, TopBar } from '../ui/components';
 import { Replay } from './Replay';
 import type { BoxLine, GameReportDto, PlayEvent, ScheduleDto } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 /** My club's games this season: results (tap for the report) and what is still to come. */
 export function ScheduleList({ s }: { s: ScheduleDto }) {
@@ -92,7 +93,7 @@ function BoxTable({ lines }: { lines: BoxLine[] }) {
             <tr key={b.playerId} onClick={() => open({ kind: 'player', id: b.playerId })} style={{ cursor: 'pointer' }}>
               <td style={{ fontWeight: b.starter ? 600 : 400, maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 <span className="muted" style={{ fontSize: 11, fontWeight: 600, marginRight: 5 }}>{b.position}</span>
-                {b.name}
+                <FlagName id={b.playerId} name={b.name} />
               </td>
               <td className="n">{Math.round(b.min)}</td>
               <td className="n" style={{ fontWeight: 700 }}>{b.pts}</td>

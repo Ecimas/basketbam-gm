@@ -1,4 +1,5 @@
 import { useI18n } from '../i18n';
+import { Flag } from './Flag';
 import type { RosterRow } from '../game/dto';
 import { SLOTS, slotDistance } from './RosterLine';
 
@@ -51,7 +52,7 @@ export function Court({ starters, picked, onTap, captainId }: { starters: Roster
               {lastName(p.name)}
               {p.id === captainId && <span className="cap">C</span>}
             </span>
-            <span className="role">{p.injuryGames > 0 ? `🤕 ${t('ro.injured', { n: p.injuryGames })}` : t(`ro.posName.${slot}`)}</span>
+            <span className="role">{p.injuryGames > 0 ? `🤕 ${t('ro.injured', { n: p.injuryGames })}` : <><Flag id={p.id} name={p.name} size={13} />{t(`ro.posName.${slot}`)}</>}</span>
             {p.injuryGames === 0 && <Fresh v={p.fitness} />}
           </button>
         );

@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Crest, Loading, Pill, PlayerLine, TopBar } from '../ui/components';
 import type { MarketFilter, MarketRow } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 const FEES = [null, 100_000, 250_000, 500_000, 1_000_000, 2_000_000];
 const AGES = [40, 30, 25, 22];
@@ -136,7 +137,7 @@ function MarketCard({ r, onClick }: { r: MarketRow; onClick: () => void }) {
         <span className="mc-ovr num">{r.ovr}</span>
       </div>
       <div className="grow" style={{ minWidth: 0 }}>
-        <div className="name">{r.name}</div>
+        <div className="name"><FlagName id={r.id} name={r.name} /></div>
         <div className="small muted">
           {r.position} · {t('pl.age', { n: r.age })}
         </div>

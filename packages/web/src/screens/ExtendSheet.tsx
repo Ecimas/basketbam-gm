@@ -4,6 +4,7 @@ import { useApp, useData } from '../ui/app-context';
 import { PlayerReportView } from '../ui/PlayerReport';
 import { Sheet, Stepper, moneyStep } from '../ui/components';
 import type { ExtensionDto } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 export function ExtendSheet({ playerId, salary: wantSalary, years: wantYears }: { playerId: string; salary?: number; years?: number }) {
   const { t, money, num } = useI18n();
@@ -33,7 +34,7 @@ export function ExtendSheet({ playerId, salary: wantSalary, years: wantYears }: 
         <div>
           <div className="small muted">{t('ex.title')}</div>
           <div className="num" style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.1 }}>
-            {q.name}
+            <FlagName id={playerId} name={q.name} />
           </div>
           <div className="small muted">{t('ex.current', { salary: money(q.currentSalary), years: q.yearsLeft })}</div>
         </div>

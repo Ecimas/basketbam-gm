@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Flag } from '../ui/Flag';
 import { LockerSummary } from './Locker';
 import { useI18n } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
@@ -147,7 +148,7 @@ export function RosterScreen() {
         <button key={p.id} className={`bchip${picked === p.id ? ' on' : ''}${p.injuryGames > 0 ? ' hurt' : ''}${fitClass(p)}`} onClick={() => tapCourt(p)}>
           <span className="dot num">{p.injuryGames > 0 ? '🤕' : p.ovr}</span>
           <span className="nm">{p.name.split(' ').slice(-1)[0]}</span>
-          <span className="pos">{p.position}</span>
+          <span className="pos"><Flag id={p.id} name={p.name} size={13} />{p.position}</span>
           {p.injuryGames === 0 && <Fresh v={p.fitness} />}
         </button>
       ))}

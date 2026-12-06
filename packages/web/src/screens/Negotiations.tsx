@@ -3,6 +3,7 @@ import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Crest, Loading, Pill, TopBar } from '../ui/components';
 import type { NegotiationDto, OfferAttemptDto } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 const STATUS_TONE: Record<OfferAttemptDto['status'], 'good' | 'info' | 'bad' | 'warn' | 'neutral'> = {
   pending: 'info',
@@ -90,7 +91,7 @@ function NegotiationCard({ n }: { n: NegotiationDto }) {
           <span>OVR</span>
         </div>
         <div className="grow" style={{ minWidth: 0 }}>
-          <div className="name">{n.playerName}</div>
+          <div className="name"><FlagName id={n.playerId} name={n.playerName} /></div>
           <div className="small muted" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             {p ? `${p.position} · ${t('pl.age', { n: p.age })}` : t('ng.gone')}
             {p?.team && !n.own && (

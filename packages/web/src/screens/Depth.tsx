@@ -4,6 +4,7 @@ import { useApp, useData } from '../ui/app-context';
 import { BudgetBar, Card, Loading, TopBar } from '../ui/components';
 import type { DepthDto, DepthInput, RosterDto, RosterRow } from '../game/dto';
 import { SLOTS, slotDistance } from '../ui/RosterLine';
+import { FlagName } from '../ui/Flag';
 
 type Fatigue = DepthInput['fatigue'];
 type Fouls = DepthInput['fouls'];
@@ -183,7 +184,7 @@ function DepthEditor({ r }: { r: RosterDto }) {
           return (
             <div key={id} className="dp-min">
               <div className="grow" style={{ minWidth: 0 }}>
-                <div className="name">{p.name}</div>
+                <div className="name"><FlagName id={id} name={p.name} /></div>
                 <div className="small muted">
                   {places} · {p.gp > 0 ? t('dp.season', { n: num(p.mpg, 1) }) : t('dp.seasonNone')}
                 </div>
