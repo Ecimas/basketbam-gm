@@ -78,7 +78,8 @@ function matchInput(league: League, team: Team, opp: Team): { input: MatchTeamIn
     }
   }
   const captainId = players.some((p) => p.id === team.captainId) ? team.captainId : undefined;
-  const edges = mergeEdges(playerEdges(team, players), lockerEdges(league, team, players));
+  const fire = team.pressFire?.vsId === opp.id ? Object.fromEntries(players.map((p) => [p.id, team.pressFire!.edge])) : undefined;
+  const edges = mergeEdges(mergeEdges(playerEdges(team, players), lockerEdges(league, team, players)), fire);
   const { plan, tactics } = planForGame(league, team, opp);
   return { input: { team, players, tactics, chemistry: chemistryOf(team), plan, ...(captainId ? { captainId } : {}), ...(edges ? { edges } : {}), ...(depth ? { depth } : {}) }, extra };
 }
@@ -166,6 +167,8 @@ function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boole
       addTeamGame(as, totals[1], totals[0], result.possessions[1], result.possessions[0]);
     }
   }
+  if (home.pressFire?.vsId === away.id) delete home.pressFire;
+  if (away.pressFire?.vsId === home.id) delete away.pressFire;
   ensureNumbers(league, home);
   ensureNumbers(league, away);
   recordGame(league, game, result);
