@@ -704,3 +704,7 @@ button.plain { background: none; border: 0; padding: 0; color: inherit; cursor: 
 .arena-art { display: block; width: 100%; height: auto; }
 .arena-cap { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 8px; align-items: center; background: rgba(15,23,42,.78); color: #fff; border-radius: 10px; padding: 4px 10px; font-size: 12px; }
 .arena-cap b { font-family: var(--num); font-size: 14px; }
+.rp-court.d3 { aspect-ratio: 4 / 3; max-width: 640px; margin: 0 auto; background: #1b1f27; }
+.rp-3d { position: absolute; inset: 0; }
+.rp-3d canvas { width: 100%; height: 100%; display: block; }
+.rp-pop3 { position: absolute; top: 10px; left: 0; right: 0; text-align: center; font-family: var(--num); font-size: 40px; font-weight: 700; text-shadow: 0 0 6px #fff, 0 0 2px #fff; pointer-events: none; }
