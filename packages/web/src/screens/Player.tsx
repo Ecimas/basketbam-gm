@@ -103,6 +103,11 @@ export function PlayerScreen({ id }: { id: string }) {
             {t('pl.extend')}
           </button>
         )}
+        {p.status === 'roster' && !p.borrowed && (
+          <button className="btn" style={{ gridColumn: 'span 2' }} onClick={() => open({ kind: 'loanOffer', playerId: p.id })}>
+            {p.loanListed !== null ? `${t('ln.offer')} ✓` : t('ln.offer')}
+          </button>
+        )}
         {!p.borrowed && (
           <button
             className="btn"
@@ -205,6 +210,16 @@ export function PlayerScreen({ id }: { id: string }) {
               {p.borrowed
                 ? t('pl.borrowedNote', { team: p.loan.fromName, season: p.loan.untilSeason })
                 : t('pl.loanNote', { team: p.loan.toName, from: p.loan.fromName, season: p.loan.untilSeason })}
+            </div>
+          )}
+          {(p.loanedOut || p.borrowed) && (
+            <button className="btn primary full" style={{ marginTop: 10 }} onClick={() => open({ kind: 'loan', playerId: p.id })}>
+              {t('ln.page')}
+            </button>
+          )}
+          {p.loanListed !== null && (
+            <div className="panel small" style={{ marginTop: 12 }}>
+              {t('ln.listedNote', { min: p.loanListed ? t('ln.minN', { n: p.loanListed }) : t('ln.noPromise') })}
             </div>
           )}
           {p.listed && (

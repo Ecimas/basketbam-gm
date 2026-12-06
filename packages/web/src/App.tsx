@@ -14,6 +14,7 @@ import { MoreScreen } from './screens/More';
 import { PlayerScreen } from './screens/Player';
 import { OfferSheet } from './screens/OfferSheet';
 import { NegotiationsPage } from './screens/Negotiations';
+import { LoanOfferSheet, LoanReportPage, LoansPage } from './screens/Loans';
 import { ExtendSheet } from './screens/ExtendSheet';
 import { TacticsSheet } from './screens/TacticsSheet';
 import { StarterSheet } from './screens/StarterSheet';
@@ -185,7 +186,7 @@ export function App() {
       />
     );
 
-  const top = overlays.filter((o) => o.kind === 'player' || o.kind === 'report' || o.kind === 'page' || o.kind === 'scoutReport').at(-1);
+  const top = overlays.filter((o) => o.kind === 'player' || o.kind === 'report' || o.kind === 'page' || o.kind === 'scoutReport' || o.kind === 'loan').at(-1);
   const sheet = overlays.at(-1);
 
   return (
@@ -196,6 +197,8 @@ export function App() {
             <div className="main-col">
               {top?.kind === 'player' ? (
                 <PlayerScreen key={top.id} id={top.id} />
+              ) : top?.kind === 'loan' ? (
+                <LoanReportPage key={top.playerId} playerId={top.playerId} />
               ) : top?.kind === 'scoutReport' ? (
                 <ScoutReportPage key={top.playerId} playerId={top.playerId} />
               ) : top?.kind === 'report' ? (
@@ -239,6 +242,7 @@ export function App() {
                         case 'training': return <TrainingScreen />;
                         case 'staff': return <StaffPage />;
                         case 'youth': return <YouthPage />;
+                        case 'loans': return <LoansPage />;
                         case 'search': return <MarketScreen />;
                         case 'scout': return <ScoutPage />;
                         case 'offers': return <NegotiationsPage />;
@@ -279,6 +283,7 @@ export function App() {
         )}
         {sheet?.kind === 'offer' && <OfferSheet playerId={sheet.playerId} fee={sheet.fee} salary={sheet.salary} years={sheet.years} loan={sheet.loan} />}
         {sheet?.kind === 'extend' && <ExtendSheet playerId={sheet.playerId} salary={sheet.salary} years={sheet.years} />}
+        {sheet?.kind === 'loanOffer' && <LoanOfferSheet playerId={sheet.playerId} />}
         {sheet?.kind === 'tactics' && <TacticsSheet />}
         {sheet?.kind === 'news' && <NewsSheet />}
         {sheet?.kind === 'starter' && <StarterSheet playerId={sheet.playerId} />}

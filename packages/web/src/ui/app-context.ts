@@ -12,6 +12,8 @@ export type Overlay =
   | { kind: 'staff'; role: string }
   | { kind: 'playerTraining'; playerId: string }
   | { kind: 'report'; id: string }
+  | { kind: 'loan'; playerId: string }
+  | { kind: 'loanOffer'; playerId: string }
   | { kind: 'page'; page: 'club' | 'staff' | 'training' | 'schedule' | 'youth' | 'opponent' | 'scout' | 'honours' | 'depth' };
 
 export interface AppCtx {
@@ -36,7 +38,7 @@ export type Tab = 'overview' | 'team' | 'market' | 'league' | 'club';
 /** Sections inside each bottom tab (shown as a segmented switch at the top). */
 export const SECTIONS = {
   overview: [],
-  team: ['roster', 'plan', 'training', 'staff', 'youth'],
+  team: ['roster', 'plan', 'training', 'staff', 'youth', 'loans'],
   market: ['search', 'scout', 'offers'],
   league: ['table', 'games', 'honours'],
   club: ['club', 'settings'],

@@ -40,6 +40,9 @@ export interface NewsItem {
     | 'loanOut'
     | 'loanEnded'
     | 'loanRefused'
+    | 'loanMinutesLow'
+    | 'loanRecalled'
+    | 'loanBack'
     | 'staffHired'
     | 'sponsorSigned'
     | 'staffCourse'
@@ -64,8 +67,10 @@ export interface Decision {
   fee?: number;
   expiresInDays?: number;
   age?: number;
-  /** humanOffer: a loan, not a transfer. */
+  /** humanOffer / incoming: a loan, not a transfer. */
   loan?: boolean;
+  /** Loan request: minutes per game the borrower promises. */
+  minMinutes?: number;
 }
 
 export interface StandingRow {
@@ -308,6 +313,8 @@ export interface PlayerCard extends PlayerRow {
   loan: { fromName: string; toName: string; untilSeason: number } | null;
   /** The person's own player who is on loan elsewhere, or a borrowed one. */
   loanedOut: boolean;
+  /** Own player offered for a loan: minutes the borrower must promise (null: not offered). */
+  loanListed: number | null;
   borrowed: boolean;
   /** What releasing him would cost now (half the rest of his contract). */
   releaseCost: number;
@@ -801,6 +808,54 @@ export interface LoanDto {
   to: TeamRef;
   fee: number;
   untilSeason: number;
+  /** The person's own player at another club (false: borrowed by the person). */
+  out: boolean;
+  position: Position;
+  age: number;
+  ovr: number;
+  /** OVR when the loan began. */
+  ovrStart: number;
+  /** Borrower games since the loan began, and how many he played in. */
+  teamGames: number;
+  gp: number;
+  mpg: number;
+  /** Efficiency per game he played. */
+  eff: number;
+  minMinutes: number;
+  clause: LoanClause;
+}
+
+export type LoanClause = 'none' | 'ok' | 'low' | 'broken';
+
+/** Players offered for a loan, and the minutes the borrower must promise. */
+export interface LoanListingDto {
+  playerId: string;
+  minMinutes: number;
+}
+
+/** Everything about one loan: how he plays and grows at the other club, reports, and taking him back. */
+export interface LoanReportDto {
+  loan: LoanDto;
+  potLo: number;
+  potHi: number;
+  injuryGames: number;
+  division: DivisionRef;
+  /** Game days since the loan began. */
+  daysOn: number;
+  /** Per game he played (0 when none). */
+  avg: { pts: number; reb: number; ast: number; eff: number };
+  /** Newest first. */
+  games: { day: number; opp: TeamRef; home: boolean; score: [number, number]; won: boolean; dnp: boolean; min: number; pts: number; reb: number; ast: number; eff: number }[];
+  /** OVR after each game day on loan (oldest first). */
+  ovrTrend: number[];
+  skillsStart: RosterSkills;
+  skillsNow: RosterSkills;
+  /** The scout's view (own players: coaches know him well). */
+  report: PlayerReport;
+  coach: { name: string | null; notes: { key: string; tone: 'good' | 'bad' | 'info'; params?: Record<string, string | number> }[]; verdict: 'keep' | 'recall' | 'watch' };
+  scout: { name: string | null; skill: number };
+  /** Only for the owner. */
+  recall: { can: boolean; free: boolean; cost: number; reason?: string; daysLeft: number } | null;
 }
 
 // ---------- opponent scouting / game plan ----------
