@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, Sheet, Stepper, TopBar, moneyStep } from '../ui/components';
+import { StaffAcademyCard } from './StaffAcademy';
 import type { ActionResult, StaffDto, StaffExtensionDto, StaffNote, TrainingAdvice, TrainingDto, TrainingWeekDto } from '../game/dto';
 
 const LOADS = ['light', 'normal', 'hard'] as const;
@@ -83,6 +84,7 @@ export function StaffPage() {
       <TopBar title={t('sec.staff')} onBack={close} />
       <main className="content">
         <StaffTab tr={tr} />
+        <StaffAcademyCard />
       </main>
     </>
   );

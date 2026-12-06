@@ -64,6 +64,8 @@ export interface StaffMember {
   xp?: number;
   /** Game days left on a licence course (works at reduced strength meanwhile). */
   courseDaysLeft?: number;
+  /** In the club's staff academy (learning, not yet in a role). */
+  trainee?: boolean;
   /** Head coach's speciality; missing = worked out from his id. */
   specialty?: CoachSpecialty;
 }
@@ -471,6 +473,7 @@ export function staffOffseason(league: League, rng: Rng): void {
       if (s.contractYears === 0) {
         const team = league.teams.find((t) => t.id === s.teamId);
         if (team?.staff) team.staff = team.staff.filter((id) => id !== s.id);
+        if (team?.staffTrainees) team.staffTrainees = team.staffTrainees.filter((id) => id !== s.id);
         s.teamId = null;
       }
     }
@@ -505,4 +508,50 @@ export function staffAcceptsExtension(s: StaffMember, salary: number, years: num
   const y = Math.max(1, Math.min(4, Math.round(years)));
   const penalty = 1 - Math.abs(y - staffPreferredYears(s)) * 0.04;
   return salary * penalty >= staffSalaryDemand(s) * 0.97;
+}
+
+// ---------------------------------------------------------------------------
+// Staff academy
+// ---------------------------------------------------------------------------
+
+/** Trainees a club can hold at once. */
+export const TRAINEE_SLOTS = 3;
+/** Trainee pay per season (small: they are learning). */
+export const TRAINEE_SALARY = 8_000;
+
+/** A young trainee for the staff academy: low skill, a hidden ceiling that can be high. */
+export function generateTrainee(league: Pick<League, 'nextId'>, rng: Rng, role: StaffRole): StaffMember {
+  const age = rng.int(21, 29);
+  const skill = rng.int(12, 30);
+  const potential = Math.round(clamp(rng.normal(58, 14), skill + 12, 95));
+  return {
+    id: `s${league.nextId++}`,
+    firstName: rng.pick(FIRST_NAMES),
+    lastName: rng.pick(LAST_NAMES),
+    age,
+    role,
+    skill,
+    potential,
+    reputation: rng.int(0, 10),
+    salary: TRAINEE_SALARY,
+    contractYears: 0,
+    teamId: null,
+    trainee: true,
+    licence: 0,
+  };
+}
+
+/**
+ * One game day of learning for a trainee. He learns from the club's person in
+ * his role (mentorSkill; 50 when nobody holds it): about 6-10 points a season,
+ * slowing down near his ceiling. Returns true when a point was gained.
+ */
+export function traineeDay(s: StaffMember, mentorSkill: number): boolean {
+  if (s.skill >= Math.min(s.potential, licenceCap(s))) return false;
+  const room = Math.min(1, (s.potential - s.skill) / 20);
+  s.xp = (s.xp ?? 0) + (0.15 + mentorSkill / 300) * (0.4 + 0.6 * room) * XP_PER_POINT;
+  if (s.xp < XP_PER_POINT) return false;
+  s.xp -= XP_PER_POINT;
+  s.skill += 1;
+  return true;
 }

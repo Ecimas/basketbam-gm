@@ -212,9 +212,10 @@ function moveTeam(from: League, to: League, teamId: string): void {
   from.listings = from.listings.filter((l) => l.sellerId !== teamId);
   delete from.standings[teamId];
   // Staff (only clubs run by people have any) move with the club.
-  if (team.staff?.length && from.staff) {
+  const staffIds = [...(team.staff ?? []), ...(team.staffTrainees ?? [])];
+  if (staffIds.length && from.staff) {
     to.staff ??= {};
-    for (const id of team.staff) {
+    for (const id of staffIds) {
       const s = from.staff[id];
       if (s) {
         to.staff[id] = s;

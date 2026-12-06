@@ -83,6 +83,11 @@ import {
   staffPreferredYears,
   staffSalaryDemand,
   staffAcceptsExtension,
+  TRAINEE_SLOTS,
+  TRAINEE_SALARY,
+  generateTrainee,
+  traineeDay,
+  staffFairSalary,
   licenceOf,
   licenceCap,
   licenceReady,
@@ -198,6 +203,8 @@ import type {
   TrainingDto,
   StaffMarketDto,
   StaffExtensionDto,
+  StaffAcademyDto,
+  TraineeDto,
   TrainingAdvice,
   HumanOfferDto,
   LoanDto,
@@ -683,6 +690,8 @@ export class GameWorld {
         if (tickLicenceCourse(st)) fresh.get(c.teamId)!.push(c.addNews('licenceDone', { name: `${st.firstName} ${st.lastName}`, licence: LICENCE_NAMES[st.licence] ?? '' }));
         else if (played && !st.courseDaysLeft) gainStaffXp(st);
       }
+      // Staff academy: trainees learn on game days from the club's person in their role.
+      if (played) for (const st of c.myTrainees()) traineeDay(st, staffSkill(c.leagueOf(), c.teamOf(), st.role));
     }
     s.day += 1;
     // Offers between people wait three days for an answer.
@@ -2573,6 +2582,131 @@ export class ClubSession {
     return { ok: true };
   }
 
+  // ---------- staff academy ----------
+
+  /** My trainees (used by the game day). */
+  myTrainees(): StaffMember[] {
+    const lg = this.myLeague;
+    return (this.myTeam.staffTrainees ?? []).map((id) => lg.staff?.[id]).filter((s): s is StaffMember => !!s);
+  }
+  leagueOf(): League {
+    return this.myLeague;
+  }
+  teamOf(): Team {
+    return this.myTeam;
+  }
+
+  /** Young people who want to learn at the club this season (fixed per season and club). */
+  private traineeCandidates(): StaffMember[] {
+    const lg = this.myLeague;
+    const key = `trainee:${lg.season}:${this.m.teamId}`;
+    let h = 2166136261;
+    for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+    const rng = Rng.fromSeed(h >>> 0);
+    const counter = { nextId: 0 };
+    return [0, 1, 2, 3, 4].map((i) => {
+      const role = rng.pick(STAFF_ROLES);
+      const s = generateTrainee(counter, rng, role);
+      const id = `t${lg.season}-${this.m.teamId}-${i}`;
+      return lg.staff?.[id] ?? { ...s, id };
+    });
+  }
+
+  /** The academy head judges a trainee's ceiling: the better he is, the narrower the range. */
+  private traineePot(s: StaffMember): [number, number] {
+    const judge = staffSkill(this.myLeague, this.myTeam, 'academyHead');
+    const err = Math.max(2, Math.round((100 - judge) / 5));
+    let h = 0;
+    for (let i = 0; i < s.id.length; i++) h = (h * 31 + s.id.charCodeAt(i)) >>> 0;
+    const shift = ((h % 1000) / 1000 - 0.5) * err;
+    const mid = s.potential + shift;
+    return [Math.max(s.skill, Math.round(mid - err)), Math.min(99, Math.round(mid + err))];
+  }
+
+  private traineeDto(s: StaffMember): TraineeDto {
+    const lg = this.myLeague;
+    const holder = this.myStaff().find((x) => x.role === s.role) ?? null;
+    const [potLo, potHi] = this.traineePot(s);
+    const bar = holder ? holder.skill : 45;
+    return {
+      id: s.id,
+      name: `${s.firstName} ${s.lastName}`,
+      age: Math.floor(s.age),
+      role: s.role,
+      skill: s.skill,
+      potLo,
+      potHi,
+      salary: s.salary,
+      contractYears: s.contractYears,
+      xp: Math.round(s.xp ?? 0),
+      xpNeed: XP_PER_POINT,
+      mentor: holder ? `${holder.firstName} ${holder.lastName}` : null,
+      mentorSkill: staffSkill(lg, this.myTeam, s.role),
+      holderSkill: holder ? holder.skill : null,
+      ready: s.skill >= bar ? 'ready' : s.skill >= bar - 8 ? 'soon' : 'learning',
+      promoteSalary: staffFairSalary(s.skill, s.reputation),
+      replaceCost: holder ? Math.round(holder.salary * 0.5) : 0,
+    };
+  }
+
+  staffAcademy(): StaffAcademyDto {
+    const mine = this.myTrainees();
+    const head = staffMember(this.myLeague, this.myTeam, 'academyHead') ?? null;
+    return {
+      slots: TRAINEE_SLOTS,
+      trainees: mine.map((s) => this.traineeDto(s)),
+      candidates: this.traineeCandidates().filter((s) => !s.teamId).map((s) => this.traineeDto(s)),
+      judge: head ? `${head.firstName} ${head.lastName}` : null,
+      salary: TRAINEE_SALARY,
+    };
+  }
+
+  hireTrainee(staffId: string): ActionResult {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const s = this.traineeCandidates().find((x) => x.id === staffId);
+    if (!s || s.teamId) return { ok: false, reason: 'gone' };
+    if ((team.staffTrainees ?? []).length >= TRAINEE_SLOTS) return { ok: false, reason: 'traineeSlots' };
+    lg.staff ??= {};
+    lg.staff[s.id] = s;
+    s.teamId = team.id;
+    s.contractYears = 3;
+    team.staffTrainees = [...(team.staffTrainees ?? []), s.id];
+    this.addNews('traineeHired', { name: `${s.firstName} ${s.lastName}`, role: s.role });
+    return { ok: true };
+  }
+
+  /** Trainee takes the main job in his role; whoever held it leaves with half a season's pay. */
+  promoteTrainee(staffId: string): ActionResult {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const s = lg.staff?.[staffId];
+    if (!s || s.teamId !== team.id || !(team.staffTrainees ?? []).includes(s.id)) return { ok: false, reason: 'gone' };
+    const old = this.myStaff().find((x) => x.role === s.role);
+    if (old && team.finances.cash < Math.round(old.salary * 0.5)) return { ok: false, reason: 'cash' };
+    if (old) this.fireStaff(old.id);
+    team.staffTrainees = (team.staffTrainees ?? []).filter((id) => id !== s.id);
+    s.trainee = false;
+    s.salary = Math.max(s.salary, staffFairSalary(s.skill, s.reputation));
+    s.contractYears = Math.max(2, s.contractYears);
+    s.xp = 0;
+    s.licence ??= licenceOf(s);
+    if (s.role === 'headCoach') s.specialty ??= specialtyOf(s);
+    team.staff = [...(team.staff ?? []), s.id];
+    this.addNews('traineePromoted', { name: `${s.firstName} ${s.lastName}`, role: s.role });
+    return { ok: true };
+  }
+
+  releaseTrainee(staffId: string): ActionResult {
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const s = lg.staff?.[staffId];
+    if (!s || s.teamId !== team.id || !(team.staffTrainees ?? []).includes(s.id)) return { ok: false, reason: 'gone' };
+    team.staffTrainees = (team.staffTrainees ?? []).filter((id) => id !== s.id);
+    s.teamId = null;
+    return { ok: true };
+  }
+
   /** My club's staff (used by the game day for experience and courses). */
   myStaffMembers(): StaffMember[] {
     return this.myStaff();
@@ -3594,6 +3728,7 @@ export const QUERY_METHODS = [
   'training',
   'staffMarket',
   'staffExtension',
+  'staffAcademy',
   'loans',
   'loanReport',
   'loanListings',
@@ -3636,6 +3771,9 @@ export const ACTION_METHODS = [
   'staffCourse',
   'staffLicence',
   'extendStaff',
+  'hireTrainee',
+  'promoteTrainee',
+  'releaseTrainee',
   'setMentor',
   'retrainPosition',
   'trainingCamp',

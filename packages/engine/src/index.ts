@@ -86,6 +86,10 @@ export {
   staffPreferredYears,
   staffSalaryDemand,
   staffAcceptsExtension,
+  TRAINEE_SLOTS,
+  TRAINEE_SALARY,
+  generateTrainee,
+  traineeDay,
 } from './staff.js';
 export type { CoachSpecialty, StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';
 export { playerLoadOf } from './staff.js';

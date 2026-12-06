@@ -60,7 +60,9 @@ export interface NewsItem {
     | 'legendCoach'
     | 'lockerEvent'
     | 'pressComplaint'
-    | 'staffExtended';
+    | 'staffExtended'
+    | 'traineeHired'
+    | 'traineePromoted';
   params: Record<string, string | number>;
 }
 
@@ -804,6 +806,40 @@ export interface StaffExtensionDto {
   yearsLeft: number;
   salaryDemand: number;
   preferredYears: number;
+}
+
+/** A young coach/scout learning in the staff academy (or a candidate to join it). */
+export interface TraineeDto {
+  id: string;
+  name: string;
+  age: number;
+  role: string;
+  skill: number;
+  /** Ceiling as judged by the academy head (narrower when he is good). */
+  potLo: number;
+  potHi: number;
+  salary: number;
+  contractYears: number;
+  xp: number;
+  xpNeed: number;
+  /** Who he learns from (the club's person in his role), and how good that teacher is. */
+  mentor: string | null;
+  mentorSkill: number;
+  /** Skill of the person he would replace (null = role is empty). */
+  holderSkill: number | null;
+  ready: 'ready' | 'soon' | 'learning';
+  /** Pay after promotion and the cost of letting the current holder go. */
+  promoteSalary: number;
+  replaceCost: number;
+}
+
+export interface StaffAcademyDto {
+  slots: number;
+  trainees: TraineeDto[];
+  candidates: TraineeDto[];
+  /** Academy head who judges the ceilings (null = nobody, rough guesses). */
+  judge: string | null;
+  salary: number;
 }
 
 export interface StaffMarketDto {

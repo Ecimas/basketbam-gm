@@ -250,6 +250,8 @@ export interface Team {
   finances: TeamFinances;
   /** Staff member ids (league.staff). Missing = neutral staff (Phase 0). */
   staff?: string[];
+  /** Staff academy: young trainee coaches/scouts (league.staff) who learn and can be promoted. */
+  staffTrainees?: string[];
   /** Training settings. Missing = normal load, balanced, facility 5. */
   training?: TeamTraining;
   /** Team chemistry 0..100. Missing = 50 (neutral). */
