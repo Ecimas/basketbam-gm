@@ -41,6 +41,12 @@ export const Icons = {
       <path d="M5 10v9h14v-9M9 19v-5h6v5" />
     </svg>
   ),
+  bell: () => (
+    <svg {...base}>
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" />
+      <path d="M10 20.5a2 2 0 0 0 4 0" />
+    </svg>
+  ),
   back: () => (
     <svg {...base} strokeWidth={2.2}>
       <path d="M15 5l-7 7 7 7" />

@@ -7,6 +7,7 @@ export type Overlay =
   | { kind: 'scoutReport'; playerId: string }
   | { kind: 'extend'; playerId: string }
   | { kind: 'tactics' }
+  | { kind: 'news' }
   | { kind: 'starter'; playerId: string }
   | { kind: 'staff'; role: string }
   | { kind: 'playerTraining'; playerId: string }
