@@ -401,3 +401,25 @@ button.plain { background: none; border: 0; padding: 0; color: inherit; cursor: 
 .place span { font-size: 16px; color: var(--muted); }
 .bell { position: relative; color: #fff; }
 .bell .badge-dot { top: 4px; left: auto; right: 2px; }
+
+/* Team > Lineup: court first, bench as chips */
+.tok .fresh { width: 40px; margin-top: 2px; }
+.fresh { display: block; height: 5px; border-radius: 3px; background: rgba(0,0,0,.12); overflow: hidden; }
+.fresh i { display: block; height: 100%; }
+.tok .nm .cap, .bchip .cap { margin-left: 3px; }
+.bench-head { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 6px; }
+.bench-strip { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 6px; scrollbar-width: none; }
+.bench-strip::-webkit-scrollbar { display: none; }
+.bchip { flex: none; width: 66px; display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 0; padding: 0; cursor: pointer; }
+.bchip .dot { width: 46px; height: 46px; border-radius: 50%; background: #64748b; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 19px; font-weight: 700; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+.bchip .nm { font-size: 11.5px; font-weight: 600; max-width: 66px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bchip .pos { font-size: 10px; color: var(--muted); line-height: 1; }
+.bchip .fresh { width: 36px; }
+.bchip.fit .dot { background: var(--green); }
+.bchip.near .dot { background: var(--amber); }
+.bchip.on .dot { background: var(--accent); transform: scale(1.1); }
+.bchip.hurt .dot { background: #e5e7eb; font-size: 18px; }
+.listbox summary { cursor: pointer; display: flex; flex-direction: column; gap: 2px; list-style: none; }
+.listbox summary::-webkit-details-marker { display: none; }
+.listbox summary b::after { content: ' ▾'; color: var(--accent); }
+.listbox[open] summary { margin-bottom: 10px; }
