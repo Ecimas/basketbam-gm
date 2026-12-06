@@ -17,6 +17,7 @@ import type {
   HonoursDto,
   FameDto,
   LockerDto,
+  PressDto,
   ActionResult,
   ClubDto,
   GameReportDto,
@@ -28,6 +29,7 @@ import type {
   ContractsDto,
   ScheduleDto,
   StaffMarketDto,
+  StaffExtensionDto,
   TrainingDto,
   DayReport,
   ExtensionDto,
@@ -220,6 +222,9 @@ export class GameService {
   staffMarket(role: string): StaffMarketDto | null {
     return this.c.staffMarket(role);
   }
+  staffExtension(staffId: string): StaffExtensionDto | null {
+    return this.c.staffExtension(staffId);
+  }
   loans(): LoanDto[] {
     return this.c.loans();
   }
@@ -264,6 +269,15 @@ export class GameService {
   }
   setSecondTeam(playerId: string, on: boolean): Promise<ActionResult> {
     return this.act(this.c.setSecondTeam(playerId, on));
+  }
+  press(): PressDto | null {
+    return this.c.press();
+  }
+  pressAnswer(questionId: number, tone: string): Promise<ActionResult> {
+    return this.act(this.c.pressAnswer(questionId, tone));
+  }
+  pressSkip(): Promise<ActionResult> {
+    return this.act(this.c.pressSkip());
   }
   locker(): LockerDto {
     return this.c.locker();
@@ -339,6 +353,9 @@ export class GameService {
   }
   trainingCamp(level: number): Promise<ActionResult> {
     return this.act(this.c.trainingCamp(level));
+  }
+  extendStaff(staffId: string, salary: number, years: number): Promise<ActionResult> {
+    return this.act(this.c.extendStaff(staffId, salary, years));
   }
   staffCourse(staffId: string): Promise<ActionResult> {
     return this.act(this.c.staffCourse(staffId));

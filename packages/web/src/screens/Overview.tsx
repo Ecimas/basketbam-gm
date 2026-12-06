@@ -6,6 +6,7 @@ import { Icons } from '../ui/icons';
 import { newsText } from '../ui/news';
 import { roundLabel } from './Honours';
 import { pluralKey } from './Contracts';
+import { PressCard } from './Press';
 import type { Decision, Overview } from '../game/dto';
 
 export function phaseLine(o: Pick<Overview, 'phase' | 'round' | 'totalRounds'>, t: ReturnType<typeof useI18n>['t']): string {
@@ -100,6 +101,19 @@ export function OverviewScreen() {
           sub={t('ct.attSub')}
           action={t('ct.attAct')}
           onClick={() => goTab('team', 'contracts')}
+        />,
+      );
+    } else if (d.kind === 'staffContracts') {
+      const n = d.count ?? 1;
+      items.push(
+        <AttentionRow
+          key="staffContracts"
+          icon="🧑‍🏫"
+          tone="warn"
+          title={n === 1 ? t('sx.attOne', { name: d.playerName }) : t('sx.attMany', { n })}
+          sub={t('sx.attSub')}
+          action={t('ct.attAct')}
+          onClick={() => goTab('team', 'staff')}
         />,
       );
     } else
@@ -202,6 +216,7 @@ export function OverviewScreen() {
             </button>
           )}
         </section>
+        {o.press && <PressCard press={o.press} />}
 
         <Card title={items.length > 0 ? `${t('att.title')} · ${items.length}` : t('att.title')} tight>
           {items.length === 0 && (

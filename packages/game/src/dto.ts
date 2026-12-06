@@ -59,12 +59,16 @@ export interface NewsItem {
     | 'legendNight'
     | 'legendCoach'
     | 'lockerEvent'
-    | 'pressComplaint';
+    | 'pressComplaint'
+    | 'pressCall'
+    | 'pressQuote'
+    | 'pressProvoked'
+    | 'staffExtended';
   params: Record<string, string | number>;
 }
 
 export interface Decision {
-  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'contracts';
+  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'contracts' | 'staffContracts';
   id: string;
   /** contracts: how many expiring contracts still wait for a decision. */
   count?: number;
@@ -135,6 +139,8 @@ export interface Overview {
   squadWarnings: SquadWarning[];
   /** Locker room: mood and an open event that needs an answer. */
   locker: { mood: number; event: LockerDto['event']; complaining: number } | null;
+  /** Press conference waiting for answers. */
+  press: PressDto | null;
 }
 
 export interface SquadWarning {
@@ -794,6 +800,19 @@ export interface TrainingDto {
   mentorAges: { mentor: number; mentee: number };
 }
 
+/** Staff contract talks: what he earns now and what he wants to stay. */
+export interface StaffExtensionDto {
+  id: string;
+  name: string;
+  role: string;
+  age: number;
+  skill: number;
+  currentSalary: number;
+  yearsLeft: number;
+  salaryDemand: number;
+  preferredYears: number;
+}
+
 export interface StaffMarketDto {
   role: string;
   candidates: StaffDto[];
@@ -1319,4 +1338,23 @@ export interface LockerDto {
   } | null;
   log: { kind: LockerEventKindDto; choice: string; a: string; b: string | null; failed: boolean; season: number; round: number }[];
   complaining: { id: string; name: string }[];
+}
+
+// ---------- press conferences ----------
+
+export type PressTopicDto = 'bigGame' | 'streak' | 'star' | 'rumor' | 'referees' | 'youth';
+export type PressToneDto = 'support' | 'pressure' | 'calm' | 'provoke';
+
+export interface PressDto {
+  done: boolean;
+  opponent: string;
+  questions: {
+    id: number;
+    topic: PressTopicDto;
+    player: string;
+    playerId: string | null;
+    tones: PressToneDto[];
+    answer: PressToneDto | null;
+    effect: { team: number; fans: number; player: number; fired: boolean; fine: number } | null;
+  }[];
 }

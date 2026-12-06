@@ -80,6 +80,9 @@ import {
   type PlayerLoad,
   staffSkill,
   staffMember,
+  staffPreferredYears,
+  staffSalaryDemand,
+  staffAcceptsExtension,
   licenceOf,
   licenceCap,
   licenceReady,
@@ -135,9 +138,11 @@ import {
   type TeamNeeds,
 } from '@basketbam/engine';
 import type { RefusalReason } from '@basketbam/engine';
+import { pressAfterDay, pressAnswerAction, pressQuery, pressSkipAction, type PressConference } from './press.js';
 import { ensureLocker, lockerAfterDay, lockerChoiceAction, lockerQuery } from './locker.js';
 import { fameQuery, hireLegendAction, legendNightAction, retireJerseyAction } from './fame.js';
 import type {
+  PressDto,
   LockerDto,
   FameDto,
   OpponentReportDto,
@@ -195,6 +200,7 @@ import type {
   StaffDto,
   TrainingDto,
   StaffMarketDto,
+  StaffExtensionDto,
   TrainingAdvice,
   HumanOfferDto,
   LoanDto,
@@ -374,6 +380,8 @@ export interface ManagerState {
   offerLog?: OfferLogEntry[];
   /** Players whose ending contract the person chose not to renew. */
   letGo?: string[];
+  /** Press conference before the next game (open until the next game day). */
+  press?: PressConference;
 }
 
 /** A player the scout follows, with what he looked like on the first day. */
@@ -668,6 +676,8 @@ export class GameWorld {
     }
     // Locker rooms of people's clubs move every game day.
     if (played) for (const c of sessions) fresh.get(c.teamId)!.push(...lockerAfterDay(this, c, myGame.get(c.teamId)?.won ?? null));
+    // Journalists call a press conference before big games.
+    if (played) for (const c of sessions) fresh.get(c.teamId)!.push(...pressAfterDay(this, c, this.rng()));
     for (const [id, r] of retraining) {
       const p = this.findPlayer(id)?.p;
       const m = s.managers[r.teamId];
@@ -1352,6 +1362,7 @@ export class ClubSession {
         return rt && rt.season === lg.season ? this.roundTeamDto(lg, rt) : null;
       })(),
       squadWarnings: lg.phase === 'offseason' ? [] : this.squadWarnings(),
+      press: this.m.press && (!this.m.press.done || this.m.press.doneDay === this.g.save.day) ? this.press() : null,
       locker: team.locker ? { mood: Math.round(team.locker.mood), event: this.locker().event, complaining: team.locker.complaining.length } : null,
     };
   }
@@ -1447,6 +1458,9 @@ export class ClubSession {
       // One entry for all ending contracts that still wait for a decision (page Team > Contracts).
       const open = this.endingContracts().filter((p) => !this.decidedContract(p));
       if (open.length) out.push({ kind: 'contracts', id: 'contracts', playerId: open[0]!.id, playerName: fullName(open[0]!), count: open.length });
+      // Staff whose last season this is: they leave in the off-season unless extended.
+      const staff = this.endingStaff();
+      if (staff.length) out.push({ kind: 'staffContracts', id: 'staffContracts', playerId: staff[0]!.id, playerName: `${staff[0]!.firstName} ${staff[0]!.lastName}`, count: staff.length });
     }
     for (const p of academyOf(lg, this.m.teamId)) {
       if (p.age >= 18 && p.ovr >= 42) out.push({ kind: 'academy', id: `a${p.id}`, playerId: p.id, playerName: fullName(p), age: Math.floor(p.age) });
@@ -2635,6 +2649,41 @@ export class ClubSession {
     return { ok: true };
   }
 
+  /** My staff in the last season of their deal (they leave in the off-season). */
+  private endingStaff(): StaffMember[] {
+    return this.myStaff().filter((s) => s.contractYears <= 1);
+  }
+
+  /** What a staff member wants to stay. */
+  staffExtension(staffId: string): StaffExtensionDto | null {
+    const s = this.myLeague.staff?.[staffId];
+    if (!s || s.teamId !== this.m.teamId) return null;
+    return {
+      id: s.id,
+      name: `${s.firstName} ${s.lastName}`,
+      role: s.role,
+      age: Math.floor(s.age),
+      skill: s.skill,
+      currentSalary: s.salary,
+      yearsLeft: s.contractYears,
+      salaryDemand: staffSalaryDemand(s),
+      preferredYears: staffPreferredYears(s),
+    };
+  }
+
+  /** New contract for a staff member (replaces the years left). */
+  extendStaff(staffId: string, salary: number, years: number): ActionResult {
+    const s = this.myLeague.staff?.[staffId];
+    if (!s || s.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
+    const y = Math.max(1, Math.min(4, Math.round(years)));
+    if (!(salary > 0)) return { ok: false, reason: 'staffRefused' };
+    if (!staffAcceptsExtension(s, salary, y)) return { ok: false, reason: 'staffRefused' };
+    s.salary = Math.round(salary / 1000) * 1000;
+    s.contractYears = y;
+    this.addNews('staffExtended', { name: `${s.firstName} ${s.lastName}`, years: y });
+    return { ok: true };
+  }
+
   fireStaff(staffId: string): ActionResult {
     const lg = this.myLeague;
     const s = lg.staff?.[staffId];
@@ -3475,6 +3524,20 @@ export class ClubSession {
     return lockerChoiceAction(this.g, this, eventId, choice);
   }
 
+  // ---------- press conferences ----------
+
+  press(): PressDto | null {
+    return pressQuery(this.g, this);
+  }
+
+  pressAnswer(questionId: number, tone: string): ActionResult {
+    return pressAnswerAction(this.g, this, questionId, tone);
+  }
+
+  pressSkip(): ActionResult {
+    return pressSkipAction(this);
+  }
+
   // ---------- hall of fame ----------
 
   fame(): FameDto {
@@ -3574,6 +3637,7 @@ export const QUERY_METHODS = [
   'club',
   'training',
   'staffMarket',
+  'staffExtension',
   'loans',
   'loanReport',
   'loanListings',
@@ -3587,6 +3651,7 @@ export const QUERY_METHODS = [
   'negotiations',
   'fame',
   'locker',
+  'press',
   'contracts',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
@@ -3615,6 +3680,7 @@ export const ACTION_METHODS = [
   'applyAdvice',
   'staffCourse',
   'staffLicence',
+  'extendStaff',
   'setMentor',
   'retrainPosition',
   'trainingCamp',
@@ -3628,6 +3694,8 @@ export const ACTION_METHODS = [
   'legendNight',
   'hireLegend',
   'lockerChoice',
+  'pressAnswer',
+  'pressSkip',
   'setLetGo',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
