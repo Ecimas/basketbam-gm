@@ -367,3 +367,10 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .dp-sum { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; }
 .dp-pos { width: 26px; flex: none; font-weight: 700; color: var(--accent); }
 .dp-min > .grow { flex: 1; }
+
+/* Tab header: title + section switch stay on top while scrolling. */
+.tabhead { position: sticky; top: 0; z-index: 5; }
+.tabhead .topbar { position: static; }
+.secbar { background: var(--bg); padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.secbar .seg { max-width: 692px; margin: 0 auto; }
+.secbar .seg button { min-height: 36px; padding: 0 4px; }

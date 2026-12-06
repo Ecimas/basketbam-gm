@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { I18nContext, initialLang, makeI18n, type Key, type Lang } from './i18n';
 import { createGameApi, type GameApi } from './game/client';
 import { ONLINE, ServerError, createRemoteApi, getAuth, type Account } from './game/online';
-import { AppContext, type AppCtx, type Overlay, type Tab } from './ui/app-context';
+import { AppContext, EmbeddedContext, PAGE_HOME, SECTIONS, type AppCtx, type Overlay, type Section, type Tab } from './ui/app-context';
 import { Icons } from './ui/icons';
 import { Welcome } from './screens/Welcome';
 import { LoginScreen } from './screens/Login';
@@ -27,11 +27,13 @@ import { PlayerTrainingSheet, StaffSheet, TrainingScreen } from './screens/Train
 
 const TABS: { id: Tab; key: Key; icon: keyof typeof Icons }[] = [
   { id: 'overview', key: 'tab.overview', icon: 'home' },
-  { id: 'roster', key: 'tab.roster', icon: 'roster' },
+  { id: 'team', key: 'tab.team', icon: 'roster' },
   { id: 'market', key: 'tab.market', icon: 'market' },
   { id: 'league', key: 'tab.league', icon: 'league' },
-  { id: 'more', key: 'tab.more', icon: 'more' },
+  { id: 'club', key: 'tab.club', icon: 'club' },
 ];
+
+const FIRST: Record<Tab, Section | null> = { overview: null, team: 'roster', market: 'search', league: 'table', club: 'club' };
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(initialLang);
@@ -51,6 +53,7 @@ export function App() {
   }, [account]);
   const [hasGame, setHasGame] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
+  const [sections, setSections] = useState<Record<Tab, Section | null>>(FIRST);
   const [overlays, setOverlays] = useState<Overlay[]>([]);
   const [version, setVersion] = useState(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -121,15 +124,26 @@ export function App() {
       refresh: () => setVersion((v) => v + 1),
       toast,
       open: (o) => {
+        const home = o.kind === 'page' ? PAGE_HOME[o.page] : undefined;
+        if (home) {
+          // This page now lives inside a tab: switch there instead of stacking it on top.
+          const n = overlays.length;
+          if (n > 0) history.go(-n);
+          setTab(home[0]);
+          setSections((s) => ({ ...s, [home[0]]: home[1] }));
+          window.scrollTo(0, 0);
+          return;
+        }
         history.pushState({ overlay: true }, '');
         setOverlays((s) => [...s, o]);
       },
       close: () => history.back(),
-      goTab: (t) => {
+      goTab: (t, section) => {
         // Drop any open overlays from history, then switch.
         const n = overlays.length;
         if (n > 0) history.go(-n);
         setTab(t);
+        if (section) setSections((s) => ({ ...s, [t]: section }));
         window.scrollTo(0, 0);
       },
       act: async (fn) => {
@@ -164,6 +178,7 @@ export function App() {
         onStarted={() => {
           setHasGame(true);
           setTab('overview');
+          setSections(FIRST);
           setVersion((v) => v + 1);
         }}
       />
@@ -185,24 +200,64 @@ export function App() {
               ) : top?.kind === 'report' ? (
                 <ReportScreen key={top.id} id={top.id} />
               ) : top?.kind === 'page' ? (
-                top.page === 'club' ? <ClubScreen /> : top.page === 'training' ? <TrainingScreen /> : top.page === 'youth' ? <YouthPage /> : top.page === 'opponent' ? <OpponentPage /> : top.page === 'scout' ? <ScoutPage /> : top.page === 'honours' ? <HonoursPage /> : top.page === 'depth' ? <DepthPage /> : <SchedulePage />
+                <DepthPage />
               ) : tab === 'overview' ? (
                 <OverviewScreen />
-              ) : tab === 'roster' ? (
-                <RosterScreen />
-              ) : tab === 'market' ? (
-                <MarketScreen />
-              ) : tab === 'league' ? (
-                <LeagueScreen />
               ) : (
-                <MoreScreen
-                  lang={lang}
-                  setLang={setLang}
-                  onReset={() => {
-                    setHasGame(false);
-                    setOverlays([]);
-                  }}
-                />
+                <>
+                  <div className="tabhead">
+                  <header className="topbar">
+                    <div className="grow">
+                      <div className="title">{i18n.t(`tab.${tab}` as Key)}</div>
+                    </div>
+                  </header>
+                  <div className="secbar">
+                    <div className="seg" role="tablist">
+                      {SECTIONS[tab].map((sec) => (
+                        <button
+                          key={sec}
+                          role="tab"
+                          aria-pressed={sections[tab] === sec}
+                          aria-selected={sections[tab] === sec}
+                          onClick={() => {
+                            setSections((s) => ({ ...s, [tab]: sec }));
+                            window.scrollTo(0, 0);
+                          }}
+                        >
+                          {i18n.t(`sec.${sec}` as Key)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  </div>
+                  <EmbeddedContext.Provider value={true}>
+                    {(() => {
+                      switch (sections[tab]) {
+                        case 'roster': return <RosterScreen />;
+                        case 'plan': return <OpponentPage />;
+                        case 'training': return <TrainingScreen />;
+                        case 'youth': return <YouthPage />;
+                        case 'search': return <MarketScreen />;
+                        case 'scout': return <ScoutPage />;
+                        case 'table': return <LeagueScreen />;
+                        case 'games': return <SchedulePage />;
+                        case 'honours': return <HonoursPage />;
+                        case 'club': return <ClubScreen />;
+                        default:
+                          return (
+                            <MoreScreen
+                              lang={lang}
+                              setLang={setLang}
+                              onReset={() => {
+                                setHasGame(false);
+                                setOverlays([]);
+                              }}
+                            />
+                          );
+                      }
+                    })()}
+                  </EmbeddedContext.Provider>
+                </>
               )}
             </div>
             <nav className="tabbar" aria-label={i18n.lang === 'lt' ? 'Pagrindinis meniu' : 'Main menu'}>

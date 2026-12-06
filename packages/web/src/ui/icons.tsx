@@ -35,6 +35,12 @@ export const Icons = {
       <circle cx="19" cy="12" r="1.6" />
     </svg>
   ),
+  club: () => (
+    <svg {...base}>
+      <path d="M3 10l9-5 9 5" />
+      <path d="M5 10v9h14v-9M9 19v-5h6v5" />
+    </svg>
+  ),
   back: () => (
     <svg {...base} strokeWidth={2.2}>
       <path d="M15 5l-7 7 7 7" />
