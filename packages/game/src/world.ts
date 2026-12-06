@@ -60,6 +60,9 @@ import {
   dealGain,
   withMarketView,
   setGameObserver,
+  setMatchOverride,
+  finishMatch,
+  type MatchCommand,
   sponsorOffers,
   academyUpkeep,
   academyUpgradeCost,
@@ -148,10 +151,15 @@ import {
   type TeamNeeds,
 } from '@basketbam/engine';
 import type { RefusalReason } from '@basketbam/engine';
+import { LIVE_STEP_MS, addLiveOrder, liveDayEndsAt, liveDayOver, livePlayers, liveResult, liveStarters, planLiveDay, replayLive, stepCount, stepsAt, onCourtIds as liveOn, playerCondition, type LiveDaySave } from './live.js';
 import { pressAfterDay, pressAnswerAction, pressQuery, pressSkipAction, type PressConference } from './press.js';
 import { ensureLocker, lockerAfterDay, lockerChoiceAction, lockerQuery } from './locker.js';
 import { fameQuery, hireLegendAction, legendNightAction, retireJerseyAction } from './fame.js';
 import type {
+  LiveBrief,
+  LiveGameDto,
+  LiveBenchDto,
+  LiveOrderDto,
   PressDto,
   LockerDto,
   FameDto,
@@ -440,6 +448,8 @@ export interface WorldSave {
   trainingV2?: boolean;
   /** Playoffs in every division, the playoff champion goes up (switched on at the start of a season). */
   allPlayoffs?: boolean;
+  /** Today's games of people's clubs being played live (the game day runs when they are over). */
+  live?: LiveDaySave;
 }
 
 export interface Branding {
@@ -566,6 +576,48 @@ export class GameWorld {
     return freed;
   }
 
+  /** The clock live games run on (the server sets its own). */
+  clock: () => number = Date.now;
+  /** Real time per live possession (shorter for test servers). */
+  liveStepMs = LIVE_STEP_MS;
+
+  /**
+   * A game day is due: freeze the games of people's clubs and start them live.
+   * Returns false when none of them plays today (then run playDay at once).
+   */
+  startLive(at: number): boolean {
+    if (this.save.live) return true;
+    const plan = planLiveDay(this.world, new Set(Object.keys(this.save.managers)), at, this.save.day, this.liveStepMs);
+    if (!plan) return false;
+    this.save.live = plan;
+    return true;
+  }
+
+  get liveDay(): LiveDaySave | null {
+    return this.save.live ?? null;
+  }
+
+  /** Every live game has been played out (time to run the game day). */
+  liveOver(now: number): boolean {
+    return !!this.save.live && liveDayOver(this.save.live, now);
+  }
+
+  liveEndsAt(): number | null {
+    return this.save.live ? liveDayEndsAt(this.save.live) : null;
+  }
+
+  /** A manager's order during their live game (`at` = when it was given). */
+  liveCommand(teamId: string, gameId: string, cmd: MatchCommand, at: number): ActionResult {
+    const day = this.save.live;
+    const g = day?.games.find((x) => x.gameId === gameId);
+    if (!day || !g) return { ok: false, reason: 'noLiveGame' };
+    const side = g.homeId === teamId ? 0 : g.awayId === teamId ? 1 : null;
+    if (side === null) return { ok: false, reason: 'notYourGame' };
+    if (!isMatchCommand(cmd)) return { ok: false, reason: 'badOrder' };
+    const err = addLiveOrder(day, g, side, cmd, at);
+    return err ? { ok: false, reason: err } : { ok: true };
+  }
+
   session(teamId: string): ClubSession {
     const m = this.save.managers[teamId];
     if (!m) throw new Error('not a managed club');
@@ -635,12 +687,23 @@ export class GameWorld {
         if (managed.has(pg.game.homeId) || managed.has(pg.game.awayId)) this.storeReport(lg, pg, extra);
       },
     });
+    // Games played live today: take their results (with the managers' orders) as they were watched.
+    const live = s.live;
+    if (live) {
+      const byId = new Map(live.games.map((g) => [g.gameId, g]));
+      setMatchOverride((game) => {
+        const lg = byId.get(game.id);
+        return lg && lg.homeId === game.homeId && lg.awayId === game.awayId ? liveResult(lg) : null;
+      });
+    }
     let played: boolean;
     try {
       played = playWorldDay(world);
     } finally {
       setGameObserver(null);
+      setMatchOverride(null);
     }
+    delete s.live;
     let seasonEnded = false;
     if (played) {
       for (const c of sessions) {
@@ -1453,6 +1516,138 @@ export class ClubSession {
       squadWarnings: lg.phase === 'offseason' ? [] : this.squadWarnings(),
       press: this.m.press && (!this.m.press.done || this.m.press.doneDay === this.g.save.day) ? this.press() : null,
       locker: team.locker ? { mood: Math.round(team.locker.mood), event: this.locker().event, complaining: team.locker.complaining.length } : null,
+      live: this.liveBrief(),
+    };
+  }
+
+  // ---------- live games ----------
+
+  private liveOf(gameId?: string) {
+    const day = this.g.liveDay;
+    if (!day) return null;
+    const me = this.m.teamId;
+    const g = gameId ? day.games.find((x) => x.gameId === gameId) : day.games.find((x) => x.homeId === me || x.awayId === me);
+    if (!g) return null;
+    const steps = stepsAt(day, this.g.clock());
+    return { day, g, steps, m: replayLive(g, steps) };
+  }
+
+  /** Period (1-based) and clock to show: between periods it shows the end of the last one. */
+  private liveClock(m: { period: number; clock: number; periodStarting: boolean; finished: boolean }): { period: number; clock: number } {
+    if (m.finished || (m.periodStarting && m.period > 0)) return { period: m.period, clock: 0 };
+    return { period: m.period + 1, clock: Math.round(m.clock) };
+  }
+
+  private liveRef(id: string): TeamRef {
+    const t = this.g.findTeam(id);
+    return t ? this.teamRef(t) : { id, name: '?', abbrev: '?', colors: ['#888', '#fff'], isMine: false };
+  }
+
+  liveBrief(): LiveBrief | null {
+    const x = this.liveOf();
+    if (!x) return null;
+    return { gameId: x.g.gameId, home: this.liveRef(x.g.homeId), away: this.liveRef(x.g.awayId), score: [x.m.score[0], x.m.score[1]], ...this.liveClock(x.m), finished: x.m.finished };
+  }
+
+  /** A game being played live (mine when no id is given), everything so far. */
+  liveGame(gameId?: string): LiveGameDto | null {
+    const x = this.liveOf(gameId);
+    if (!x) return null;
+    const { day, g, steps, m } = x;
+    const players = livePlayers(g);
+    const starters = liveStarters(g);
+    const nameOf = (id: string) => {
+      const p = players.get(id);
+      return p ? `${p.firstName[0] ?? ''}. ${p.lastName}` : '?';
+    };
+    const res = finishMatch(m);
+    const onCourt: [string[], string[]] = [liveOn(m, 0), liveOn(m, 1)];
+    const box = ([0, 1] as const).map((side) =>
+      Object.entries(res.box[side])
+        .filter(([pid, l]) => l.min > 0 || onCourt[side].includes(pid))
+        .map(([pid, l]): BoxLine => {
+          const p = players.get(pid);
+          return {
+            playerId: pid,
+            name: p ? `${p.firstName} ${p.lastName}` : '?',
+            position: p?.position ?? '',
+            starter: starters[side].includes(pid),
+            min: Math.round(l.min),
+            pts: l.pts,
+            reb: l.orb + l.drb,
+            ast: l.ast,
+            stl: l.stl,
+            blk: l.blk,
+            tov: l.tov,
+            pf: l.pf,
+            fgm: l.fgm,
+            fga: l.fga,
+            tpm: l.tpm,
+            tpa: l.tpa,
+            ftm: l.ftm,
+            fta: l.fta,
+            eff: efficiency(l),
+          };
+        })
+        .sort((a, b) => Number(b.starter) - Number(a.starter) || b.min - a.min),
+    ) as [BoxLine[], BoxLine[]];
+    const events: PlayEvent[] = m.events
+      .filter((e) => e.type !== 'sub' || e.playerId)
+      .map((e) => ({
+        period: e.period,
+        clock: Math.round(e.clock),
+        side: e.side,
+        type: e.type,
+        ...(e.playerId ? { player: nameOf(e.playerId), playerId: e.playerId } : {}),
+        ...(e.otherId ? { other: nameOf(e.otherId), otherId: e.otherId } : {}),
+        ...(e.shot ? { shot: e.shot } : {}),
+        score: e.score,
+      }));
+    const lg = this.g.world.divisions.find((d) => d.league.id === g.leagueId)?.league ?? this.myLeague;
+    const side = g.homeId === this.m.teamId ? 0 : g.awayId === this.m.teamId ? 1 : null;
+    let bench: LiveBenchDto | null = null;
+    if (side !== null) {
+      const s = m.sides[side];
+      const cond = new Map(playerCondition(m, side).map((c) => [c.id, c]));
+      bench = {
+        side,
+        control: s.control,
+        timeoutsLeft: s.timeoutsLeft,
+        pending: s.pending as LiveOrderDto[],
+        tactics: { ...s.tactics },
+        players: g.inputs[side].players.map((p) => {
+          const c = cond.get(p.id);
+          const l = res.box[side][p.id];
+          return { id: p.id, name: `${p.firstName} ${p.lastName}`, position: p.position, energy: Math.round((c?.energy ?? 1) * 100) / 100, fouls: c?.fouls ?? 0, onCourt: c?.onCourt ?? false, min: Math.round(l?.min ?? 0), pts: l?.pts ?? 0 };
+        }),
+      };
+    }
+    const now = this.g.clock();
+    return {
+      report: {
+        gameId: g.gameId,
+        season: lg.season,
+        round: g.round,
+        playoff: g.playoff,
+        home: this.liveRef(g.homeId),
+        away: this.liveRef(g.awayId),
+        score: [m.score[0], m.score[1]],
+        periods: res.periods,
+        overtimes: res.overtimes,
+        attendance: 0,
+        box,
+        events,
+        youth: false,
+      },
+      now: new Date(now).toISOString(),
+      stepMs: day.stepMs,
+      steps,
+      nextStepAt: new Date(day.startedAt + (steps + 1) * day.stepMs).toISOString(),
+      endsAt: new Date(day.startedAt + stepCount(g) * day.stepMs).toISOString(),
+      finished: m.finished,
+      ...this.liveClock(m),
+      onCourt,
+      bench,
     };
   }
 
@@ -4164,6 +4359,8 @@ export const QUERY_METHODS = [
   'locker',
   'press',
   'contracts',
+  'liveGame',
+  'liveBrief',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
 export const ACTION_METHODS = [
@@ -4222,6 +4419,20 @@ export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];
 
 // ---------- pure helpers ----------
+
+/** Orders come from the network: only well-formed ones get through. */
+function isMatchCommand(c: unknown): c is MatchCommand {
+  if (!c || typeof c !== 'object') return false;
+  const x = c as Record<string, unknown>;
+  if (x.type === 'timeout') return true;
+  if (x.type === 'sub') return typeof x.outId === 'string' && typeof x.inId === 'string' && x.outId !== x.inId;
+  if (x.type === 'control') return x.control === 'ai' || x.control === 'manual';
+  if (x.type === 'tactics') {
+    const t = x.tactics as Record<string, unknown> | undefined;
+    return !!t && ['slow', 'normal', 'fast'].includes(t.pace as string) && ['balanced', 'three', 'inside'].includes(t.focus as string) && (t.defense === 'man' || t.defense === 'zone');
+  }
+  return false;
+}
 
 function round1(x: number): number {
   return Math.round(x * 10) / 10;

@@ -94,6 +94,7 @@ const opts: GameServerOptions = {
   inactiveDays: Number(env.INACTIVE_DAYS ?? 14),
   nextDayAt: () => nextGameTime(Date.now(), times, tz),
   playNow: env.PLAY_NOW === '1',
+  liveStepMs: env.LIVE_STEP_MS ? Number(env.LIVE_STEP_MS) : undefined,
   log,
 };
 

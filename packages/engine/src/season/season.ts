@@ -34,7 +34,7 @@ export function teamOf(league: League, id: string): Team {
   return t;
 }
 
-function matchInput(league: League, team: Team, opp: Team): { input: MatchTeamInput; extra: Record<string, Player> | undefined } {
+export function matchInput(league: League, team: Team, opp: Team): { input: MatchTeamInput; extra: Record<string, Player> | undefined } {
   // AI clubs (and, later, inactive humans via the assistant) refresh the rotation before every game.
   if (team.controller === 'ai') {
     autoRotation(league, team);
@@ -117,12 +117,21 @@ export function playGame(league: League, game: ScheduledGame, rng: Rng, log = fa
   return pg;
 }
 
+/**
+ * Games watched live were already played step by step (with the managers' orders);
+ * the override hands back their result instead of simulating them again.
+ */
+let matchOverride: ((game: ScheduledGame) => MatchResult | null) | null = null;
+export function setMatchOverride(fn: ((game: ScheduledGame) => MatchResult | null) | null): void {
+  matchOverride = fn;
+}
+
 function playGameInner(league: League, game: ScheduledGame, rng: Rng, log: boolean): PlayedGame {
   const home = teamOf(league, game.homeId);
   const away = teamOf(league, game.awayId);
   const h = matchInput(league, home, away);
   const a = matchInput(league, away, home);
-  const result = simulateMatch(h.input, a.input, rng, { home: 0, log });
+  const result = matchOverride?.(game) ?? simulateMatch(h.input, a.input, rng, { home: 0, log });
   const trial = h.extra || a.extra ? { ...h.extra, ...a.extra } : undefined;
   const attendance = homeGameRevenue(league, home, away, game.playoff);
   game.result = { homeScore: result.score[0], awayScore: result.score[1], overtimes: result.overtimes, attendance };
@@ -300,6 +309,28 @@ function bracketOrder(n: number): number[] {
 }
 
 /** Play one playoff game day: one game in every unfinished series. */
+/** The next game of a playoff series (games 1, 3, 5 at the higher seed). */
+function playoffGameOf(league: League, s: PlayoffSeries, currentRound: number): ScheduledGame {
+  const gameNo = s.highWins + s.lowWins;
+  const highHome = gameNo % 2 === 0;
+  return {
+    id: `S${league.season}P${currentRound}${s.highSeedId}${gameNo}`,
+    round: currentRound,
+    homeId: highHome ? s.highSeedId : s.lowSeedId,
+    awayId: highHome ? s.lowSeedId : s.highSeedId,
+    playoff: true,
+    result: null,
+  };
+}
+
+/** The games this league will play on its next game day (nothing changes). */
+export function nextDayGames(league: League): ScheduledGame[] {
+  if (league.phase === 'regular') return league.schedule.filter((g) => !g.playoff && g.round === league.round && !g.result);
+  if (league.phase !== 'playoffs' || league.playoffs.length === 0) return [];
+  const currentRound = Math.max(...league.playoffs.map((s) => s.round));
+  return league.playoffs.filter((s) => s.round === currentRound && !s.winnerId).map((s) => playoffGameOf(league, s, currentRound));
+}
+
 export function playPlayoffDay(league: League): void {
   if (league.phase !== 'playoffs') throw new Error('not in playoffs');
   const rng = rngOf(league);
@@ -308,16 +339,8 @@ export function playPlayoffDay(league: League): void {
   const need = league.config.playoffWinsNeeded;
   const dayGames: PlayedGame[] = [];
   for (const s of active) {
-    const gameNo = s.highWins + s.lowWins;
-    const highHome = gameNo % 2 === 0; // games 1, 3, 5 at the higher seed
-    const g: ScheduledGame = {
-      id: `S${league.season}P${currentRound}${s.highSeedId}${gameNo}`,
-      round: currentRound,
-      homeId: highHome ? s.highSeedId : s.lowSeedId,
-      awayId: highHome ? s.lowSeedId : s.highSeedId,
-      playoff: true,
-      result: null,
-    };
+    const g = playoffGameOf(league, s, currentRound);
+    const highHome = g.homeId === s.highSeedId;
     league.schedule.push(g);
     const pg = playGame(league, g, rng);
     dayGames.push(pg);

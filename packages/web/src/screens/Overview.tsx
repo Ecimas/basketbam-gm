@@ -1,3 +1,4 @@
+import { LiveCard } from './Live';
 import { useState, type ReactNode } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
@@ -46,6 +47,10 @@ export function OverviewScreen() {
   const playDay = () =>
     act(async () => {
       const r = await api.playDay();
+      if (r.live) {
+        toast(t('live.started'));
+        return;
+      }
       const parts: string[] = [];
       if (r.myGame) parts.push(`${r.myGame.won ? t('ov.won') : t('ov.lost')} ${r.myGame.my}:${r.myGame.opp} · ${r.myGame.oppName}`);
       for (const n of r.news.slice(0, 2)) parts.push(newsText(n, i));
@@ -155,7 +160,8 @@ export function OverviewScreen() {
     <>
       <TopBar team={o.team} title={o.team.name} sub={`${division(o.division.tier, o.division.index)} · ${phaseLine(o, t)}`} right={bell} />
       <main className="content">
-        <section className="hero today">
+        {o.live && <LiveCard brief={o.live} onFinishNow={online && info?.playNow ? playDay : undefined} />}
+        {!o.live && <section className="hero today">
           {o.nextGame ? (
             <>
               <div className="today-top">
@@ -227,7 +233,7 @@ export function OverviewScreen() {
               ▶ {t('ov.playDay')}
             </button>
           )}
-        </section>
+        </section>}
         {o.press && <PressCard press={o.press} />}
 
         <Card title={items.length > 0 ? `${t('att.title')} · ${items.length}` : t('att.title')} tight>

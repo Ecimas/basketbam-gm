@@ -5,7 +5,7 @@ export { generateLeague, generatePlayer, generateYouth } from './generator.js';
 export { computeOvr, positionDistance, OVR_WEIGHTS } from './ratings.js';
 export { simulateMatch, createLiveMatch, stepMatch, queueCommand, finishMatch, onCourtIds, playerCondition, TIMEOUTS_PER_GAME } from './match/simulate.js';
 export type { MatchResult, MatchEvent, MatchEventType, MatchTeamInput, MatchOptions, MatchCommand, LiveMatch, LiveSide, StepResult, SideControl } from './match/simulate.js';
-export { playRound, playPlayoffDay, playToSeasonEnd, endSeason, setGameObserver } from './season/season.js';
+export { playRound, playPlayoffDay, playToSeasonEnd, endSeason, setGameObserver, setMatchOverride, matchInput, nextDayGames } from './season/season.js';
 export type { GameObserver, PlayedGame } from './season/season.js';
 export { runOffseason } from './season/offseason.js';
 export { YOUTH, youthSquad, youthTable, youthMinutes } from './season/youth.js';

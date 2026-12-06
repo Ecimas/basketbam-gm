@@ -22,6 +22,7 @@ import { TraineeHireSheet, TraineeSheet } from './screens/StaffAcademy';
 import { StaffDealSheet, StaffExchangeSheet } from './screens/StaffMarket';
 import { TacticsSheet } from './screens/TacticsSheet';
 import { StarterSheet } from './screens/StarterSheet';
+import { LiveScreen } from './screens/Live';
 import { ReportScreen, SchedulePage } from './screens/Matches';
 import { ClubScreen } from './screens/Club';
 import { YouthPage } from './screens/Youth';
@@ -211,7 +212,7 @@ export function App() {
       />
     );
 
-  const top = overlays.filter((o) => o.kind === 'player' || o.kind === 'report' || o.kind === 'page' || o.kind === 'scoutReport' || o.kind === 'loan').at(-1);
+  const top = overlays.filter((o) => o.kind === 'player' || o.kind === 'report' || o.kind === 'live' || o.kind === 'page' || o.kind === 'scoutReport' || o.kind === 'loan').at(-1);
   const sheet = overlays.at(-1);
 
   return (
@@ -228,6 +229,8 @@ export function App() {
                 <ScoutReportPage key={top.playerId} playerId={top.playerId} />
               ) : top?.kind === 'report' ? (
                 <ReportScreen key={top.id} id={top.id} />
+              ) : top?.kind === 'live' ? (
+                <LiveScreen key={top.id} id={top.id} />
               ) : top?.kind === 'page' ? (
                 top.page === 'locker' ? <LockerPage /> : <DepthPage />
               ) : tab === 'overview' ? (

@@ -137,6 +137,10 @@ describe('play now (testing)', () => {
     const free = (await s.call('ana', 'starterClubs', [])) as { id: string }[];
     await s.call('ana', 'startGame', [free[0]!.id, brand('Vilkai')]);
     const day = s.info().day;
+    // The first press starts the day live, the second plays the rest at once.
+    const started = (await s.call('ana', 'playDay', [])) as { played: boolean; live?: boolean };
+    expect(started.live).toBe(true);
+    expect(s.info().day).toBe(day);
     const r = (await s.call('ana', 'playDay', [])) as { played: boolean; news: unknown[] };
     expect(r.played).toBe(true);
     expect(Array.isArray(r.news)).toBe(true);
@@ -155,6 +159,52 @@ describe('scheduled game days', () => {
     const [a, b] = await Promise.all([s.playDueDay(slot), s.playDueDay(slot)]);
     expect([a.skipped, b.skipped].sort()).toEqual([false, true]);
     expect(s.world.save.day).toBe(1);
+  }, 60_000);
+});
+
+describe('live game days', () => {
+  it('starts people’s games live, takes orders, and plays the day when they are over', async () => {
+    let now = Date.UTC(2026, 11, 5, 9);
+    const store = new MemoryStore();
+    const s = await GameServer.start(store, { ...opts, now: () => now });
+    const free = (await s.call('ana', 'starterClubs', [])) as { id: string }[];
+    await s.call('ana', 'startGame', [free[0]!.id, brand('Vilkai')]);
+    now = Date.UTC(2026, 11, 5, 10, 0, 5);
+    const slot = Date.UTC(2026, 11, 5, 10);
+    const started = await s.playDueDay(slot);
+    expect(started.live).toBe(true);
+    expect(s.world.save.day).toBe(0);
+    // Asking again does not start it twice.
+    expect((await s.playDueDay(slot)).skipped).toBe(true);
+
+    now += 40 * 8000;
+    type Live = { report: { gameId: string; score: [number, number] }; steps: number; bench: { side: 0 | 1; players: { id: string; onCourt: boolean }[] } | null; onCourt: [string[], string[]] };
+    const live = (await s.call('ana', 'liveGame', [])) as Live;
+    expect(live.steps).toBe(40);
+    const side = live.bench!.side;
+    const inn = live.bench!.players.find((p) => !p.onCourt)!.id;
+    expect(await s.call('ana', 'liveCommand', [live.report.gameId, { type: 'control', control: 'manual' }])).toEqual({ ok: true });
+    expect(await s.call('ana', 'liveCommand', [live.report.gameId, { type: 'sub', outId: live.onCourt[side][1], inId: inn }])).toEqual({ ok: true });
+
+    // A restart in the middle replays the same game with the same orders.
+    now += 10 * 8000;
+    const before = (await s.call('ana', 'liveGame', [])) as Live;
+    const s2 = await GameServer.start(store, { ...opts, now: () => now });
+    const after = (await s2.call('ana', 'liveGame', [])) as Live;
+    expect(after.report.score).toEqual(before.report.score);
+    expect(after.onCourt[side]).toContain(inn);
+
+    // After the end, the next request runs the game day with the watched result.
+    now = s2.world.liveEndsAt()! + 1000;
+    const end = (await s2.call('ana', 'overview', [])) as Overview;
+    expect(end.live).toBeNull();
+    expect(s2.world.save.day).toBe(1);
+    const rep = (await s2.call('ana', 'gameReport', [live.report.gameId])) as { score: [number, number] };
+    const final = s2.world.save.reports![live.report.gameId]!;
+    expect(rep.score).toEqual(final.score);
+    // The evening slot starts the next live day.
+    now = Date.UTC(2026, 11, 5, 18, 0, 5);
+    expect((await s2.playDueDay(Date.UTC(2026, 11, 5, 18))).live).toBe(true);
   }, 60_000);
 });
 
