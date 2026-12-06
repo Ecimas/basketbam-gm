@@ -127,3 +127,5 @@ export { FAME, GAME_RECORDS, SEASON_RECORDS, TEAM_RECORDS, fameOf, legendLevel, 
 export type { ClubFame, Alumnus, Trophy, TrophyKind, RetiredJersey, RecordEntry, RecordKey, Records } from './season/fame.js';
 export { LOCKER, LOCKER_CHOICES, newLocker, lockerDay, lockerBonds, applyChoice, moodTarget, leadersOf, pairKey } from './season/locker.js';
 export type { LockerRoom, LockerEvent, LockerEventKind, LockerChoice, LockerLogEntry, Bond, BondParts } from './season/locker.js';
+export { COUNTRIES, nationalityOf, countryName } from './nationality.js';
+export type { CountryCode, Country, FlagSpec } from './nationality.js';

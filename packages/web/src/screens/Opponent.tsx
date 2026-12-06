@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Face } from '../ui/Face';
 import type { Tactics } from '@basketbam/engine';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Crest, Loading, Pill, Sheet, TopBar } from '../ui/components';
 import type { DefendFocusDto, GamePlanDto, MatchupAdviceDto, OpponentReportDto, PlanPlayerDto, ScoutAreaDto } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 /**
  * Opponent scouting and the game plan, built for a phone:
@@ -278,7 +280,7 @@ function ScoutTab({ r }: { r: OpponentReportDto }) {
             </div>
             <div className="grow" style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600 }}>
-                {l.name} {l.injured && <Pill tone="bad">{t('tag.injured')}</Pill>}
+                <FlagName id={l.id} name={l.name} /> {l.injured && <Pill tone="bad">{t('tag.injured')}</Pill>}
               </div>
               <div className="small muted">
                 {t('op.age', { n: l.age })}
@@ -330,7 +332,7 @@ interface Tok {
   tone?: Fit | null;
 }
 
-function PlanCourt({ toks, side, onTap }: { toks: Tok[]; side: 'mine' | 'theirs'; onTap: (id: string) => void }) {
+function PlanCourt({ toks, side, onTap, colors }: { toks: Tok[]; side: 'mine' | 'theirs'; onTap: (id: string) => void; colors?: [string, string] }) {
   const { t } = useI18n();
   return (
     <div className={`court op-court ${side}`} role="group" aria-label={t(side === 'mine' ? 'op2.courtMine' : 'op2.courtTheirs')}>
@@ -347,8 +349,9 @@ function PlanCourt({ toks, side, onTap }: { toks: Tok[]; side: 'mine' | 'theirs'
         const s = SPOT[SLOTS[i]!];
         return (
           <button key={k.p.id} className="tok" style={{ left: `${s.x}%`, top: `${s.y}%` }} onClick={() => onTap(k.p.id)}>
-            <span className="dot">
-              <b style={{ fontSize: 15 }}>{k.p.position}</b>
+            <span className="dot has-face">
+              <Face id={k.p.id} name={k.p.name} age={k.p.age} colors={colors} size={46} />
+              <b className="ovb num">{k.p.position}</b>
               {k.badge && <span className="op-badge">{k.badge}</span>}
             </span>
             <span className="nm">{lastName(k.p.name)}</span>
@@ -390,7 +393,7 @@ function DefenseTab({ r, plan, setPlan, openGuard }: { r: OpponentReportDto; pla
         <p className="small muted" style={{ margin: '0 0 10px' }}>
           {t('op2.guardHint')}
         </p>
-        <PlanCourt toks={toks} side="theirs" onTap={openGuard} />
+        <PlanCourt toks={toks} side="theirs" onTap={openGuard} colors={r.opponent.colors} />
         <div className="small op-legend">
           <span>★ {t('op2.legendSug')}</span>
           <span>🎯 {t('op2.legendStop')}</span>
@@ -420,7 +423,7 @@ function DefenseTab({ r, plan, setPlan, openGuard }: { r: OpponentReportDto; pla
                   {p.position}
                 </div>
                 <div className="grow" style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 600 }}>{p.name}</div>
+                  <div style={{ fontWeight: 600 }}><FlagName id={p.id} name={p.name} /></div>
                   <div className="small muted">
                     <StatLine p={p} />
                   </div>
@@ -481,7 +484,7 @@ function GuardSheet({ r, plan, setPlan, oppId, onClose }: { r: OpponentReportDto
         <div>
           <div className="small muted">{t('op2.opponentPlayer')}</div>
           <div className="num" style={{ fontSize: 22, fontWeight: 700 }}>
-            {o.position} {o.name}
+            {o.position} <FlagName id={o.id} name={o.name} />
           </div>
           <div className="small muted">
             {o.heightCm} cm · <StatLine p={o} />
@@ -541,7 +544,7 @@ function GuardSheet({ r, plan, setPlan, oppId, onClose }: { r: OpponentReportDto
               </div>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <b>{p.name}</b>
+                  <b><FlagName id={p.id} name={p.name} /></b>
                   {fit && (
                     <span className="op-fit" style={{ color: FIT_COLOR[fit], borderColor: FIT_COLOR[fit] }}>
                       {t(`op2.fit.${fit}`)}
@@ -607,7 +610,7 @@ function OffenseTab({ r, plan, openRole, openAttack }: { r: OpponentReportDto; p
         <p className="small muted" style={{ margin: '0 0 10px' }}>
           {t('op2.roleHint')}
         </p>
-        <PlanCourt toks={toks} side="mine" onTap={openRole} />
+        <PlanCourt toks={toks} side="mine" onTap={openRole} colors={r.myTeam?.colors} />
         <div className="small op-legend">
           <span>★ {t('op2.legendFocus')}</span>
           <span>⏱ {t('op2.legendClutch')}</span>
@@ -640,7 +643,7 @@ function OffenseTab({ r, plan, openRole, openAttack }: { r: OpponentReportDto; p
               </div>
               <div className="grow" style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 600 }}>
-                  {p.name} {plan.focusPlayerId === p.id ? '★' : ''}
+                  <FlagName id={p.id} name={p.name} /> {plan.focusPlayerId === p.id ? '★' : ''}
                   {plan.clutchPlayerId === p.id ? '⏱' : ''}
                 </div>
                 <div className="small muted">
@@ -673,7 +676,7 @@ function RoleSheet({ r, plan, setPlan, myId, onClose }: { r: OpponentReportDto; 
         <div>
           <div className="small muted">{t('op2.ourPlayer')}</div>
           <div className="num" style={{ fontSize: 22, fontWeight: 700 }}>
-            {p.position} {p.name}
+            {p.position} <FlagName id={p.id} name={p.name} />
           </div>
           <div className="small muted">
             <StatLine p={p} />
@@ -773,7 +776,7 @@ function AttackSheet({ r, plan, setPlan, onClose }: { r: OpponentReportDto; plan
             </div>
             <div className="grow" style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600 }}>
-                {p.name}
+                <FlagName id={p.id} name={p.name} />
                 {sug === p.id && <span className="op-star"> ★ {t('op2.suggested')}</span>}
               </div>
               <div className="op-skills compact">

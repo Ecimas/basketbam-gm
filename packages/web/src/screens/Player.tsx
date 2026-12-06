@@ -1,10 +1,13 @@
 import { useState } from 'react';
+import { Face } from '../ui/Face';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, Sheet, TopBar, ValueDelta } from '../ui/components';
 import { AdviceBox, Delta } from './Training';
 import { SLOTS } from '../ui/RosterLine';
 import { PlayerReportView } from '../ui/PlayerReport';
+import { Flag } from '../ui/Flag';
+import { COUNTRIES, nationalityOf } from '@basketbam/engine';
 
 function barColor(v: number): string {
   if (v >= 65) return 'var(--green)';
@@ -13,7 +16,7 @@ function barColor(v: number): string {
 }
 
 export function PlayerScreen({ id }: { id: string }) {
-  const { t, money, num } = useI18n();
+  const { t, money, num, lang } = useI18n();
   const { api, act, close, open, toast } = useApp();
   const p = useData((a) => a.player(id), [id]);
   const [confirmRelease, setConfirmRelease] = useState(false);
@@ -179,11 +182,15 @@ export function PlayerScreen({ id }: { id: string }) {
         <section className="card full pl-hero" style={{ ['--club' as string]: p.team?.colors[0] ?? 'var(--accent)' }}>
           <div className="pl-hero-top">
             <div className="pl-av" aria-hidden="true">
-              {p.initials}
+              <Face id={p.id} name={p.name} age={p.age} colors={p.team?.colors} size={72} />
               {p.isCaptain && <span className="cap">C</span>}
             </div>
             <div className="grow" style={{ minWidth: 0 }}>
               <div className="pl-pos">{t(`ro.posName.${p.position}` as Key)}</div>
+              <div className="pl-country">
+                <Flag id={p.id} name={p.name} size={20} />
+                {COUNTRIES[nationalityOf(p.id, p.name)][lang]}
+              </div>
               <div className="small muted">
                 {p.position} · {t('pl.age', { n: p.age })} · {p.heightCm} cm
               </div>

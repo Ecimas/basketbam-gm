@@ -1175,6 +1175,7 @@ export interface GamePlanDto {
 export interface PlanPlayerDto {
   id: string;
   name: string;
+  age: number;
   position: Position;
   ovr: number;
   three: number;
@@ -1229,6 +1230,8 @@ export interface ScoutAreaDto {
 
 export interface OpponentReportDto {
   opponent: TeamRef;
+  /** The person's own club (for jersey colours). */
+  myTeam?: TeamRef;
   home: boolean;
   round: number;
   playoff: boolean;
