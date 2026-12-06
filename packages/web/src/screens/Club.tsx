@@ -3,6 +3,7 @@ import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Stepper, TopBar } from '../ui/components';
 import type { ActionResult, SponsorDto } from '../game/dto';
+import { ArenaArt } from '../ui/Arena';
 
 function useRun() {
   const { t } = useI18n();
@@ -100,6 +101,13 @@ export function ClubScreen() {
     <>
       <TopBar team={c.team} title={t('club.title')} sub={c.team.name} onBack={close} />
       <main className="content">
+        <section className="card full arena-card">
+          <ArenaArt capacity={c.arenaCapacity} fill={c.avgAttendance > 0 ? c.avgAttendance / c.arenaCapacity : 0.55} board={c.avgAttendance > 0 ? undefined : '0:0'} team={c.team} />
+          <div className="arena-cap">
+            <b>🏟️ {num(c.arenaCapacity)}</b>
+            <span>{c.avgAttendance > 0 ? t('club.fillPct', { n: fill }) : t('club.arenaNoGames')}</span>
+          </div>
+        </section>
         <section className="card full">
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
             <div>
