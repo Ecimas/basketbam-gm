@@ -32,13 +32,14 @@ export function OfferSheet({ playerId, fee: suggested, salary: wantSalary, years
   if (!q) return <Sheet onClose={close} label={t('of.title')}><div className="muted">{t('loading')}</div></Sheet>;
   const p = q.player;
   const isFree = q.askingFee === 0 && !q.humanOwned;
-  const canLoan = !isFree && (q.loanFee !== null || q.humanOwned);
+  const academy = q.academy;
+  const canLoan = !isFree && !academy && (q.loanFee !== null || q.humanOwned);
   const loan = kind === 'loan' && canLoan;
-  const wage = loan ? p.salary : salary;
+  const wage = loan ? p.salary : academy ? 0 : salary;
   const payrollAfter = q.payroll + wage;
   const over = payrollAfter - q.wageBudget;
   const cashAfter = q.cash - fee;
-  const blocked = (q.askingFee === null && !q.humanOwned && !loan) || q.rosterFull;
+  const blocked = (q.askingFee === null && !q.humanOwned && !loan) || (q.rosterFull && !academy);
   const pickKind = (k: 'transfer' | 'loan') => {
     setKind(k);
     setError(null);
@@ -105,7 +106,7 @@ export function OfferSheet({ playerId, fee: suggested, salary: wantSalary, years
       {q.humanOwned && <div className="panel small">{t('of.humanOwned')}</div>}
       {loan && q.loanMinutes ? <div className="panel small">{t('of.loanPromise', { n: q.loanMinutes })}</div> : null}
       {q.askingFee === null && !q.humanOwned && !loan && <div className="bad small">{t('of.notForSale')}</div>}
-      {q.rosterFull && <div className="bad small">{t('of.rosterFull')}</div>}
+      {q.rosterFull && !academy && <div className="bad small">{t('of.rosterFull')}</div>}
 
       {!isFree && (
         <div>
@@ -117,7 +118,9 @@ export function OfferSheet({ playerId, fee: suggested, salary: wantSalary, years
         </div>
       )}
 
-      {!loan && (
+      {academy && <div className="panel small">{t('of.academyDeal')}</div>}
+
+      {!loan && !academy && (
       <>
       <div>
         <div style={{ fontSize: 13, fontWeight: 600 }}>{t('of.salary')}</div>

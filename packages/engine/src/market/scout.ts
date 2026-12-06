@@ -199,7 +199,8 @@ export type FitReason =
   | { key: 'affordable' }
   | { key: 'producer'; eff: number }
   | { key: 'contractEnding' }
-  | { key: 'character'; trait: keyof Traits };
+  | { key: 'character'; trait: keyof Traits }
+  | { key: 'prospect'; potMid: number; core: number };
 
 export type FitConcern =
   | { key: 'overpriced'; worth: number; price: number }
@@ -211,6 +212,31 @@ export type FitConcern =
   | { key: 'notForSale' }
   | { key: 'rosterFull' };
 
+/** Will he still improve, and by about how much (the scout's view). */
+export interface ScoutOutlook {
+  kind: 'grow' | 'nearPeak' | 'peak' | 'decline';
+  /** Expected OVR gain still to come (grow / nearPeak), or yearly loss (decline). */
+  gain: number;
+  /** Seasons of growth left (grow / nearPeak). */
+  years: number;
+  /** Development speed from character, when the scout can read it. */
+  pace: 'fast' | 'slow' | null;
+}
+
+export function scoutOutlook(p: Player, est: ScoutEstimate): ScoutOutlook {
+  const ovr = Math.round(p.ovr);
+  const potMid = Math.round((est.potLo + est.potHi) / 2);
+  const work = est.traits?.find((x) => x.key === 'workEthic')?.level;
+  const pace = work === 'high' ? 'fast' : work === 'low' ? 'slow' : null;
+  const age = Math.floor(p.age);
+  if (age >= 31) return { kind: 'decline', gain: age >= 33 ? 3 : 2, years: 0, pace };
+  if (age >= 27) return { kind: 'peak', gain: 0, years: 0, pace };
+  const gain = Math.max(0, potMid - ovr);
+  // Most growth comes before 25; a little more until 27.
+  const years = Math.max(1, Math.min(27, Math.max(25, age + 1)) - age);
+  return { kind: gain >= 4 ? 'grow' : 'nearPeak', gain, years, pace };
+}
+
 export interface FitReport {
   /** 0..100: how well the player fits the team now and later. */
   fit: number;
@@ -218,6 +244,9 @@ export interface FitReport {
   reasons: FitReason[];
   concerns: FitConcern[];
   estimate: ScoutEstimate;
+  outlook: ScoutOutlook;
+  /** Another club's academy player (would join our academy). */
+  academy: boolean;
   /** What the scout would offer as a fee (null: no transfer possible). */
   suggestedFee: number | null;
 }
@@ -241,16 +270,25 @@ export function scoutFit(
   const concerns: FitConcern[] = [];
   let score = 0;
 
-  // Role in the team.
+  // Role in the team (academy players are judged on what they can become).
   const pos = p.position;
   const best = needs.bestAt[pos];
   const second = needs.secondAt[pos];
   const ovr = Math.round(p.ovr);
-  if (best === 0 || second === 0) {
+  const academy = p.status === 'academy' && p.teamId !== null;
+  const potMid = (est.potLo + est.potHi) / 2;
+  if (academy) {
+    if (potMid >= needs.coreOvr - 2) {
+      reasons.push({ key: 'prospect', potMid: Math.round(potMid), core: Math.round(needs.coreOvr) });
+      score += 20 + Math.min(15, (potMid - needs.coreOvr) * 1.5);
+    }
+  } else if (best === 0 || second === 0) {
     reasons.push({ key: 'depth', position: pos });
     score += 14;
   }
-  if (ovr >= best + 1) {
+  if (academy) {
+    // no first-team role yet
+  } else if (ovr >= best + 1) {
     reasons.push({ key: 'starter', position: pos, gain: Math.round(ovr - best) });
     score += 22 + Math.min(18, (ovr - best) * 3);
   } else if (ovr >= second + 1 && second > 0) {
@@ -307,14 +345,16 @@ export function scoutFit(
     } else reasons.push({ key: 'fairPrice' });
   }
 
-  // Wages and roster room.
+  // Wages and roster room (an academy player needs neither until promoted).
   const demand = salaryDemand(p);
-  if (demand <= needs.wageRoom) reasons.push({ key: 'affordable' });
+  if (academy) {
+    // no wage yet
+  } else if (demand <= needs.wageRoom) reasons.push({ key: 'affordable' });
   else {
     concerns.push({ key: 'wages', demand, room: Math.max(0, Math.round(needs.wageRoom)) });
     score -= 15;
   }
-  if (opts.rosterMax !== undefined && needs.rosterSize >= opts.rosterMax) concerns.push({ key: 'rosterFull' });
+  if (!academy && opts.rosterMax !== undefined && needs.rosterSize >= opts.rosterMax) concerns.push({ key: 'rosterFull' });
   if (p.contract && p.contract.yearsLeft <= 1 && askingFee !== null && askingFee > 0) reasons.push({ key: 'contractEnding' });
 
   // Character, when the scout can read it.
@@ -343,7 +383,7 @@ export function scoutFit(
   let suggestedFee: number | null = null;
   if (askingFee !== null) suggestedFee = askingFee;
   else if (opts.personOwned) suggestedFee = Math.round((est.worth * 0.9) / 5_000) * 5_000;
-  return { fit, verdict, reasons, concerns, estimate: est, suggestedFee };
+  return { fit, verdict, reasons, concerns, estimate: est, outlook: scoutOutlook(p, est), academy, suggestedFee };
 }
 
 /** How many players a scout of this skill brings back from one search (5..11). */

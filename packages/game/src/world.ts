@@ -132,6 +132,7 @@ import {
   sanitizePlan,
   REPORT_AREAS,
   SCOUT_FOLLOW_MAX,
+  isAcademyDeal,
   SCOUT_GROUPS,
   TRAIT_READ_SKILL,
   teamNeeds,
@@ -1950,6 +1951,7 @@ export class ClubSession {
       humanOwned: this.marketRow(p, lg).humanOwned,
       loanFee: this.g.aiLoanFee(p) ?? (listing ? personLoanFee(p, listing.minMinutes) : null),
       loanMinutes: listing ? listing.minMinutes : null,
+      academy: isAcademyDeal(p),
     };
   }
 
@@ -3749,6 +3751,7 @@ export class ClubSession {
       potHi: e.potHi,
       reason: (fit.reasons.find((r) => r.key !== 'affordable' && r.key !== 'fairPrice') ?? fit.reasons[0] ?? null) as ScoutCandidateDto['reason'],
       following: this.followDays(p.id) !== null,
+      academy: fit.academy,
     };
   }
 
@@ -3764,9 +3767,18 @@ export class ClubSession {
     const maxFee = f.maxFee !== null && Number.isFinite(f.maxFee) ? f.maxFee : null;
     const scored: { c: ScoutCandidateDto; key: number }[] = [];
     let looked = 0;
+    const myTier = this.divRef(this.myLeague).tier;
+    const tier = f.tier ?? 'any';
+    // Academy players: only in searches that look ahead.
+    const withAcademy = f.focus === 'academy' || f.focus === 'future' || f.focus === 'bargain';
     for (const d of this.world.divisions) {
+      if (tier === 'same' && d.tier !== myTier) continue;
+      if (tier === 'lower' && d.tier <= myTier) continue;
+      if (tier === 'higher' && d.tier >= myTier) continue;
       for (const p of Object.values(d.league.players)) {
-        if (p.teamId === me || (p.status !== 'roster' && p.status !== 'freeAgent')) continue;
+        if (p.teamId === me) continue;
+        const isAcademy = p.status === 'academy' && p.teamId !== null;
+        if (f.focus === 'academy' ? !isAcademy : !(p.status === 'roster' || p.status === 'freeAgent' || (withAcademy && isAcademy))) continue;
         if (position !== 'any' && p.position !== position) continue;
         if (p.age < minAge || p.age >= maxAge + 1) continue;
         if (f.focus === 'future' && p.age >= 24) continue;
@@ -3777,8 +3789,16 @@ export class ClubSession {
         if (c.player.askingFee === null && !c.player.humanOwned) continue;
         const price = c.player.askingFee ?? c.worth;
         if (maxFee !== null && price > maxFee) continue;
-        if (c.verdict === 'pass' && f.focus !== 'bargain') continue;
-        const key = f.focus === 'bargain' ? c.worth / Math.max(25_000, price) + c.fit / 200 : f.focus === 'future' ? c.fit + (c.potLo + c.potHi) / 2 - c.player.ovr : c.fit * 0.4 + c.player.ovr;
+        if (c.verdict === 'pass' && f.focus !== 'bargain' && f.focus !== 'academy') continue;
+        const potMid = (c.potLo + c.potHi) / 2;
+        const key =
+          f.focus === 'bargain'
+            ? c.worth / Math.max(25_000, price) + c.fit / 200
+            : f.focus === 'academy'
+              ? potMid + c.fit / 4
+              : f.focus === 'future'
+                ? c.fit + potMid - c.player.ovr
+                : c.fit * 0.4 + c.player.ovr;
         scored.push({ c, key });
       }
     }
@@ -3786,6 +3806,7 @@ export class ClubSession {
     const resultMax = scoutResultCount(info.skill);
     return {
       scout: info,
+      myTier,
       needPositions: needs.positionOrder.slice(0, 2),
       weakGroups: [...needs.weakGroups],
       results: scored.slice(0, resultMax).map((x) => x.c),
@@ -3837,6 +3858,8 @@ export class ClubSession {
       salaryDemand: row.salaryDemand,
       suggestedFee: fit.suggestedFee,
       following: fw ? { days: Math.max(0, this.g.save.day - fw.day), ovrThen: fw.ovr, valueThen: fw.value, worthThen: fw.worth } : null,
+      outlook: fit.outlook,
+      academy: fit.academy,
       followCount: this.m.scouting?.length ?? 0,
       followMax: SCOUT_FOLLOW_MAX,
       own: p.teamId === this.m.teamId,

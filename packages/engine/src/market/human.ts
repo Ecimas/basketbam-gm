@@ -80,14 +80,21 @@ export type OfferOutcome =
   | { ok: true }
   | { ok: false; reason: 'notForSale' | 'feeTooLow' | 'playerRefused' | 'cash' | 'wages' | 'rosterFull' | 'gone' };
 
+/** Buying another club's academy player: he joins the buyer's academy (no contract until promoted). */
+export function isAcademyDeal(p: Player): boolean {
+  return p.status === 'academy' && p.teamId !== null;
+}
+
 /** Checks a buyer can make before sending an offer (no randomness). */
 export function precheckOffer(league: League, buyerId: string, playerId: string, terms: OfferTerms): OfferOutcome {
   const p = league.players[playerId];
   if (!p || p.status === 'retired' || p.teamId === buyerId) return { ok: false, reason: 'gone' };
   const buyer = team(league, buyerId);
-  if (rosterOf(league, buyerId).length >= rosterCap(buyer)) return { ok: false, reason: 'rosterFull' };
+  // An academy player moves to the buyer's academy: no first-team place and no wage yet.
+  const academy = isAcademyDeal(p);
+  if (!academy && rosterOf(league, buyerId).length >= rosterCap(buyer)) return { ok: false, reason: 'rosterFull' };
   if (buyer.finances.cash < terms.fee) return { ok: false, reason: 'cash' };
-  if (wageRoom(league, buyer) < terms.salary) return { ok: false, reason: 'wages' };
+  if (!academy && wageRoom(league, buyer) < terms.salary) return { ok: false, reason: 'wages' };
   return { ok: true };
 }
 
@@ -113,10 +120,11 @@ export function resolveHumanOffer(
     if (terms.fee < asking) return { ok: false, reason: 'feeTooLow' };
   }
   const buyer = team(league, buyerId);
+  const academy = isAcademyDeal(p);
   const years = Math.max(1, Math.min(5, Math.round(terms.years)));
   // Years far from what the player wants make the offer a little less attractive.
   const yearsPenalty = 1 - Math.abs(years - preferredYears(p)) * 0.04;
-  if (!acceptsOffer(league, p, buyer, terms.salary * yearsPenalty, rng)) return { ok: false, reason: 'playerRefused' };
+  if (!academy && !acceptsOffer(league, p, buyer, terms.salary * yearsPenalty, rng)) return { ok: false, reason: 'playerRefused' };
 
   const fromTeamId = p.teamId;
   const valueAtSale = computeMarketValue(p, league);
@@ -131,7 +139,10 @@ export function resolveHumanOffer(
   }
   signToTeam(p, buyerId, terms.salary, years);
   p.marketValue = valueAtSale;
-  buyer.rotation = [...buyer.rotation.filter((id) => id !== p.id), p.id];
+  if (academy) {
+    p.status = 'academy';
+    p.contract = null;
+  } else buyer.rotation = [...buyer.rotation.filter((id) => id !== p.id), p.id];
   const rec: TransferRecord = {
     season: league.season,
     round: league.round,
