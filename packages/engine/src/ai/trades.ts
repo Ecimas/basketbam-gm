@@ -4,6 +4,7 @@ import { payroll, wageBudget } from '../finance.js';
 import { RULES } from '../constants.js';
 import { rosterOf } from './rotation.js';
 import { dealGain, satiatedTeams } from './evaluate.js';
+import { noteAcquired } from '../market/acquired.js';
 
 export interface TradeProposal {
   fromId: string;
@@ -55,6 +56,7 @@ export function executeTrade(league: League, a: Team, b: Team, aGives: Player[],
     kind: 'trade',
   }));
   league.transfers.push(...recs);
+  for (const r of recs) noteAcquired(league.players[r.playerId] as Player, r);
 }
 
 /**
