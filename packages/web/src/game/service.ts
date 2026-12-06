@@ -20,6 +20,8 @@ import type {
   GameReportDto,
   HumanOfferDto,
   LoanDto,
+  LoanListingDto,
+  LoanReportDto,
   ScheduleDto,
   StaffMarketDto,
   TrainingDto,
@@ -212,6 +214,18 @@ export class GameService {
   }
   loans(): LoanDto[] {
     return this.c.loans();
+  }
+  loanReport(playerId: string): LoanReportDto | null {
+    return this.c.loanReport(playerId);
+  }
+  loanListings(): LoanListingDto[] {
+    return this.c.loanListings();
+  }
+  setLoanListed(playerId: string, minMinutes: number | null): Promise<ActionResult> {
+    return this.act(this.c.setLoanListed(playerId, minMinutes));
+  }
+  recallLoan(playerId: string): Promise<ActionResult> {
+    return this.act(this.c.recallLoan(playerId));
   }
   youth(): YouthDto {
     return this.c.youth();

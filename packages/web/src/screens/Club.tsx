@@ -213,7 +213,7 @@ export function ClubScreen() {
         {loans && loans.length > 0 && (
           <Card title={t('club.loans')} tight>
             {loans.map((l) => (
-              <button key={l.playerId} className="row" onClick={() => open({ kind: 'player', id: l.playerId })}>
+              <button key={l.playerId} className="row" onClick={() => open({ kind: 'loan', playerId: l.playerId })}>
                 <div className="grow">
                   <div className="name">{l.name}</div>
                   <div className="small muted">

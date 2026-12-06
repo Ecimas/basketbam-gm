@@ -106,6 +106,7 @@ import {
   type AttributeKey,
   type League,
   type Player,
+  type StatLine,
   type Tactics,
   type Team,
   type World,
@@ -183,6 +184,8 @@ import type {
   TrainingAdvice,
   HumanOfferDto,
   LoanDto,
+  LoanListingDto,
+  LoanReportDto,
   HonoursDto,
   RoundTeamDto,
   AwardDto,
@@ -221,6 +224,44 @@ export interface Loan {
   toTeamId: string;
   fee: number;
   untilSeason: number;
+  /** Game day the loan began (loans made before tracking: unknown). */
+  startDay?: number;
+  /** Minutes per game the borrower promised (0 or missing: no promise). */
+  minMinutes?: number;
+  startOvr?: number;
+  /** Skill groups on the first day, to show how he grew. */
+  startSkills?: RosterSkills;
+  /** His season totals and the borrower's played games when last checked. */
+  seenStats?: StatLine;
+  seenTeamGames?: number;
+  /** The borrower's games since the loan began (newest last). */
+  games?: LoanGame[];
+  /** OVR after each game day on loan. */
+  ovrLog?: number[];
+  /** The owner was told the minutes promise is broken. */
+  warned?: boolean;
+}
+
+/** One of the borrower's games while the player is on loan. */
+export interface LoanGame {
+  day: number;
+  oppId: string;
+  home: boolean;
+  /** Borrower's score first. */
+  score: [number, number];
+  /** Did not play. */
+  dnp: boolean;
+  min: number;
+  pts: number;
+  reb: number;
+  ast: number;
+  eff: number;
+}
+
+/** A player the person offers to other clubs for a loan, and the minutes they must promise. */
+export interface LoanListing {
+  playerId: string;
+  minMinutes: number;
 }
 
 /** A finished match kept for the clubs run by people. */
@@ -247,6 +288,9 @@ export interface IncomingSaved {
   buyerId: string;
   fee: number;
   expiresDay: number;
+  /** A loan request (the club wants to borrow him), not a transfer bid. */
+  kind?: 'loan';
+  minMinutes?: number;
 }
 
 /** Everything that belongs to one person's club besides the engine data. */
@@ -268,6 +312,8 @@ export interface ManagerState {
   sponsorOffers?: Record<string, SponsorDeal[]>;
   /** Players the club's scout follows. */
   scouting?: ScoutFollow[];
+  /** Players offered to other clubs for a loan. */
+  loanListed?: LoanListing[];
 }
 
 /** A player the scout follows, with what he looked like on the first day. */
@@ -308,6 +354,14 @@ export interface Branding {
 
 /** Days an AI offer for one of your players stays open. */
 const INCOMING_DAYS = 2;
+/** Borrower games kept per loan. */
+const LOAN_GAMES_KEEP = 40;
+/** A loan can be ended early after this many game days (sooner and free when the minutes promise is broken). */
+export const LOAN_RECALL_DAYS = 5;
+/** Share of the loan fee paid back to the borrower when the owner ends the loan early. */
+export const LOAN_RECALL_REFUND = 0.5;
+/** Minutes promises a person can ask for. */
+export const LOAN_MINUTES = [0, 10, 15, 20, 25] as const;
 const NEWS_KEEP = 40;
 
 export interface WorldDayResult {
@@ -511,6 +565,14 @@ export class GameWorld {
           }
         }
       }
+      // Players on loan: log their games; tell the owner when the minutes promise is broken.
+      for (const l of this.trackLoans()) {
+        const owner = s.managers[l.fromTeamId];
+        const p = this.findPlayer(l.playerId)?.p;
+        const to = this.findTeam(l.toTeamId);
+        if (!owner || !p || !to) continue;
+        fresh.get(owner.teamId)?.push(new ClubSession(this, owner).addNews('loanMinutesLow', { player: fullName(p), playerId: p.id, team: teamName(to), min: l.minMinutes ?? 0 }));
+      }
     } else {
       // Loans end with the season: players go home before contracts and the off-season run.
       for (const loan of s.loans ?? []) {
@@ -595,6 +657,10 @@ export class GameWorld {
       for (const o of offers) {
         if (m.incoming.some((x) => x.playerId === o.playerId && x.buyerId === o.buyerId)) continue;
         m.incoming.push({ id: `i${s.nextId++}`, playerId: o.playerId, buyerId: o.buyerId, fee: o.fee, expiresDay: s.day + INCOMING_DAYS });
+      }
+      if (m.loanListed?.length) {
+        m.loanListed = m.loanListed.filter((x) => c.myLeague.players[x.playerId]?.teamId === m.teamId);
+        m.incoming.push(...this.aiLoanRequests(m));
       }
     }
 
@@ -749,7 +815,7 @@ export class GameWorld {
   }
 
   /** Move a player to the borrower until the end of the season. The borrower pays the fee and his wages. */
-  startLoan(toTeamId: string, p: Player, fee: number): { ok: boolean; reason?: string } {
+  startLoan(toTeamId: string, p: Player, fee: number, minMinutes = 0): { ok: boolean; reason?: string } {
     const from = p.teamId ? this.findTeam(p.teamId) : undefined;
     const to = this.findTeam(toTeamId);
     const toLg = leagueOfTeam(this.world, toTeamId);
@@ -762,9 +828,137 @@ export class GameWorld {
       addExpense(to, 'loansIn', fee);
       addRevenue(from, 'loansOut', fee);
     }
-    this.save.loans = [...(this.save.loans ?? []), { playerId: p.id, fromTeamId: from.id, toTeamId, fee, untilSeason: this.world.season }];
+    this.save.loans = [
+      ...(this.save.loans ?? []),
+      {
+        playerId: p.id,
+        fromTeamId: from.id,
+        toTeamId,
+        fee,
+        untilSeason: this.world.season,
+        startDay: this.save.day,
+        minMinutes: Math.max(0, Math.round(minMinutes)),
+        startOvr: Math.round(p.ovr),
+        startSkills: skillGroups(p),
+        seenStats: { ...p.stats },
+        seenTeamGames: teamGamesPlayed(toLg, toTeamId),
+        games: [],
+        ovrLog: [Math.round(p.ovr)],
+      },
+    ];
+    for (const m of Object.values(this.save.managers)) if (m.loanListed) m.loanListed = m.loanListed.filter((x) => x.playerId !== p.id);
     this.movePlayer(p, toTeamId);
     return { ok: true };
+  }
+
+  /** After a game day: log the borrower's new games for every player on loan. Returns loans whose minutes promise just broke. */
+  trackLoans(): Loan[] {
+    const broke: Loan[] = [];
+    for (const l of this.save.loans ?? []) {
+      const found = this.findPlayer(l.playerId);
+      if (!found || found.p.teamId !== l.toTeamId) continue;
+      const { p } = found;
+      const lg = leagueOfTeam(this.world, l.toTeamId);
+      if (!lg) continue;
+      const played = teamGamesPlayed(lg, l.toTeamId);
+      l.seenTeamGames ??= played;
+      l.seenStats ??= { ...p.stats };
+      l.games ??= [];
+      l.ovrLog ??= [];
+      l.startDay ??= this.save.day;
+      l.startOvr ??= Math.round(p.ovr);
+      l.startSkills ??= skillGroups(p);
+      if (played > l.seenTeamGames) {
+        const g = lastGameOf(lg, l.toTeamId);
+        const prev = l.seenStats;
+        const d = (k: keyof StatLine) => Math.max(0, (p.stats[k] ?? 0) - (prev[k] ?? 0));
+        const dnp = p.stats.gp <= prev.gp;
+        const delta = Object.fromEntries(Object.keys(p.stats).map((k) => [k, d(k as keyof StatLine)])) as unknown as StatLine;
+        if (g?.result) {
+          const home = g.homeId === l.toTeamId;
+          l.games.push({
+            day: this.save.day,
+            oppId: home ? g.awayId : g.homeId,
+            home,
+            score: home ? [g.result.homeScore, g.result.awayScore] : [g.result.awayScore, g.result.homeScore],
+            dnp,
+            min: dnp ? 0 : Math.round(delta.min),
+            pts: dnp ? 0 : delta.pts,
+            reb: dnp ? 0 : delta.orb + delta.drb,
+            ast: dnp ? 0 : delta.ast,
+            eff: dnp ? 0 : Math.round(efficiency(delta)),
+          });
+          if (l.games.length > LOAN_GAMES_KEEP) l.games.splice(0, l.games.length - LOAN_GAMES_KEEP);
+        }
+        l.seenTeamGames = played;
+        l.ovrLog.push(Math.round(p.ovr));
+        if (l.ovrLog.length > LOAN_GAMES_KEEP) l.ovrLog.splice(0, l.ovrLog.length - LOAN_GAMES_KEEP);
+        if (!l.warned && loanClause(l) === 'broken') {
+          l.warned = true;
+          broke.push(l);
+        }
+      }
+      // Season totals reset between seasons; a fresh snapshot keeps the next delta right.
+      l.seenStats = { ...p.stats };
+    }
+    return broke;
+  }
+
+  /** AI clubs that could use a player offered for a loan ask to borrow him (at most one new request a day each). */
+  aiLoanRequests(m: ManagerState): IncomingSaved[] {
+    const out: IncomingSaved[] = [];
+    const rng = this.rng();
+    for (const ls of m.loanListed ?? []) {
+      const found = this.findPlayer(ls.playerId);
+      if (!found || found.p.teamId !== m.teamId || this.loanOf(ls.playerId)) continue;
+      const p = found.p;
+      const open = m.incoming.filter((o) => o.playerId === p.id && o.kind === 'loan').length;
+      if (open >= 3) continue;
+      // The more minutes they must promise, the better he must be for them (rank in their squad).
+      const maxRank = ls.minMinutes >= 25 ? 2 : ls.minMinutes >= 20 ? 4 : ls.minMinutes >= 15 ? 5 : ls.minMinutes >= 10 ? 7 : 11;
+      const salary = p.contract?.salary ?? 0;
+      const fee = Math.max(5_000, Math.round((p.marketValue * 0.1 * (1 - ls.minMinutes / 60) * (0.85 + rng.next() * 0.3)) / 1000) * 1000);
+      const candidates: string[] = [];
+      for (const d of this.world.divisions) {
+        for (const t of d.league.teams) {
+          if (t.controller !== 'ai' || t.id === m.teamId) continue;
+          const roster = rosterOf(d.league, t.id);
+          if (roster.length >= RULES.rosterMax) continue;
+          if (t.finances.cash < fee + salary) continue;
+          const better = roster.filter((q) => q.ovr > p.ovr).length;
+          if (better > maxRank - 1) continue;
+          if (m.incoming.some((o) => o.playerId === p.id && o.buyerId === t.id)) continue;
+          candidates.push(t.id);
+        }
+      }
+      if (candidates.length === 0 || rng.next() > 0.6) continue;
+      const buyerId = candidates[Math.floor(rng.next() * candidates.length)]!;
+      out.push({ id: `i${this.save.nextId++}`, playerId: p.id, buyerId, fee, expiresDay: this.save.day + INCOMING_DAYS, kind: 'loan', minMinutes: ls.minMinutes });
+    }
+    return out;
+  }
+
+  /** The owner takes a player back before the loan ends. */
+  recallLoan(l: Loan): { ok: boolean; reason?: string; cost?: number } {
+    const terms = loanRecallTerms(l, this.save.day);
+    if (!terms.can) return { ok: false, reason: terms.reason ?? 'invalid' };
+    const found = this.findPlayer(l.playerId);
+    const owner = this.findTeam(l.fromTeamId);
+    const borrower = this.findTeam(l.toTeamId);
+    const ownerLg = leagueOfTeam(this.world, l.fromTeamId);
+    if (!found || !owner || !borrower || !ownerLg || found.p.teamId !== l.toTeamId) return { ok: false, reason: 'gone' };
+    if (rosterOf(ownerLg, owner.id).length >= RULES.rosterMax) return { ok: false, reason: 'rosterFull' };
+    const borrowerLg = leagueOfTeam(this.world, borrower.id);
+    if (borrower.controller === 'human' && borrowerLg && rosterOf(borrowerLg, borrower.id).length <= RULES.personRosterMin) return { ok: false, reason: 'borrowerShort' };
+    if (owner.finances.cash < terms.cost) return { ok: false, reason: 'cash' };
+    if (terms.cost > 0) {
+      addExpense(owner, 'loansIn', terms.cost);
+      addRevenue(borrower, 'loansOut', terms.cost);
+    }
+    this.save.loans = (this.save.loans ?? []).filter((x) => x !== l);
+    this.movePlayer(found.p, owner.id);
+    if (borrower.controller === 'ai' && borrowerLg) autoRotation(borrowerLg, borrower);
+    return { ok: true, cost: terms.cost };
   }
 
   /** Returns the player's name if he went back. */
@@ -862,7 +1056,7 @@ export class ClubSession {
 
   private row(p: Player): PlayerRow {
     const mine = this.myTeam;
-    const own = p.teamId === mine.id;
+    const own = p.teamId === mine.id || this.g.loanOf(p.id)?.fromTeamId === mine.id;
     let lo = p.ovr;
     let hi = p.ovr;
     if (p.age < 27 && !own) {
@@ -903,16 +1097,7 @@ export class ClubSession {
   }
 
   private skillsOf(p: Player): RosterSkills {
-    const a = p.attrs;
-    const avg = (...v: number[]) => Math.round(v.reduce((x, y) => x + y, 0) / v.length);
-    return {
-      sht: avg(a.mid, a.three, a.ft),
-      ins: avg(a.inside, a.dunk, a.strength),
-      ply: avg(a.handling, a.passing, a.offIq),
-      def: avg(a.perimDef, a.intDef, a.steal, a.block, a.defIq),
-      reb: Math.round(a.rebound),
-      sta: Math.round(a.stamina),
-    };
+    return skillGroups(p);
   }
 
   /** The coaches' view of a player: career direction, and character for own players. */
@@ -1165,7 +1350,7 @@ export class ClubSession {
       const p = lg.players[o.playerId];
       const buyer = this.g.findTeam(o.buyerId);
       if (!p || !buyer) continue;
-      out.push({ kind: 'incoming', id: o.id, playerId: p.id, playerName: fullName(p), teamName: teamName(buyer), fee: o.fee, expiresInDays: Math.max(0, o.expiresDay - this.g.save.day) });
+      out.push({ kind: 'incoming', id: o.id, playerId: p.id, playerName: fullName(p), teamName: teamName(buyer), fee: o.fee, expiresInDays: Math.max(0, o.expiresDay - this.g.save.day), ...(o.kind === 'loan' ? { loan: true, minMinutes: o.minMinutes ?? 0 } : {}) });
     }
     for (const o of this.g.save.humanOffers ?? []) {
       if (o.toTeamId !== this.m.teamId) continue;
@@ -1284,6 +1469,7 @@ export class ClubSession {
         return { fromName: a ? teamName(a) : '?', toName: b ? teamName(b) : '?', untilSeason: l.untilSeason };
       })(),
       loanedOut: this.g.loanOf(p.id)?.fromTeamId === this.m.teamId,
+      loanListed: p.teamId === this.m.teamId ? (this.m.loanListed?.find((x) => x.playerId === p.id)?.minMinutes ?? null) : null,
       borrowed: this.g.loanOf(p.id)?.toTeamId === this.m.teamId,
       releaseCost: Math.round(((p.contract?.salary ?? 0) * (p.contract?.yearsLeft ?? 0) * 0.5) / 1000) * 1000,
       condition: p.teamId === this.m.teamId ? this.condition(p) : null,
@@ -2248,12 +2434,141 @@ export class ClubSession {
     return (this.g.save.loans ?? [])
       .filter((l) => l.fromTeamId === this.m.teamId || l.toTeamId === this.m.teamId)
       .flatMap((l) => {
-        const p = this.g.findPlayer(l.playerId)?.p;
-        const a = this.g.findTeam(l.fromTeamId);
-        const b = this.g.findTeam(l.toTeamId);
-        if (!p || !a || !b) return [];
-        return [{ playerId: p.id, name: fullName(p), from: this.teamRef(a), to: this.teamRef(b), fee: l.fee, untilSeason: l.untilSeason }];
+        const d = this.loanDto(l);
+        return d ? [d] : [];
       });
+  }
+
+  private loanDto(l: Loan): LoanDto | null {
+    const p = this.g.findPlayer(l.playerId)?.p;
+    const a = this.g.findTeam(l.fromTeamId);
+    const b = this.g.findTeam(l.toTeamId);
+    if (!p || !a || !b) return null;
+    const games = l.games ?? [];
+    const played = games.filter((g) => !g.dnp);
+    return {
+      playerId: p.id,
+      name: fullName(p),
+      from: this.teamRef(a),
+      to: this.teamRef(b),
+      fee: l.fee,
+      untilSeason: l.untilSeason,
+      out: l.fromTeamId === this.m.teamId,
+      position: p.position,
+      age: Math.floor(p.age),
+      ovr: Math.round(p.ovr),
+      ovrStart: l.startOvr ?? Math.round(p.ovr),
+      teamGames: games.length,
+      gp: played.length,
+      mpg: round1(loanMinutesPerGame(l)),
+      eff: played.length ? round1(played.reduce((x, g) => x + g.eff, 0) / played.length) : 0,
+      minMinutes: l.minMinutes ?? 0,
+      clause: loanClause(l),
+    };
+  }
+
+  /** Players I offer for a loan. */
+  loanListings(): LoanListingDto[] {
+    return (this.m.loanListed ?? []).map((x) => ({ ...x }));
+  }
+
+  /** Offer a player to other clubs for a loan (minMinutes: what they must promise), or stop (null). */
+  setLoanListed(playerId: string, minMinutes: number | null): ActionResult {
+    const p = this.myLeague.players[playerId];
+    if (!p || p.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
+    if (this.g.loanOf(p.id)) return { ok: false, reason: 'onLoan' };
+    const rest = (this.m.loanListed ?? []).filter((x) => x.playerId !== playerId);
+    if (minMinutes === null) {
+      this.m.loanListed = rest;
+      this.m.incoming = this.m.incoming.filter((o) => !(o.playerId === playerId && o.kind === 'loan'));
+      return { ok: true };
+    }
+    if (!(LOAN_MINUTES as readonly number[]).includes(minMinutes)) return { ok: false, reason: 'invalid' };
+    if (p.status !== 'roster') return { ok: false, reason: 'notForSale' };
+    this.m.loanListed = [...rest, { playerId, minMinutes }];
+    // Requests made for other terms no longer stand.
+    this.m.incoming = this.m.incoming.filter((o) => !(o.playerId === playerId && o.kind === 'loan' && o.minMinutes !== minMinutes));
+    return { ok: true };
+  }
+
+  /** Take my loaned-out player back early. */
+  recallLoan(playerId: string): ActionResult {
+    const l = this.g.loanOf(playerId);
+    if (!l || l.fromTeamId !== this.m.teamId) return { ok: false, reason: 'gone' };
+    const p = this.g.findPlayer(playerId)?.p;
+    const borrower = this.g.findTeam(l.toTeamId);
+    const res = this.g.recallLoan(l);
+    if (!res.ok) return { ok: false, reason: res.reason ?? 'invalid' };
+    if (p && borrower) {
+      this.addNews('loanBack', { player: fullName(p), playerId, team: teamName(borrower), fee: res.cost ?? 0 });
+      const bm = this.g.save.managers[borrower.id];
+      if (bm) new ClubSession(this.g, bm).addNews('loanRecalled', { player: fullName(p), playerId, team: teamName(this.myTeam), fee: res.cost ?? 0 });
+    }
+    return { ok: true };
+  }
+
+  /** The loan page: games, minutes, growth, coach and scout reports, and the recall terms. */
+  loanReport(playerId: string): LoanReportDto | null {
+    const l = this.g.loanOf(playerId);
+    if (!l || (l.fromTeamId !== this.m.teamId && l.toTeamId !== this.m.teamId)) return null;
+    const dto = this.loanDto(l);
+    const found = this.g.findPlayer(playerId);
+    const borrowerLg = leagueOfTeam(this.world, l.toTeamId);
+    if (!dto || !found || !borrowerLg) return null;
+    const { p } = found;
+    const row = this.row(p);
+    const games = l.games ?? [];
+    const played = games.filter((g) => !g.dnp);
+    const per = (k: 'pts' | 'reb' | 'ast' | 'eff') => (played.length ? round1(played.reduce((x, g) => x + g[k], 0) / played.length) : 0);
+    const out = l.fromTeamId === this.m.teamId;
+    const skillsNow = skillGroups(p);
+    const skillsStart = l.startSkills ?? skillsNow;
+    // The head coach's notes, in plain words.
+    const notes: LoanReportDto['coach']['notes'] = [];
+    const delta = dto.ovr - dto.ovrStart;
+    if (games.length === 0) notes.push({ key: 'noGames', tone: 'info' });
+    else {
+      const mpg = dto.mpg;
+      notes.push(mpg >= 25 ? { key: 'playsLots', tone: 'good' } : mpg >= 15 ? { key: 'playsSome', tone: 'good' } : mpg >= 5 ? { key: 'playsLittle', tone: 'bad' } : { key: 'notPlaying', tone: 'bad' });
+    }
+    if (dto.clause === 'broken') notes.push({ key: 'clauseBroken', tone: 'bad', params: { min: dto.minMinutes } });
+    else if (dto.clause === 'low') notes.push({ key: 'clauseLow', tone: 'bad', params: { min: dto.minMinutes } });
+    if (delta > 0) notes.push({ key: 'improving', tone: 'good', params: { n: delta } });
+    else if (delta < 0) notes.push({ key: 'declining', tone: 'bad', params: { n: -delta } });
+    else if (games.length >= 3) notes.push({ key: 'steady', tone: 'info' });
+    const form = this.formOf(p);
+    if (form === 'up') notes.push({ key: 'formUp', tone: 'good' });
+    else if (form === 'down') notes.push({ key: 'formDown', tone: 'bad' });
+    const best = (Object.keys(skillsNow) as (keyof RosterSkills)[]).map((k) => [k, skillsNow[k] - skillsStart[k]] as const).sort((a, b) => b[1] - a[1])[0];
+    if (best && best[1] >= 1) notes.push({ key: 'grewSkill', tone: 'good', params: { skill: best[0], n: best[1] } });
+    if (p.injuryGames > 0) notes.push({ key: 'injured', tone: 'bad', params: { n: p.injuryGames } });
+    const verdict: LoanReportDto['coach']['verdict'] =
+      dto.clause === 'broken' || (games.length >= 3 && dto.mpg < 8 && delta <= 0) ? 'recall' : games.length >= 3 && dto.mpg >= 15 && delta >= 0 ? 'keep' : 'watch';
+    const coach = staffMember(this.myLeague, this.myTeam, 'headCoach');
+    const scout = staffMember(this.myLeague, this.myTeam, 'scout');
+    return {
+      loan: dto,
+      potLo: row.potLo,
+      potHi: row.potHi,
+      injuryGames: p.injuryGames,
+      division: this.divRef(borrowerLg),
+      daysOn: Math.max(0, this.g.save.day - (l.startDay ?? this.g.save.day)),
+      avg: { pts: per('pts'), reb: per('reb'), ast: per('ast'), eff: per('eff') },
+      games: [...games]
+        .reverse()
+        .slice(0, 12)
+        .flatMap((g) => {
+          const opp = this.g.findTeam(g.oppId);
+          return opp ? [{ ...g, opp: this.teamRef(opp), score: [...g.score] as [number, number], won: g.score[0] > g.score[1] }] : [];
+        }),
+      ovrTrend: [...(l.ovrLog ?? [])],
+      skillsStart: { ...skillsStart },
+      skillsNow,
+      report: this.reportOf(p),
+      coach: { name: coach ? `${coach.firstName} ${coach.lastName}` : null, notes, verdict },
+      scout: { name: scout ? `${scout.firstName} ${scout.lastName}` : null, skill: this.scoutSkill() },
+      recall: out ? loanRecallTerms(l, this.g.save.day) : null,
+    };
   }
 
   respondIncoming(id: string, accept: boolean): ActionResult {
@@ -2270,6 +2585,15 @@ export class ClubSession {
     }
     const buyer = this.g.findTeam(o.buyerId);
     const name = fullName(p);
+    if (o.kind === 'loan') {
+      if (!buyer) return { ok: false, reason: 'gone' };
+      const res = this.g.startLoan(o.buyerId, p, o.fee, o.minMinutes ?? 0);
+      if (!res.ok) return { ok: false, reason: res.reason ?? 'invalid' };
+      this.m.listed = this.m.listed.filter((x) => x !== o.playerId);
+      this.m.incoming = this.m.incoming.filter((x) => x.playerId !== o.playerId);
+      this.addNews('loanOut', { player: name, playerId: p.id, team: teamName(buyer), fee: o.fee });
+      return { ok: true };
+    }
     const ok = withMarketView(this.world, (view) => acceptIncomingOffer(view, { playerId: o.playerId, buyerId: o.buyerId, fee: o.fee }, this.g.rng()));
     if (ok) {
       this.m.listed = this.m.listed.filter((x) => x !== o.playerId);
@@ -2807,6 +3131,8 @@ export const QUERY_METHODS = [
   'training',
   'staffMarket',
   'loans',
+  'loanReport',
+  'loanListings',
   'receivedHumanOffers',
   'youth',
   'honours',
@@ -2847,6 +3173,8 @@ export const ACTION_METHODS = [
   'setCaptain',
   'setGamePlan',
   'scoutFollow',
+  'setLoanListed',
+  'recallLoan',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
 export type ActionMethod = (typeof ACTION_METHODS)[number];
@@ -2855,6 +3183,63 @@ export type ActionMethod = (typeof ACTION_METHODS)[number];
 
 function round1(x: number): number {
   return Math.round(x * 10) / 10;
+}
+
+/** Six skill groups (0-100) shown on the roster and the loan page. */
+function skillGroups(p: Player): RosterSkills {
+  const a = p.attrs;
+  const avg = (...v: number[]) => Math.round(v.reduce((x, y) => x + y, 0) / v.length);
+  return {
+    sht: avg(a.mid, a.three, a.ft),
+    ins: avg(a.inside, a.dunk, a.strength),
+    ply: avg(a.handling, a.passing, a.offIq),
+    def: avg(a.perimDef, a.intDef, a.steal, a.block, a.defIq),
+    reb: Math.round(a.rebound),
+    sta: Math.round(a.stamina),
+  };
+}
+
+function teamGamesPlayed(lg: League, teamId: string): number {
+  let n = 0;
+  for (const g of lg.schedule) if (g.result && (g.homeId === teamId || g.awayId === teamId)) n++;
+  return n;
+}
+
+function lastGameOf(lg: League, teamId: string): ScheduledGame | undefined {
+  for (let i = lg.schedule.length - 1; i >= 0; i--) {
+    const g = lg.schedule[i]!;
+    if (g.result && (g.homeId === teamId || g.awayId === teamId)) return g;
+  }
+  return undefined;
+}
+
+/** Minutes he got per borrower game (games he sat out count as 0). */
+export function loanMinutesPerGame(l: Loan): number {
+  const games = l.games ?? [];
+  return games.length ? games.reduce((x, g) => x + g.min, 0) / games.length : 0;
+}
+
+/**
+ * Is the borrower keeping the minutes promise? 'low' after 1-2 short games (a warning),
+ * 'broken' when the average over 3+ games is below the promise.
+ */
+export function loanClause(l: Loan): 'none' | 'ok' | 'low' | 'broken' {
+  if (!l.minMinutes) return 'none';
+  const n = l.games?.length ?? 0;
+  if (n === 0) return 'ok';
+  const avg = loanMinutesPerGame(l);
+  if (avg >= l.minMinutes) return 'ok';
+  return n >= 3 ? 'broken' : 'low';
+}
+
+/** When and for how much the owner may end a loan early. */
+export function loanRecallTerms(l: Loan, day: number): { can: boolean; free: boolean; cost: number; reason?: string; daysLeft: number } {
+  const free = loanClause(l) === 'broken';
+  const daysOn = day - (l.startDay ?? day - LOAN_RECALL_DAYS);
+  const daysLeft = free ? 0 : Math.max(0, LOAN_RECALL_DAYS - daysOn);
+  const cost = free ? 0 : Math.round((l.fee * LOAN_RECALL_REFUND) / 1000) * 1000;
+  if (daysLeft > 0) return { can: false, free, cost, reason: 'tooEarly', daysLeft };
+  return { can: true, free, cost, daysLeft: 0 };
 }
 
 function idNum(id: string): number {
