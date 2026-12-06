@@ -23,6 +23,7 @@ import { ClubScreen } from './screens/Club';
 import { YouthPage } from './screens/Youth';
 import { OpponentPage } from './screens/Opponent';
 import { ScoutPage, ScoutReportPage } from './screens/Scout';
+import { FamePage } from './screens/Fame';
 import { HonoursPage } from './screens/Honours';
 import { DepthPage } from './screens/Depth';
 import { PlayerTrainingSheet, StaffPage, StaffSheet, TrainingScreen } from './screens/Training';
@@ -251,6 +252,7 @@ export function App() {
                         case 'games': return <SchedulePage />;
                         case 'honours': return <HonoursPage />;
                         case 'club': return <ClubScreen />;
+                        case 'fame': return <FamePage />;
                         default:
                           return (
                             <MoreScreen

@@ -6,6 +6,7 @@ import { cityNames } from './names.js';
 import { endSeason, midSeasonMarket, playPlayoffDay, playRound } from './season/season.js';
 import { offseasonAfterMarket, offseasonBeforeMarket, offseasonMarket, emptyOffseasonReport, type OffseasonReport } from './season/offseason.js';
 import { sortedStandings } from './season/standings.js';
+import { famePromotion } from './season/fame.js';
 import { updateStrategies } from './ai/strategy.js';
 import { fillMinimumRosters } from './ai/freeAgency.js';
 
@@ -254,6 +255,8 @@ export function applyPromotionRelegation(world: World): Movement[] {
     }
   }
   for (const m of plan) {
+    const team = m.kind === 'promoted' ? m.from.league.teams.find((t) => t.id === m.teamId) : undefined;
+    if (team) famePromotion(m.from.league, team, world.season, m.to.name);
     moveTeam(m.from.league, m.to.league, m.teamId);
     moves.push({ season: world.season, teamId: m.teamId, from: m.from.name, to: m.to.name, kind: m.kind });
   }
