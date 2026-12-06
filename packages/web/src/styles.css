@@ -443,3 +443,16 @@ button.plain { background: none; border: 0; padding: 0; color: inherit; cursor: 
 .v-high { color: #b91c1c; font-weight: 600; }
 .mcard .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mcard .grow { flex: 1; }
+
+/* Club: money bar + tiles */
+.mbar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; margin: 6px 0; background: var(--line2); }
+.mbar i { display: block; height: 100%; }
+.mlegend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.mlegend span { display: inline-flex; align-items: center; gap: 4px; }
+.mlegend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.mlegend b { color: var(--ink); font-weight: 600; }
+.ctiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ctile { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 12px; text-align: left; display: flex; flex-direction: column; gap: 2px; cursor: pointer; font: inherit; color: inherit; }
+.ctile .ic { font-size: 24px; }
+.ctile b { margin-top: 4px; }
+.ctile[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
