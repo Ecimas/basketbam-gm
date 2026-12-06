@@ -1911,6 +1911,20 @@ export class ClubSession {
           up: mine.filter((x) => x.delta > 0).length,
           down: mine.filter((x) => x.delta < 0).length,
           best: best && best.delta > 0 ? { name: fullName(lg.players[best.id]!), delta: best.delta } : null,
+          players: mine
+            .filter((x) => Math.round(x.delta) !== 0 || x.attrs.length > 0)
+            .map((x) => {
+              const pl = lg.players[x.id]!;
+              return {
+                id: x.id,
+                name: fullName(pl),
+                position: pl.position,
+                ovr: Math.round(x.ovr),
+                delta: Math.round(x.delta),
+                attrs: x.attrs.map(([key, d]) => ({ key, delta: Math.round(d) })).filter((a) => a.delta !== 0),
+              };
+            })
+            .sort((a, b) => b.delta - a.delta || a.name.localeCompare(b.name)),
         };
       })
       .reverse();

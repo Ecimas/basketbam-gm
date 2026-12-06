@@ -688,6 +688,8 @@ export interface TrainingWeekDto {
   up: number;
   down: number;
   best: { name: string; delta: number } | null;
+  /** Everyone whose rating or skills moved this week: biggest gain first. */
+  players: { id: string; name: string; position: string; ovr: number; delta: number; attrs: { key: string; delta: number }[] }[];
 }
 
 /** One line of the coaching staff's report. */
