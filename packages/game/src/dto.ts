@@ -59,8 +59,10 @@ export interface NewsItem {
 }
 
 export interface Decision {
-  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer';
+  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'contracts';
   id: string;
+  /** contracts: how many expiring contracts still wait for a decision. */
+  count?: number;
   playerId: string;
   playerName: string;
   teamName?: string;
@@ -854,6 +856,49 @@ export interface LoanMarketDto {
 export interface LoanListingDto {
   playerId: string;
   minMinutes: number;
+}
+
+// ---------- contracts ending ----------
+
+export type ContractVerdict = 'extend' | 'sell' | 'letGo';
+export interface ContractNote {
+  key: string;
+  tone: 'good' | 'bad' | 'info';
+  params?: Record<string, string | number>;
+}
+
+/** One player whose contract ends after this season: how he played, what coach and scout say, and the options. */
+export interface ContractPlayerDto {
+  player: PlayerRow;
+  /** His place in the team: 'star' (best two), 'starter', 'rotation', 'bench' or 'out' (not playing). */
+  role: 'star' | 'starter' | 'rotation' | 'bench' | 'out';
+  /** Per game this season. */
+  stats: { gp: number; min: number; pts: number; reb: number; ast: number; eff: number };
+  teamGames: number;
+  form: 'up' | 'down' | 'flat' | null;
+  report: PlayerReport;
+  /** What he asks for a new contract and how likely he signs it. */
+  ext: { salaryDemand: number; preferredYears: number; chance: number; affordable: boolean } | null;
+  /** What AI clubs would likely pay now, and how many could buy him. */
+  sale: { lo: number; hi: number; buyers: number };
+  coach: { notes: ContractNote[]; verdict: ContractVerdict };
+  scout: { notes: ContractNote[]; verdict: ContractVerdict };
+  /** The staff's joint advice. */
+  advice: ContractVerdict;
+  /** The person already chose to let him go at the end of the season. */
+  lettingGo: boolean;
+  onLoan: boolean;
+}
+
+export interface ContractsDto {
+  season: number;
+  coachName: string | null;
+  scoutName: string | null;
+  wageRoom: number;
+  /** Contracts that end after this season. */
+  ending: ContractPlayerDto[];
+  /** Contracts that end a season later (names only). */
+  nextYear: PlayerRow[];
 }
 
 /** Everything about one loan: how he plays and grows at the other club, reports, and taking him back. */

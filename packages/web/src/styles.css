@@ -516,3 +516,24 @@ button.plain { background: none; border: 0; padding: 0; color: inherit; cursor: 
 .rp-speed { min-width: 52px; font-weight: 700; }
 .rp-periods { gap: 6px; }
 .rp-periods .chip { padding-left: 11px; padding-right: 11px; }
+/* Team > Contracts: one card per ending contract, report opens in place. */
+.ct-card .row .chev { transition: transform .15s; }
+.ct-body { padding: 4px 0 14px; display: flex; flex-direction: column; gap: 6px; }
+.ct-body h3 { font-size: 15px; margin: 12px 0 2px; }
+.ct-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ct-head h3 { margin-bottom: 0; }
+.ct-advice { display: flex; align-items: center; gap: 10px; border-radius: 12px; padding: 10px 12px; font-size: 16px; }
+.ct-advice span { font-size: 22px; }
+.ct-advice.good { background: #dcfce7; color: #166534; }
+.ct-advice.warn { background: #fef3c7; color: #92400e; }
+.ct-advice.bad { background: #fee2e2; color: #991b1b; }
+.ct-money { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: var(--line2); border-radius: 12px; padding: 10px 12px; }
+.ct-money .chance { background: #fecaca; }
+.ct-actions { display: flex; gap: 6px; margin-top: 10px; }
+.ct-actions .btn { padding: 0 6px; min-width: 0; }
+.ct-actions .btn:disabled { opacity: .45; }
+.ct-decided { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; }
+/* Many sections: the switch scrolls sideways instead of squeezing the names. */
+.secbar .seg.tight { position: relative; overflow-x: auto; scrollbar-width: none; }
+.secbar .seg.tight::-webkit-scrollbar { display: none; }
+.secbar .seg.tight button { flex: 1 0 auto; padding: 0 10px; font-size: 13px; }
