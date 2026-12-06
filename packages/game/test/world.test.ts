@@ -626,3 +626,35 @@ describe('depth chart', () => {
     expect(c.roster().depth.auto).toBe(true);
   }, 60_000);
 });
+
+describe('scouting other academies', () => {
+  it('finds academy talents in other clubs and a bought one joins my academy', () => {
+    const g = GameWorld.create(21, 3);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    c.myTeam.finances.cash = 1e8;
+    const s = c.scout({ position: 'any', minAge: 0, maxAge: 40, maxFee: null, focus: 'academy', tier: 'any' });
+    expect(s.results.length).toBeGreaterThan(0);
+    expect(s.results.every((r) => r.academy && r.player.team && r.player.team.id !== a!.id)).toBe(true);
+    // Division filter: only lower divisions than mine (none below the lowest tier).
+    const lower = c.scout({ position: 'any', minAge: 0, maxAge: 40, maxFee: null, focus: 'now', tier: 'lower' });
+    expect(lower.results.every((r) => (r.player.divisionTier ?? 99) > lower.myTier)).toBe(true);
+    const higher = c.scout({ position: 'any', minAge: 0, maxAge: 40, maxFee: null, focus: 'now', tier: 'higher' });
+    expect(higher.results.every((r) => (r.player.divisionTier ?? -1) < higher.myTier)).toBe(true);
+
+    const kid = s.results[0]!;
+    const rep = c.scoutReport(kid.player.id)!;
+    expect(rep.academy).toBe(true);
+    expect(['grow', 'nearPeak']).toContain(rep.outlook.kind);
+    const q = c.offerQuote(kid.player.id)!;
+    expect(q.academy).toBe(true);
+    expect(c.submitOffer(kid.player.id, q.askingFee!, 0, 1).ok).toBe(true);
+    g.playDay();
+    const p = g.findPlayer(kid.player.id)!.p;
+    expect(p.teamId).toBe(a!.id);
+    expect(p.status).toBe('academy');
+    expect(p.contract).toBeNull();
+    expect(c.myTeam.rotation).not.toContain(p.id);
+  }, 120_000);
+});

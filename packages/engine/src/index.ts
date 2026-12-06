@@ -35,6 +35,7 @@ export {
   aiAskingFee,
   transferQuote,
   precheckOffer,
+  isAcademyDeal,
   resolveHumanOffer,
   aiOffersForPlayers,
   acceptIncomingOffer,
@@ -98,12 +99,13 @@ export {
   scoutEstimate,
   scoutPotRange,
   scoutFit,
+  scoutOutlook,
   scoutResultCount,
   scoutSkillFactor,
   followFactor,
   trueWorth,
 } from './market/scout.js';
-export type { ScoutGroup, TeamNeeds, ScoutEstimate, FitReport, FitReason, FitConcern, TraitBand } from './market/scout.js';
+export type { ScoutGroup, TeamNeeds, ScoutEstimate, ScoutOutlook, FitReport, FitReason, FitConcern, TraitBand } from './market/scout.js';
 export { playerWishes, refusalReasons, clubStance, acceptChance, likelySalary } from './market/negotiation.js';
 export type { PlayerWishes, RefusalReason, ClubStance } from './market/negotiation.js';
 export { FAME, GAME_RECORDS, SEASON_RECORDS, TEAM_RECORDS, fameOf, legendLevel, legendProgress, pirPerGame, ensureNumbers, retireJersey } from './season/fame.js';

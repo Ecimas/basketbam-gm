@@ -416,6 +416,8 @@ export interface OfferQuoteDto {
   loanFee: number | null;
   /** Another person offers him for a loan: minutes per game they ask the borrower to promise. */
   loanMinutes: number | null;
+  /** Another club's academy player: he would join your academy (no wage until promoted). */
+  academy: boolean;
 }
 
 export interface MyOfferDto {
@@ -1098,8 +1100,10 @@ export interface ScoutSearchFilter {
   maxAge: number;
   /** Highest fee the club wants to pay (null: no limit). */
   maxFee: number | null;
-  /** now: best help this season; future: young talents; bargain: worth most for the price. */
-  focus: 'now' | 'future' | 'bargain';
+  /** now: best help this season; future: young talents; bargain: worth most for the price; academy: other clubs' academy talents. */
+  focus: 'now' | 'future' | 'bargain' | 'academy';
+  /** Divisions to watch, relative to mine (default: all). */
+  tier?: 'any' | 'same' | 'lower' | 'higher';
 }
 
 export type ScoutReasonDto =
@@ -1113,7 +1117,8 @@ export type ScoutReasonDto =
   | { key: 'affordable' }
   | { key: 'producer'; eff: number }
   | { key: 'contractEnding' }
-  | { key: 'character'; trait: string };
+  | { key: 'character'; trait: string }
+  | { key: 'prospect'; potMid: number; core: number };
 
 export type ScoutConcernDto =
   | { key: 'overpriced'; worth: number; price: number }
@@ -1140,6 +1145,8 @@ export interface ScoutCandidateDto {
   /** The main reason (first one). */
   reason: ScoutReasonDto | null;
   following: boolean;
+  /** Another club's academy player. */
+  academy: boolean;
 }
 
 export interface ScoutFollowDto extends ScoutCandidateDto {
@@ -1158,6 +1165,8 @@ export interface ScoutInfoDto {
 
 export interface ScoutDto {
   scout: ScoutInfoDto;
+  /** My division tier (0 = top). */
+  myTier: number;
   /** Positions the team needs most (first = most). */
   needPositions: Position[];
   weakGroups: ScoutGroupKey[];
@@ -1194,6 +1203,10 @@ export interface ScoutReportDto {
   salaryDemand: number;
   suggestedFee: number | null;
   following: { days: number; ovrThen: number; valueThen: number; worthThen: number } | null;
+  /** Will he still improve (scout's view). */
+  outlook: { kind: 'grow' | 'nearPeak' | 'peak' | 'decline'; gain: number; years: number; pace: 'fast' | 'slow' | null };
+  /** Another club's academy player: he would join your academy. */
+  academy: boolean;
   followCount: number;
   followMax: number;
   own: boolean;

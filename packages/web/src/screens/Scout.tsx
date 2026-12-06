@@ -34,6 +34,8 @@ export function reasonText(r: ScoutReasonDto, i: I18n): string {
       return t('sc.r.producer', { eff: i.num(r.eff, 1) });
     case 'character':
       return t(`rp.${r.trait}.high` as Key);
+    case 'prospect':
+      return t('sc.r.prospect', { pot: r.potMid, core: r.core });
     default:
       return t(`sc.r.${r.key}` as Key);
   }
@@ -64,7 +66,7 @@ function FitBar({ fit }: { fit: number }) {
 
 function CandidateLine({ c, extra }: { c: ScoutCandidateDto; extra?: ReactNode }) {
   const i = useI18n();
-  const { t, money } = i;
+  const { t, money, division } = i;
   const { open } = useApp();
   const p = c.player;
   return (
@@ -76,9 +78,17 @@ function CandidateLine({ c, extra }: { c: ScoutCandidateDto; extra?: ReactNode }
           <Pill tone={VERDICT_TONE[c.verdict]}>
             {t(`sc.v.${c.verdict}`)} · {c.fit}
           </Pill>
+          {c.academy && <Pill tone="good">{t('sc.academyTag')}</Pill>}
           {c.following && <Pill tone="info">{t('sc.followingTag')}</Pill>}
           {p.pendingOffer && <Pill tone="info">{t('pl.offerPending')}</Pill>}
           {extra}
+          {p.team && (
+            <span className="small muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexBasis: '100%' }}>
+              <Crest team={p.team} size={14} />
+              {p.team.name}
+              {p.divisionTier !== null ? ` · ${division(p.divisionTier, 0).replace(/ 1$/, '')}` : ''}
+            </span>
+          )}
           {c.reason && <span className="small muted" style={{ flexBasis: '100%' }}>{reasonText(c.reason, i)}</span>}
         </>
       }
@@ -153,7 +163,7 @@ export function ScoutPage() {
             <div className="full" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="small muted" style={{ fontWeight: 600 }}>{t('sc.search')}</div>
               <div className="seg">
-                {(['now', 'future', 'bargain'] as const).map((x) => (
+                {(['now', 'future', 'bargain', 'academy'] as const).map((x) => (
                   <button key={x} aria-pressed={f.focus === x} onClick={() => setF({ ...f, focus: x })}>
                     {t(`sc.focus.${x}`)}
                   </button>
@@ -172,6 +182,20 @@ export function ScoutPage() {
                   </button>
                 ))}
               </div>
+              <select
+                className="select"
+                aria-label={t('sc.tier')}
+                value={f.tier ?? 'any'}
+                onChange={(e) => setF({ ...f, tier: e.target.value as NonNullable<ScoutSearchFilter['tier']> })}
+              >
+                {(['any', 'same', 'lower', 'higher'] as const)
+                  .filter((x) => !(x === 'higher' && d.myTier === 0))
+                  .map((x) => (
+                    <option key={x} value={x}>
+                      {t(`sc.tier.${x}`)}
+                    </option>
+                  ))}
+              </select>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
                 <select className="select" aria-label={t('sc.budget')} value={f.maxFee ?? ''} onChange={(e) => setF({ ...f, maxFee: e.target.value ? Number(e.target.value) : null })}>
                   {FEES.map((v) => (
@@ -197,6 +221,7 @@ export function ScoutPage() {
                 </select>
               </div>
               {f.focus === 'future' && <div className="small muted">{t('sc.futureHint')}</div>}
+              {f.focus === 'academy' && <div className="small muted">{t('sc.academyHint')}</div>}
             </div>
 
             <Card tight className="full">
@@ -257,9 +282,13 @@ function Report({ r }: { r: ScoutReportDto }) {
           ) : (
             <Pill tone="good">{t('pl.freeAgent')}</Pill>
           )}
-          <span className="small muted">
-            · {i.money(p.salaryDemand)} {t('sc.perSeason')}
-          </span>
+          {r.academy ? (
+            <Pill tone="good">{t('sc.academyTag')}</Pill>
+          ) : (
+            <span className="small muted">
+              · {i.money(p.salaryDemand)} {t('sc.perSeason')}
+            </span>
+          )}
         </div>
       </Card>
 
@@ -299,6 +328,22 @@ function Report({ r }: { r: ScoutReportDto }) {
         )}
       </Card>
 
+      <Card title={t('sc.outlookTitle')}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Pill tone={r.outlook.kind === 'grow' ? 'good' : r.outlook.kind === 'decline' ? 'bad' : 'neutral'}>{t(`sc.out.${r.outlook.kind}`)}</Pill>
+          {r.outlook.kind === 'grow' || r.outlook.kind === 'nearPeak' ? (
+            <span className="num" style={{ fontWeight: 700 }}>
+              OVR {p.ovr} → ~{p.ovr + r.outlook.gain}
+            </span>
+          ) : null}
+        </div>
+        <p style={{ marginBottom: 0 }}>
+          {t(`sc.outText.${r.outlook.kind}`, { gain: r.outlook.gain, years: r.outlook.years, pot: r.potLo === r.potHi ? String(r.potLo) : `${r.potLo}–${r.potHi}` })}
+          {r.outlook.pace ? ` ${t(`sc.pace.${r.outlook.pace}`)}` : ''}
+        </p>
+        {r.academy && <p className="small muted" style={{ marginBottom: 0 }}>{t('sc.academyNote')}</p>}
+      </Card>
+
       <Card title={t('sc.priceTitle')}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
           <span>{t('sc.worth')}</span>
@@ -313,7 +358,7 @@ function Report({ r }: { r: ScoutReportDto }) {
           <span className="muted">{t('sc.marketValue')}</span>
           <b className="num">{money(p.marketValue)}</b>
           <span className="muted">{t('sc.salary')}</span>
-          <b className="num">{money(r.salaryDemand)}</b>
+          <b className="num">{r.academy ? t('sc.noWage') : money(r.salaryDemand)}</b>
           <span className="muted">POT</span>
           <b className="num">{r.potLo === r.potHi ? r.potLo : `${r.potLo}–${r.potHi}`}</b>
         </div>
