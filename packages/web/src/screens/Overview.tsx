@@ -283,8 +283,11 @@ function DecisionRow({ d, onOpen }: { d: Decision; onOpen: () => void }) {
     return (
       <div className="row" style={{ cursor: 'default', flexWrap: 'wrap' }}>
         <div className="grow" role="button" tabIndex={0} onClick={onOpen} style={{ cursor: 'pointer' }}>
-          <Pill tone="warn">{human ? t('dec.human') : t('dec.incoming')}</Pill>
-          <div style={{ marginTop: 4 }}>{d.loan ? t('dec.loanText', params) : t('dec.incomingText', params)}</div>
+          <Pill tone="warn">{human ? t('dec.human') : d.loan ? t('dec.loanReq') : t('dec.incoming')}</Pill>
+          <div style={{ marginTop: 4 }}>
+            {d.loan ? t('dec.loanText', params) : t('dec.incomingText', params)}
+            {d.loan && d.minMinutes ? ` ${t('dec.loanMin', { n: d.minMinutes })}` : ''}
+          </div>
           <div className="small" style={{ color: 'var(--accent)', fontWeight: 600, marginTop: 2 }}>
             {d.expiresInDays && d.expiresInDays > 1 ? t('dec.incomingDays', { n: d.expiresInDays }) : t('dec.incomingToday')}
           </div>

@@ -2,7 +2,7 @@ import { useI18n, type Key } from '../i18n';
 import type { PlayerCard } from '../game/dto';
 
 /** The coaches' view of a player: where his career is heading and what kind of person he is. */
-export function PlayerReportView({ p }: { p: PlayerCard }) {
+export function PlayerReportView({ p }: { p: Pick<PlayerCard, 'report' | 'potLo' | 'potHi' | 'age'> }) {
   const { t } = useI18n();
   const r = p.report;
   const pot = p.potLo === p.potHi ? `${p.potLo}` : `${p.potLo}–${p.potHi}`;
