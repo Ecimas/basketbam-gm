@@ -4,7 +4,7 @@ import { useApp } from '../ui/app-context';
 import { BudgetBar, Sheet, Stepper, moneyStep } from '../ui/components';
 import type { OfferQuoteDto } from '../game/dto';
 
-export function OfferSheet({ playerId, fee: suggested }: { playerId: string; fee?: number }) {
+export function OfferSheet({ playerId, fee: suggested, loan: wantLoan }: { playerId: string; fee?: number; loan?: boolean }) {
   const { t, money } = useI18n();
   const { api, act, close, toast } = useApp();
   const [q, setQ] = useState<OfferQuoteDto | null>(null);
@@ -22,8 +22,12 @@ export function OfferSheet({ playerId, fee: suggested }: { playerId: string; fee
       setFee(suggested !== undefined && (d.askingFee === null || suggested >= d.askingFee) ? suggested : d.askingFee ?? (d.humanOwned ? d.marketValue : 0));
       setSalary(d.salaryDemand);
       setYears(d.preferredYears);
+      if (wantLoan && (d.loanFee !== null || d.humanOwned)) {
+        setKind('loan');
+        setFee(d.loanFee ?? Math.max(10_000, Math.round((d.marketValue * 0.12) / 1000) * 1000));
+      }
     });
-  }, [api, playerId, suggested]);
+  }, [api, playerId, suggested, wantLoan]);
 
   if (!q) return <Sheet onClose={close} label={t('of.title')}><div className="muted">{t('loading')}</div></Sheet>;
   const p = q.player;
@@ -44,7 +48,7 @@ export function OfferSheet({ playerId, fee: suggested }: { playerId: string; fee
 
   const submit = () =>
     act(async () => {
-      const r = await api.submitOffer(playerId, isFree ? 0 : fee, wage, loan ? 1 : years, loan ? 'loan' : 'transfer');
+      const r = await api.submitOffer(playerId, isFree ? 0 : fee, wage, loan ? 1 : years, loan ? 'loan' : 'transfer', loan ? q.loanMinutes ?? 0 : 0);
       if (r.ok) {
         toast(t('of.submitted'));
         close();
@@ -99,6 +103,7 @@ export function OfferSheet({ playerId, fee: suggested }: { playerId: string; fee
       </div>
 
       {q.humanOwned && <div className="panel small">{t('of.humanOwned')}</div>}
+      {loan && q.loanMinutes ? <div className="panel small">{t('of.loanPromise', { n: q.loanMinutes })}</div> : null}
       {q.askingFee === null && !q.humanOwned && !loan && <div className="bad small">{t('of.notForSale')}</div>}
       {q.rosterFull && <div className="bad small">{t('of.rosterFull')}</div>}
 

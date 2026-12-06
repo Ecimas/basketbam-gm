@@ -1392,6 +1392,20 @@ const lt = {
   'news.loanBack': '{player} grįžo iš {team} anksčiau laiko.',
   'reason.tooEarly': 'per anksti: palauk 5 žaidimo dienas',
   'reason.borrowerShort': 'tam klubui liktų per mažai žaidėjų',
+  'sec.loanMarket': 'Paskolos',
+  'lm.title': 'Išsinuomoti žaidėją',
+  'lm.all': 'Visi',
+  'lm.people': 'Siūlo kitų žmonių klubai',
+  'lm.peopleEmpty': 'Šiuo metu nė vienas žmogus nesiūlo žaidėjų paskolai.',
+  'lm.ai': 'Skolina AI klubai',
+  'lm.aiHint': 'Atsarginiai, kurių klubai neprieštarautų paskolinti iki sezono pabaigos. Algą moka tavo klubas.',
+  'lm.promise': 'Reikia žadėti {n}+ min.',
+  'lm.ask': 'Prašyti',
+  'lm.sent': 'Išsiųsta',
+  'lm.mine': 'Tavo paskolai siūlomi žaidėjai: {n}.',
+  'lm.mineNone': 'Savo žaidėjų paskolai dar nesiūlai. Juos matys ir kiti žmonės, ir AI klubai.',
+  'lm.toMine': 'Mano paskolos',
+  'of.loanPromise': 'Savininkas prašo pažado: jis žais bent {n} min. per rungtynes. Jei nesilaikysi, jis galės žaidėją susigrąžinti nemokamai.',
 };
 
 export type Key = keyof typeof lt;
@@ -2786,6 +2800,20 @@ const en: Record<Key, string> = {
   'news.loanBack': '{player} came back early from {team}.',
   'reason.tooEarly': 'too early: wait 5 game days',
   'reason.borrowerShort': 'that club would have too few players',
+  'sec.loanMarket': 'Loans',
+  'lm.title': 'Borrow a player',
+  'lm.all': 'All',
+  'lm.people': "Offered by other people's clubs",
+  'lm.peopleEmpty': 'No person offers a player for a loan right now.',
+  'lm.ai': 'AI clubs lend',
+  'lm.aiHint': 'Reserves their clubs would lend until the end of the season. Your club pays the wage.',
+  'lm.promise': 'Promise {n}+ min',
+  'lm.ask': 'Ask',
+  'lm.sent': 'Sent',
+  'lm.mine': 'Your players offered for a loan: {n}.',
+  'lm.mineNone': 'You offer none of your players for a loan yet. Other people and AI clubs both see them.',
+  'lm.toMine': 'My loans',
+  'of.loanPromise': 'The owner asks for a promise: he plays at least {n} min per game. If you break it, they can take him back for free.',
 };
 
 const dicts: Record<Lang, Record<Key, string>> = { lt, en };

@@ -3,7 +3,8 @@ import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Crest, Loading, Pill, Sheet, TopBar } from '../ui/components';
 import { PlayerReportView } from '../ui/PlayerReport';
-import type { LoanClause, LoanDto, LoanReportDto, RosterSkills } from '../game/dto';
+import { POSITIONS, type Position } from '@basketbam/engine';
+import type { LoanClause, LoanDto, LoanMarketRow, LoanReportDto, RosterSkills } from '../game/dto';
 
 const CLAUSE_TONE: Record<LoanClause, 'good' | 'bad' | 'warn' | 'neutral'> = { none: 'neutral', ok: 'good', low: 'warn', broken: 'bad' };
 /** Minutes bar scale: a full game is 40 minutes. */
@@ -343,5 +344,71 @@ export function LoanOfferSheet({ playerId }: { playerId: string }) {
         <button className="btn full" onClick={() => save(null)}>{t('ln.stopOffer')}</button>
       )}
     </Sheet>
+  );
+}
+
+/** Market > Loans: players I can borrow, from other people's clubs and from AI clubs. */
+export function LoanMarketPage() {
+  const { t } = useI18n();
+  const { close, goTab } = useApp();
+  const [pos, setPos] = useState<Position | 'any'>('any');
+  const m = useData((a) => a.loanMarket({ position: pos, maxAge: 40 }), [pos]);
+  return (
+    <>
+      <TopBar title={t('lm.title')} onBack={close} />
+      <main className="content">
+        <div className="chips full">
+          <button className="chip" aria-pressed={pos === 'any'} onClick={() => setPos('any')}>{t('lm.all')}</button>
+          {POSITIONS.map((p) => (
+            <button key={p} className="chip" aria-pressed={pos === p} onClick={() => setPos(pos === p ? 'any' : p)}>{p}</button>
+          ))}
+        </div>
+        {!m ? (
+          <Loading />
+        ) : (
+          <>
+            <Card title={t('lm.people')} tight>
+              {m.people.length === 0 ? (
+                <div className="small muted" style={{ padding: '10px 0' }}>{t('lm.peopleEmpty')}</div>
+              ) : (
+                m.people.map((r) => <LoanMarketLine key={r.id} r={r} />)
+              )}
+            </Card>
+            <Card title={t('lm.ai')} tight>
+              <div className="small muted" style={{ padding: '8px 0 4px' }}>{t('lm.aiHint')}</div>
+              {m.ai.map((r) => <LoanMarketLine key={r.id} r={r} />)}
+            </Card>
+            <Card>
+              <div className="small muted" style={{ marginBottom: 8 }}>{m.myListed ? t('lm.mine', { n: m.myListed }) : t('lm.mineNone')}</div>
+              <button className="btn full" onClick={() => goTab('team', 'loans')}>{t('lm.toMine')}</button>
+            </Card>
+          </>
+        )}
+      </main>
+    </>
+  );
+}
+
+function LoanMarketLine({ r }: { r: LoanMarketRow }) {
+  const { t, money } = useI18n();
+  const { open } = useApp();
+  return (
+    <div className="row" style={{ gap: 10, alignItems: 'center' }}>
+      {r.team && <Crest team={r.team} size={32} />}
+      <button className="grow" style={{ textAlign: 'left', background: 'none', border: 0, padding: 0, cursor: 'pointer', minWidth: 0, color: 'inherit', font: 'inherit' }} onClick={() => open({ kind: 'player', id: r.id })}>
+        <div className="name">{r.name}</div>
+        <div className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {r.position} · {t('pl.age', { n: r.age })} · {r.team?.name}
+        </div>
+        <div className="small" style={{ display: 'flex', gap: 6, marginTop: 3, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span style={{ fontWeight: 600 }}>{money(r.loanFee)}</span>
+          {r.minMinutes > 0 && <Pill tone="info">{t('lm.promise', { n: r.minMinutes })}</Pill>}
+        </div>
+      </button>
+      <span className="num" style={{ fontWeight: 700, fontSize: 22, minWidth: 28, textAlign: 'center' }}>{r.ovr}</span>
+      <button className="btn primary" disabled={r.pendingOffer} onClick={() => open({ kind: 'offer', playerId: r.id, loan: true })}>
+        {r.pendingOffer ? t('lm.sent') : t('lm.ask')}
+      </button>
+    </div>
   );
 }
