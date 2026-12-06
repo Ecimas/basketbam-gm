@@ -149,6 +149,15 @@ export interface Player {
   honours?: PlayerHonours;
   /** Jersey number at his club (given out automatically, never a retired one). */
   number?: number;
+  /** How and for how much his current club got him (set on every move; missing: academy or first squad). */
+  acquired?: Acquired;
+}
+
+/** How a club got a player and what it paid. */
+export interface Acquired {
+  fee: number;
+  season: number;
+  how: TransferRecord['kind'];
 }
 
 export interface PlayerHonours {

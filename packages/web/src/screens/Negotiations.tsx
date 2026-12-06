@@ -3,6 +3,7 @@ import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Crest, Loading, Pill, TopBar } from '../ui/components';
 import type { NegotiationDto, OfferAttemptDto } from '../game/dto';
+import { ProfitLine } from './SaleOffer';
 
 const STATUS_TONE: Record<OfferAttemptDto['status'], 'good' | 'info' | 'bad' | 'warn' | 'neutral'> = {
   pending: 'info',
@@ -39,6 +40,7 @@ export function NegotiationsPage() {
 
 function Terms({ a }: { a: OfferAttemptDto }) {
   const { t, money } = useI18n();
+  if (a.kind === 'sale') return <>{t('ng.termsSale', { team: a.clubName ?? '?', fee: money(a.fee) })}</>;
   if (a.kind === 'loan') return <>{t('ng.termsLoan', { fee: money(a.fee) })}</>;
   if (a.fee > 0) return <>{t('ng.termsFee', { fee: money(a.fee), salary: money(a.salary), years: a.years })}</>;
   return <>{t('ng.terms', { salary: money(a.salary), years: a.years })}</>;
@@ -49,9 +51,39 @@ function whyLines(a: OfferAttemptDto, t: (k: Key, p?: Record<string, string | nu
   if (a.status !== 'rejected') return [];
   if (a.reason === 'playerRefused' && a.why.length) return a.why.map((w) => t(`ng.why.${w}` as Key));
   if (a.reason === 'feeTooLow') return [a.askingFee ? t('ng.r.feeTooLow', { fee: money(a.askingFee) }) : t('ng.r.feeTooLowNoFee')];
-  if (a.reason === 'notForSale' || a.reason === 'ownerDeclined' || a.reason === 'humanOwner') return [t(`ng.r.${a.reason}` as Key)];
+  if (a.reason === 'notForSale' || a.reason === 'ownerDeclined' || a.reason === 'humanOwner' || a.reason === 'declinedByMe' || a.reason === 'walkedAway' || a.reason === 'buyerDeclined') return [t(`ng.r.${a.reason}` as Key)];
   const r = t(`reason.${a.reason ?? 'playerRefused'}` as Key);
   return [r.charAt(0).toUpperCase() + r.slice(1) + '.'];
+}
+
+/** The back-and-forth on a bid for my player, and the profit at the latest fee. */
+function SaleSteps({ a }: { a: OfferAttemptDto }) {
+  const { t, money } = useI18n();
+  return (
+    <div className="panel small" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {a.steps.length > 1 && (
+        <div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('ng.steps')}</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            {a.steps.map((x, i) => (
+              <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {i > 0 && <span className="muted">→</span>}
+                <Pill tone={x.by === 'me' ? 'info' : 'neutral'}>{x.by === 'me' ? t('ng.stepMe', { fee: money(x.fee) }) : t('ng.stepThem', { team: a.clubName ?? '?', fee: money(x.fee) })}</Pill>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {a.paid !== null && (
+        <>
+          <div className="muted">
+            {t('so.paid')}: {money(a.paid)}
+          </div>
+          <ProfitLine profit={a.fee - a.paid} />
+        </>
+      )}
+    </div>
+  );
 }
 
 function Line({ ok, children }: { ok: boolean | null; children: React.ReactNode }) {
@@ -73,7 +105,8 @@ function NegotiationCard({ n }: { n: NegotiationDto }) {
   const why = whyLines(last, t, money);
   const p = n.player;
   const done = last.status === 'accepted';
-  const w = done ? null : n.wishes;
+  const sale = last.kind === 'sale';
+  const w = done || sale ? null : n.wishes;
 
   const offerAgain = () => {
     const x = n.next;
@@ -101,13 +134,15 @@ function NegotiationCard({ n }: { n: NegotiationDto }) {
             )}
           </div>
         </div>
-        <Pill tone={STATUS_TONE[last.status]}>{t(`ng.st.${last.status}` as Key)}</Pill>
+        <Pill tone={STATUS_TONE[last.status]}>{t(sale && last.status === 'accepted' ? 'ng.st.sold' : sale && last.status === 'pending' ? 'ng.st.yourTurn' : (`ng.st.${last.status}` as Key))}</Pill>
       </button>
 
       <div className="small">
         <strong>{t(`ng.kind.${last.kind}` as Key)}</strong> · <Terms a={last} />
         <div className="muted">{t('ng.when', { season: last.season, round: last.round + 1 })}</div>
       </div>
+
+      {sale && <SaleSteps a={last} />}
 
       {why.length > 0 && (
         <div className="panel small" style={{ borderLeft: '3px solid #dc2626' }}>
@@ -119,7 +154,7 @@ function NegotiationCard({ n }: { n: NegotiationDto }) {
           ))}
         </div>
       )}
-      {last.status === 'pending' && <div className="small muted">{t('ng.pendingNote')}</div>}
+      {last.status === 'pending' && !sale && <div className="small muted">{t('ng.pendingNote')}</div>}
 
       {w && (
         <div className="panel small">
@@ -132,7 +167,7 @@ function NegotiationCard({ n }: { n: NegotiationDto }) {
         </div>
       )}
 
-      {!done && n.club && n.club.stance !== 'freeAgent' && (
+      {!done && !sale && n.club && n.club.stance !== 'freeAgent' && (
         <div className="panel small">
           <div style={{ fontWeight: 600, marginBottom: 2 }}>{t('ng.clubTitle', { club: n.club.name })}</div>
           <Line ok={null}>{t(`ng.c.${n.club.stance}` as Key)}</Line>
