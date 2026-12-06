@@ -49,4 +49,38 @@ describe('loaned-out players', () => {
     expect(c.club().cash).toBe(cash - r.recall!.cost);
     expect(c.overview().news.some((n) => n.kind === 'loanBack')).toBe(true);
   }, 120_000);
+
+  it('another person borrows a player offered for a loan, with the asked minutes', () => {
+    const g = GameWorld.create(11, 2);
+    const [a, b] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    expect(g.join('ben', b!.id, brand('Ereliai')).ok).toBe(true);
+    const ana = g.session(a!.id);
+    const ben = g.session(b!.id);
+    const p = ana.roster().rotation[6]!;
+    expect(ana.setLoanListed(p.id, 20).ok).toBe(true);
+    const market = ben.loanMarket({ position: 'any', maxAge: 40 });
+    const row = market.people.find((r) => r.id === p.id)!;
+    expect(row).toBeDefined();
+    expect(row.minMinutes).toBe(20);
+    expect(row.person).toBe(true);
+    expect(market.ai.length).toBeGreaterThan(0);
+    expect(market.ai.every((r) => !r.person && r.loanFee > 0)).toBe(true);
+    expect(ana.loanMarket({ position: 'any', maxAge: 40 }).people.some((r) => r.id === p.id)).toBe(false);
+    const q = ben.offerQuote(p.id)!;
+    expect(q.loanMinutes).toBe(20);
+    expect(q.loanFee).toBe(row.loanFee);
+    // Ben's request carries the 20-minute promise even if he asked for less.
+    expect(ben.submitOffer(p.id, row.loanFee, 0, 1, 'loan', 0)).toEqual({ ok: true });
+    const d = ana.overview().decisions.find((x) => x.kind === 'humanOffer' && x.playerId === p.id)!;
+    expect(d.loan).toBe(true);
+    expect(d.minMinutes).toBe(20);
+    expect(ana.respondHumanOffer(d.id, true)).toEqual({ ok: true });
+    const l = ana.loans().find((x) => x.playerId === p.id)!;
+    expect(l.out).toBe(true);
+    expect(l.minMinutes).toBe(20);
+    expect(ben.loans().find((x) => x.playerId === p.id)!.out).toBe(false);
+    expect(ben.loanReport(p.id)!.recall).toBeNull();
+    expect(ben.loanMarket({ position: 'any', maxAge: 40 }).people.some((r) => r.id === p.id)).toBe(false);
+  }, 60_000);
 });

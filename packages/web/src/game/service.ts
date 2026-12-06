@@ -21,6 +21,7 @@ import type {
   HumanOfferDto,
   LoanDto,
   LoanListingDto,
+  LoanMarketDto,
   LoanReportDto,
   ScheduleDto,
   StaffMarketDto,
@@ -164,8 +165,8 @@ export class GameService {
 
   // ---------- actions ----------
 
-  submitOffer(playerId: string, fee: number, salary: number, years: number, kind: 'transfer' | 'loan' = 'transfer'): Promise<ActionResult> {
-    return this.act(this.c.submitOffer(playerId, fee, salary, years, kind));
+  submitOffer(playerId: string, fee: number, salary: number, years: number, kind: 'transfer' | 'loan' = 'transfer', minMinutes = 0): Promise<ActionResult> {
+    return this.act(this.c.submitOffer(playerId, fee, salary, years, kind, minMinutes));
   }
   cancelOffer(id: string): Promise<ActionResult> {
     return this.act(this.c.cancelOffer(id));
@@ -217,6 +218,9 @@ export class GameService {
   }
   loanReport(playerId: string): LoanReportDto | null {
     return this.c.loanReport(playerId);
+  }
+  loanMarket(f: Parameters<ClubSession['loanMarket']>[0]): LoanMarketDto {
+    return this.c.loanMarket(f);
   }
   loanListings(): LoanListingDto[] {
     return this.c.loanListings();

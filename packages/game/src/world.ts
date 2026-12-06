@@ -186,6 +186,8 @@ import type {
   HumanOfferDto,
   LoanDto,
   LoanListingDto,
+  LoanMarketDto,
+  LoanMarketRow,
   LoanReportDto,
   HonoursDto,
   RoundTeamDto,
@@ -217,6 +219,8 @@ export interface HumanOffer {
   years: number;
   kind: 'transfer' | 'loan';
   day: number;
+  /** Loan: minutes per game the borrower promises. */
+  minMinutes?: number;
 }
 
 export interface Loan {
@@ -1358,7 +1362,7 @@ export class ClubSession {
       const p = this.g.findPlayer(o.playerId)?.p;
       const buyer = this.g.findTeam(o.fromTeamId);
       if (!p || !buyer) continue;
-      out.push({ kind: 'humanOffer', id: o.id, playerId: p.id, playerName: fullName(p), teamName: teamName(buyer), fee: o.fee, loan: o.kind === 'loan', expiresInDays: Math.max(0, o.day + 3 - this.g.save.day) });
+      out.push({ kind: 'humanOffer', id: o.id, playerId: p.id, playerName: fullName(p), teamName: teamName(buyer), fee: o.fee, loan: o.kind === 'loan', expiresInDays: Math.max(0, o.day + 3 - this.g.save.day), ...(o.minMinutes ? { minMinutes: o.minMinutes } : {}) });
     }
     const late = lg.phase !== 'regular' || lg.round >= this.totalRounds(lg) / 2;
     if (late) {
@@ -1622,6 +1626,48 @@ export class ClubSession {
     return { rows, myOffers, total: cands.length };
   }
 
+  /** Another person offers this player for a loan: the minutes they ask the borrower to promise. */
+  private loanListingOf(p: Player): LoanListing | undefined {
+    if (!p.teamId || p.teamId === this.m.teamId) return undefined;
+    return this.g.save.managers[p.teamId]?.loanListed?.find((x) => x.playerId === p.id);
+  }
+
+  /**
+   * Players I could borrow: those other people offer for a loan (with the minutes they ask for),
+   * then AI clubs' players they would lend.
+   */
+  loanMarket(f: { position: Position | 'any'; maxAge: number }): LoanMarketDto {
+    const me = this.m.teamId;
+    const fits = (p: Player) => (f.position === 'any' || p.position === f.position) && p.age < f.maxAge + 1;
+    const people: LoanMarketRow[] = [];
+    for (const m of Object.values(this.g.save.managers)) {
+      if (m.teamId === me) continue;
+      for (const x of m.loanListed ?? []) {
+        const found = this.g.findPlayer(x.playerId);
+        if (!found || found.p.teamId !== m.teamId || this.g.loanOf(x.playerId) || !fits(found.p)) continue;
+        people.push({ ...this.marketRow(found.p, found.lg), loanFee: personLoanFee(found.p, x.minMinutes), minMinutes: x.minMinutes, person: true });
+      }
+    }
+    people.sort((a, b) => b.ovr - a.ovr);
+    const ai: LoanMarketRow[] = [];
+    const cands: { p: Player; lg: League }[] = [];
+    for (const d of this.world.divisions) {
+      for (const p of Object.values(d.league.players)) {
+        if (p.teamId === me || p.status !== 'roster' || !fits(p)) continue;
+        cands.push({ p, lg: d.league });
+      }
+    }
+    cands.sort((a, b) => b.p.ovr - a.p.ovr);
+    let total = 0;
+    for (const c of cands) {
+      const fee = this.g.aiLoanFee(c.p);
+      if (fee === null) continue;
+      total++;
+      if (ai.length < 40) ai.push({ ...this.marketRow(c.p, c.lg), loanFee: fee, minMinutes: 0, person: false });
+    }
+    return { people, ai, aiTotal: total, myListed: (this.m.loanListed ?? []).length };
+  }
+
   offerQuote(playerId: string): OfferQuoteDto | null {
     const found = this.g.findPlayer(playerId);
     if (!found) return null;
@@ -1629,6 +1675,7 @@ export class ClubSession {
     const team = this.myTeam;
     const budget = wageBudget(team);
     const pay = payroll(this.myLeague, team.id);
+    const listing = this.loanListingOf(p);
     return {
       player: this.marketRow(p, lg),
       askingFee: aiAskingFee(lg, p),
@@ -1641,7 +1688,8 @@ export class ClubSession {
       wageRoom: budget - pay - Math.max(0, -team.finances.cash) * 0.5,
       rosterFull: false,
       humanOwned: this.marketRow(p, lg).humanOwned,
-      loanFee: this.g.aiLoanFee(p),
+      loanFee: this.g.aiLoanFee(p) ?? (listing ? personLoanFee(p, listing.minMinutes) : null),
+      loanMinutes: listing ? listing.minMinutes : null,
     };
   }
 
@@ -1779,8 +1827,8 @@ export class ClubSession {
    * borrows him until the end of the season: the fee goes to the owner and the
    * borrower pays his wages.
    */
-  submitOffer(playerId: string, fee: number, salary: number, years: number, kind: 'transfer' | 'loan' = 'transfer'): ActionResult {
-    if (![fee, salary, years].every((x) => Number.isFinite(x) && x >= 0)) return { ok: false, reason: 'invalid' };
+  submitOffer(playerId: string, fee: number, salary: number, years: number, kind: 'transfer' | 'loan' = 'transfer', minMinutes = 0): ActionResult {
+    if (![fee, salary, years, minMinutes].every((x) => Number.isFinite(x) && x >= 0)) return { ok: false, reason: 'invalid' };
     if (kind !== 'transfer' && kind !== 'loan') return { ok: false, reason: 'invalid' };
     const found = this.g.findPlayer(playerId);
     if (!found) return { ok: false, reason: 'gone' };
@@ -1801,8 +1849,11 @@ export class ClubSession {
     if (committed + fee > this.myTeam.finances.cash) return { ok: false, reason: 'cash' };
     const offer = { id: `o${this.g.save.nextId++}`, playerId, fee: Math.round(fee), salary: Math.round(salary), years: Math.round(years), day: this.g.save.day, kind };
     if (owner && owner.controller !== 'ai') {
-      if (!this.g.save.managers[owner.id]) return { ok: false, reason: 'gone' };
-      this.g.save.humanOffers = [...(this.g.save.humanOffers ?? []), { ...offer, fromTeamId: this.m.teamId, toTeamId: owner.id }];
+      const ownerM = this.g.save.managers[owner.id];
+      if (!ownerM) return { ok: false, reason: 'gone' };
+      // A player offered for a loan comes with the minutes the owner asked for.
+      const promise = kind === 'loan' ? Math.min(40, Math.max(Math.round(minMinutes), ownerM.loanListed?.find((x) => x.playerId === playerId)?.minMinutes ?? 0)) : 0;
+      this.g.save.humanOffers = [...(this.g.save.humanOffers ?? []), { ...offer, fromTeamId: this.m.teamId, toTeamId: owner.id, ...(promise ? { minMinutes: promise } : {}) }];
       return { ok: true };
     }
     this.m.myOffers.push(offer);
@@ -1838,6 +1889,7 @@ export class ClubSession {
             salary: o.salary,
             years: o.years,
             kind: o.kind,
+            minMinutes: o.minMinutes ?? 0,
             mine: o.fromTeamId === this.m.teamId,
           },
         ];
@@ -1865,7 +1917,7 @@ export class ClubSession {
       return { ok: false, reason: 'rosterMin' };
     }
     let res: { ok: boolean; reason?: string };
-    if (o.kind === 'loan') res = this.g.startLoan(o.fromTeamId, p, o.fee);
+    if (o.kind === 'loan') res = this.g.startLoan(o.fromTeamId, p, o.fee, o.minMinutes ?? 0);
     else res = withMarketView(this.world, (view) => resolveHumanOffer(view, o.fromTeamId, o.playerId, { fee: o.fee, salary: o.salary, years: o.years }, this.g.rng(), { sellerAgreed: true }));
     if (res.ok) {
       this.m.listed = this.m.listed.filter((x) => x !== p.id);
@@ -3132,6 +3184,7 @@ export const QUERY_METHODS = [
   'loans',
   'loanReport',
   'loanListings',
+  'loanMarket',
   'receivedHumanOffers',
   'youth',
   'honours',
@@ -3210,6 +3263,11 @@ function lastGameOf(lg: League, teamId: string): ScheduledGame | undefined {
     if (g.result && (g.homeId === teamId || g.awayId === teamId)) return g;
   }
   return undefined;
+}
+
+/** Loan fee a person's player is offered at: a tenth of his value, less when they ask for many minutes. */
+function personLoanFee(p: Player, minMinutes: number): number {
+  return Math.max(5_000, Math.round((p.marketValue * 0.1 * (1 - minMinutes / 60)) / 1000) * 1000);
 }
 
 /** Minutes he got per borrower game (games he sat out count as 0). */
