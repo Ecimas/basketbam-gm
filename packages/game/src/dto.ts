@@ -176,6 +176,71 @@ export interface Overview {
   locker: { mood: number; event: LockerDto['event']; complaining: number } | null;
   /** Press conference waiting for answers. */
   press: PressDto | null;
+  /** My game is being played live right now. */
+  live: LiveBrief | null;
+}
+
+/** A live game in one line (Today screen). */
+export interface LiveBrief {
+  gameId: string;
+  home: TeamRef;
+  away: TeamRef;
+  score: [number, number];
+  period: number;
+  clock: number;
+  finished: boolean;
+}
+
+/** One of my players during a live game. */
+export interface LivePlayerDto {
+  id: string;
+  name: string;
+  position: string;
+  /** 0..1, how fresh he is. */
+  energy: number;
+  fouls: number;
+  onCourt: boolean;
+  min: number;
+  pts: number;
+}
+
+export type LiveOrderDto =
+  | { type: 'sub'; outId: string; inId: string }
+  | { type: 'tactics'; tactics: { pace: string; focus: string; defense: string } }
+  | { type: 'timeout' }
+  | { type: 'control'; control: 'ai' | 'manual' };
+
+/** What I can see and change on my bench. */
+export interface LiveBenchDto {
+  side: 0 | 1;
+  /** 'ai' = the coach makes the subs. */
+  control: 'ai' | 'manual';
+  timeoutsLeft: number;
+  /** Orders waiting for the next stop. */
+  pending: LiveOrderDto[];
+  tactics: { pace: string; focus: string; defense: string };
+  players: LivePlayerDto[];
+}
+
+/** A game being played live: everything so far, re-fetched every few seconds. */
+export interface LiveGameDto {
+  /** Same shape as a finished game's report (events and box so far). */
+  report: GameReportDto;
+  /** Server time of this answer (ISO) and real time per possession. */
+  now: string;
+  stepMs: number;
+  /** Possessions played so far. */
+  steps: number;
+  /** When the next possession is played (ISO). */
+  nextStepAt: string;
+  /** Expected end with the orders so far (ISO). */
+  endsAt: string;
+  finished: boolean;
+  period: number;
+  clock: number;
+  onCourt: [string[], string[]];
+  /** My bench, when it is my game. */
+  bench: LiveBenchDto | null;
 }
 
 export interface SquadWarning {
@@ -574,6 +639,8 @@ export interface DayReport {
   seasonEnded: boolean;
   news: NewsItem[];
   myGame: GameResultDto | null;
+  /** Online testing: the day started live instead of being played at once. */
+  live?: boolean;
 }
 
 /** How the game runs: in this browser, or on the shared server. */
