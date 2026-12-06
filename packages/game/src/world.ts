@@ -43,6 +43,7 @@ import {
   releaseToAi,
   resolveHumanOffer,
   rosterOf,
+  rosterCap,
   salaryDemand,
   scoutedPotential,
   scoutRange,
@@ -820,7 +821,7 @@ export class GameWorld {
     const to = this.findTeam(toTeamId);
     const toLg = leagueOfTeam(this.world, toTeamId);
     if (!from || !to || !toLg) return { ok: false, reason: 'gone' };
-    if (rosterOf(toLg, toTeamId).length >= RULES.rosterMax) return { ok: false, reason: 'rosterFull' };
+    if (rosterOf(toLg, toTeamId).length >= rosterCap(to)) return { ok: false, reason: 'rosterFull' };
     if (to.finances.cash < fee) return { ok: false, reason: 'cash' };
     const fromLg = leagueOfTeam(this.world, from.id);
     if (fromLg && rosterOf(fromLg, from.id).length <= (from.controller === 'human' ? RULES.personRosterMin : RULES.rosterMin)) return { ok: false, reason: 'rosterMin' };
@@ -1386,7 +1387,7 @@ export class ClubSession {
         .map((p) => this.row(p)),
       tactics: team.tactics,
       rosterMin: RULES.personRosterMin,
-      rosterMax: RULES.rosterMax,
+      rosterMax: null,
       captainId: team.captainId && lg.players[team.captainId]?.teamId === team.id ? team.captainId : null,
       squadWarnings: lg.phase === 'offseason' ? [] : this.squadWarnings(),
       depth: this.depthDto(),
@@ -1638,7 +1639,7 @@ export class ClubSession {
       payroll: pay,
       wageBudget: budget,
       wageRoom: budget - pay - Math.max(0, -team.finances.cash) * 0.5,
-      rosterFull: rosterOf(this.myLeague, team.id).length >= RULES.rosterMax,
+      rosterFull: false,
       humanOwned: this.marketRow(p, lg).humanOwned,
       loanFee: this.g.aiLoanFee(p),
     };
@@ -2788,7 +2789,6 @@ export class ClubSession {
     const row = this.marketRow(p, lg);
     const fit = scoutFit(this.myTeam, needs, p, lg, row.onLoan ? null : row.askingFee, skill, this.followDays(p.id) ?? 0, {
       personOwned: row.humanOwned,
-      rosterMax: RULES.rosterMax,
     });
     return { fit, row };
   }
@@ -3052,7 +3052,6 @@ export class ClubSession {
     const lg = this.myLeague;
     const p = lg.players[playerId];
     if (!p || p.teamId !== this.m.teamId || p.status !== 'academy') return { ok: false, reason: 'gone' };
-    if (rosterOf(lg, this.m.teamId).length >= RULES.rosterMax) return { ok: false, reason: 'rosterFull' };
     p.status = 'roster';
     p.contract = { salary: Math.max(30_000, fairSalary(p.ovr, p.age)), yearsLeft: 3 };
     this.myTeam.rotation.push(p.id);
