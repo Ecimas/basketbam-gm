@@ -676,7 +676,7 @@ export class GameWorld {
         side: e.side,
         type: e.type,
         ...(e.playerId ? { player: nameOf(e.playerId), playerId: e.playerId } : {}),
-        ...(e.otherId ? { other: nameOf(e.otherId) } : {}),
+        ...(e.otherId ? { other: nameOf(e.otherId), otherId: e.otherId } : {}),
         ...(e.shot ? { shot: e.shot } : {}),
         score: e.score,
       }));
