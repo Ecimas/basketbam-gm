@@ -65,7 +65,11 @@ export interface NewsItem {
     | 'traineePromoted'
     | 'staffBid'
     | 'staffSold'
-    | 'staffBought';
+    | 'staffBought'
+    | 'staffLoanRequest'
+    | 'staffLent'
+    | 'staffLoanEnded'
+    | 'staffRecalled';
   params: Record<string, string | number>;
 }
 
@@ -705,6 +709,8 @@ export interface StaffDto {
   nextLicence: { name: string; cost: number; days: number; cap: number; needSkill: number; ready: boolean } | null;
   /** Head coach only: offense, defense, physical or development. */
   specialty: string | null;
+  /** Borrowed from another club until the season ends. */
+  onLoan: boolean;
 }
 
 export interface ClubDto {
@@ -856,7 +862,26 @@ export interface StaffDealDto {
   /** What clubs would roughly pay. */
   value: number;
   listedFee: number | null;
-  bids: { id: string; team: string; fee: number; expiresInDays: number }[];
+  loanListed: boolean;
+  loanFee: number;
+  /** Set when he is borrowed (from this club). */
+  onLoanFrom: string | null;
+  bids: { id: string; team: string; fee: number; expiresInDays: number; loan: boolean }[];
+}
+
+/** My staff member working at another club on loan. */
+export interface StaffLoanOutDto {
+  id: string;
+  name: string;
+  role: string;
+  trainee: boolean;
+  team: string;
+  skillStart: number;
+  skill: number;
+  days: number;
+  canRecall: boolean;
+  recallInDays: number;
+  recallCost: number;
 }
 
 /** A staff member another person offers for sale. */
@@ -869,7 +894,10 @@ export interface StaffExchangeRow {
   trainee: boolean;
   salary: number;
   contractYears: number;
-  fee: number;
+  /** Buyout fee (null: only offered for a loan). */
+  fee: number | null;
+  /** Loan fee until the season ends (null: not offered for a loan). */
+  loanFee: number | null;
   team: string;
   /** Skill of my person in that role (null: empty, or he joins the academy). */
   holderSkill: number | null;

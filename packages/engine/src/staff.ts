@@ -64,12 +64,25 @@ export interface StaffMember {
   xp?: number;
   /** Game days left on a licence course (works at reduced strength meanwhile). */
   courseDaysLeft?: number;
+  /** Offered to other clubs for a loan. */
+  loanListed?: boolean;
+  /** Working at another club on loan until the season ends. */
+  loan?: StaffLoan;
   /** Asking fee when the club offers him to other clubs (staff market). */
   listedFee?: number;
   /** In the club's staff academy (learning, not yet in a role). */
   trainee?: boolean;
   /** Head coach's speciality; missing = worked out from his id. */
   specialty?: CoachSpecialty;
+}
+
+export interface StaffLoan {
+  /** Owner club (he goes back there when the season ends or when recalled). */
+  fromTeamId: string;
+  day: number;
+  fee: number;
+  /** Skill when the loan started (to show what he learned). */
+  skillStart: number;
 }
 
 export type CoachSpecialty = 'offense' | 'defense' | 'physical' | 'development';
@@ -574,3 +587,17 @@ export function staffValue(s: StaffMember): number {
   const years = s.contractYears <= 1 ? 0.7 : 1;
   return Math.max(5_000, Math.round((fair * 1.5 * growth * age * years) / 1000) * 1000);
 }
+
+/** Fee a club pays to borrow a staff member until the season ends. */
+export function staffLoanFee(s: StaffMember): number {
+  return Math.max(2_000, Math.round((staffValue(s) * 0.1) / 1000) * 1000);
+}
+
+/** Game days before the owner may recall a loaned staff member. */
+export const STAFF_RECALL_DAYS = 5;
+
+/**
+ * A trainee on loan works a real job: he learns like he had a very good
+ * teacher (about one and a half times the academy pace).
+ */
+export const LOAN_TEACHER_SKILL = 90;

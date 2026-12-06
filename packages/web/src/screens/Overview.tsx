@@ -108,7 +108,7 @@ export function OverviewScreen() {
           key={d.id}
           icon="🤝"
           tone="warn"
-          title={t('sm.attTitle', { name: d.playerName, team: d.teamName ?? '' })}
+          title={t(d.loan ? 'sl.attTitle' : 'sm.attTitle', { name: d.playerName, team: d.teamName ?? '' })}
           sub={t('sm.attSub', { fee: i.money(d.fee ?? 0), n: d.expiresInDays ?? 0 })}
           action={t('ct.attAct')}
           onClick={() => open({ kind: 'staffDeal', staffId: d.playerId })}

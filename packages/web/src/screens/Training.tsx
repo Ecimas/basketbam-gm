@@ -292,7 +292,8 @@ function StaffTab({ tr }: { tr: TrainingDto }) {
                 <div className="small muted">{t(`role.${role}` as Key)}</div>
                 <div className="name">
                   {s ? s.name : <span className="muted">{t('tr.empty')}</span>}
-                  {s && s.contractYears <= 1 && <> <Pill tone="warn">{t('sx.ending')}</Pill></>}
+                  {s && s.contractYears <= 1 && !s.onLoan && <> <Pill tone="warn">{t('sx.ending')}</Pill></>}
+                  {s?.onLoan && <> <Pill tone="info">{t('sl.pill')}</Pill></>}
                 </div>
                 {s && <div className="small muted">{t('tr.staffLine', { skill: s.skill, salary: money(s.salary), years: s.contractYears })}</div>}
                 {s && (

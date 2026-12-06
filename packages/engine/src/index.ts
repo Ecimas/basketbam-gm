@@ -91,8 +91,11 @@ export {
   generateTrainee,
   traineeDay,
   staffValue,
+  staffLoanFee,
+  STAFF_RECALL_DAYS,
+  LOAN_TEACHER_SKILL,
 } from './staff.js';
-export type { CoachSpecialty, StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';
+export type { CoachSpecialty, StaffLoan, StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';
 export { playerLoadOf } from './staff.js';
 export { balanceVenues } from './season/schedule.js';
 export { fitnessOf, startEnergy, fitnessCost, recoveryRate, fatigueInjuryFactor, injuryRisk, recoverTeams } from './condition.js';

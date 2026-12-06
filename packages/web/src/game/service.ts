@@ -32,6 +32,7 @@ import type {
   StaffAcademyDto,
   StaffDealDto,
   StaffExchangeRow,
+  StaffLoanOutDto,
   TrainingDto,
   DayReport,
   ExtensionDto,
@@ -236,6 +237,9 @@ export class GameService {
   staffExchange(): StaffExchangeRow[] {
     return this.c.staffExchange();
   }
+  staffLoansOut(): StaffLoanOutDto[] {
+    return this.c.staffLoansOut();
+  }
   loans(): LoanDto[] {
     return this.c.loans();
   }
@@ -361,6 +365,15 @@ export class GameService {
   }
   respondStaffBid(bidId: string, accept: boolean): Promise<ActionResult> {
     return this.act(this.c.respondStaffBid(bidId, accept));
+  }
+  setStaffLoanListed(staffId: string, on: boolean): Promise<ActionResult> {
+    return this.act(this.c.setStaffLoanListed(staffId, on));
+  }
+  recallStaff(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.recallStaff(staffId));
+  }
+  borrowStaff(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.borrowStaff(staffId));
   }
   buyStaff(staffId: string): Promise<ActionResult> {
     return this.act(this.c.buyStaff(staffId));
