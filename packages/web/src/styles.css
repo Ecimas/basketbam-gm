@@ -516,6 +516,37 @@ button.plain { background: none; border: 0; padding: 0; color: inherit; cursor: 
 .rp-speed { min-width: 52px; font-weight: 700; }
 .rp-periods { gap: 6px; }
 .rp-periods .chip { padding-left: 11px; padding-right: 11px; }
+
+/* Hall of fame */
+.fm-shelf {
+  display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; min-height: 74px; padding: 10px 10px 12px;
+  background: linear-gradient(#fff8ef, #fdebd3); border-radius: 10px; border-bottom: 8px solid #a16207; box-shadow: inset 0 -2px 0 #78350f;
+}
+.fm-cup { display: flex; flex-direction: column; align-items: center; font-size: 34px; line-height: 1; }
+.fm-cup.fm-award, .fm-cup.fm-promoted { font-size: 26px; }
+.fm-cup small { font-family: var(--num); font-size: 11px; color: var(--muted); margin-top: 2px; }
+.fm-empty-shelf { color: var(--muted); font-size: 13px; align-self: center; width: 100%; text-align: center; }
+.fm-rafters { display: flex; gap: 10px; overflow-x: auto; padding: 4px 0 2px; border-top: 4px solid #374151; }
+.fm-banner {
+  flex: none; width: 62px; height: 86px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 86%, 0 100%); padding-bottom: 10px;
+}
+.fm-banner b { font-size: 32px; line-height: 1; }
+.fm-banner span { font-size: 10px; font-weight: 700; text-transform: uppercase; max-width: 56px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-banner-empty { background: repeating-linear-gradient(45deg, var(--line2), var(--line2) 6px, #fff 6px, #fff 12px); color: var(--faint); }
+.fm-legend { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line2); }
+.fm-legend:first-of-type { border-top: 0; }
+.fm-legend .name { font-weight: 700; }
+.fm-legend.great .fm-jersey { box-shadow: 0 0 0 3px #fbbf24; }
+.fm-jersey {
+  flex: none; width: 54px; height: 60px; border: 0; border-radius: 10px 10px 6px 6px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  clip-path: polygon(22% 0, 78% 0, 100% 18%, 88% 30%, 88% 100%, 12% 100%, 12% 30%, 0 18%);
+}
+.fm-jersey .num { font-size: 26px; font-weight: 700; }
+.fm-stars { color: #d97706; font-size: 13px; letter-spacing: 1px; }
+.fm-mini { display: flex; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 3px; }
+.fm-mini b { font-size: 16px; color: var(--ink); }
+.fm-rec-val { width: 52px; flex: none; text-align: center; font-size: 26px; font-weight: 700; color: var(--accent); }
 /* Team > Contracts: one card per ending contract, report opens in place. */
 .ct-card .row .chev { transition: transform .15s; }
 .ct-body { padding: 4px 0 14px; display: flex; flex-direction: column; gap: 6px; }

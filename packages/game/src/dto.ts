@@ -54,7 +54,10 @@ export interface NewsItem {
     | 'roundTeam'
     | 'award'
     | 'captain'
-    | 'scoutMoved';
+    | 'scoutMoved'
+    | 'jerseyRetired'
+    | 'legendNight'
+    | 'legendCoach';
   params: Record<string, string | number>;
 }
 
@@ -1190,4 +1193,73 @@ export interface ScoutReportDto {
   followCount: number;
   followMax: number;
   own: boolean;
+}
+
+// ---------- hall of fame ----------
+
+export type TrophyKindDto = 'title' | 'final' | 'firstPlace' | 'promoted' | 'award';
+
+export interface TrophyDto {
+  season: number;
+  kind: TrophyKindDto;
+  league: string;
+  award?: AwardKind;
+  playerId?: string;
+  name?: string;
+}
+
+export interface LegendDto {
+  playerId: string;
+  name: string;
+  position: string;
+  number: number | null;
+  /** 0 = on the way, 1 = legend, 2 = great legend. */
+  level: 0 | 1 | 2;
+  /** 0..1 how close to legend status. */
+  progress: number;
+  seasons: number;
+  first: number;
+  last: number;
+  gp: number;
+  ppg: number;
+  rpg: number;
+  apg: number;
+  pir: number;
+  trophies: number;
+  awards: number;
+  /** Plays for us, for another club, or retired. */
+  status: 'here' | 'elsewhere' | 'retired';
+  jerseyRetired: boolean;
+  canRetireJersey: boolean;
+  /** Retired legends can join the staff. */
+  coach: { role: string; skill: number; salary: number } | null;
+  canHire: boolean;
+  hired: boolean;
+}
+
+export interface RecordDto {
+  key: string;
+  value: number;
+  name: string;
+  season: number;
+  playerId?: string;
+  team: TeamRef | null;
+  opp: TeamRef | null;
+}
+
+export interface FameDto {
+  team: TeamRef;
+  season: number;
+  trophies: TrophyDto[];
+  legends: LegendDto[];
+  /** Players on the way to legend status (current players first). */
+  future: LegendDto[];
+  jerseys: { number: number; playerId: string; name: string; season: number }[];
+  clubRecords: RecordDto[];
+  leagueRecords: RecordDto[];
+  /** Most points and games for the club (finished seasons). */
+  careerRecords: RecordDto[];
+  canLegendNight: boolean;
+  legendNightDone: boolean;
+  rules: { legendSeasons: number; legendPir: number; greatSeasons: number; greatWins: number; greatPir: number; longSeasons: number; longPir: number };
 }

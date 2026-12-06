@@ -15,6 +15,7 @@ import type {
   LeagueStatsDto,
   YouthDto,
   HonoursDto,
+  FameDto,
   ActionResult,
   ClubDto,
   GameReportDto,
@@ -262,6 +263,18 @@ export class GameService {
   }
   setSecondTeam(playerId: string, on: boolean): Promise<ActionResult> {
     return this.act(this.c.setSecondTeam(playerId, on));
+  }
+  fame(): FameDto {
+    return this.c.fame();
+  }
+  retireJersey(playerId: string): Promise<ActionResult> {
+    return this.act(this.c.retireJersey(playerId));
+  }
+  legendNight(): Promise<ActionResult> {
+    return this.act(this.c.legendNight());
+  }
+  hireLegend(playerId: string): Promise<ActionResult> {
+    return this.act(this.c.hireLegend(playerId));
   }
   honours(divisionKey?: string): HonoursDto {
     return this.c.honours(divisionKey);
