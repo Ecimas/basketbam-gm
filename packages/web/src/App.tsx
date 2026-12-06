@@ -19,6 +19,7 @@ import { ContractsPage } from './screens/Contracts';
 import { LoanMarketPage, LoanOfferSheet, LoanReportPage, LoansPage } from './screens/Loans';
 import { ExtendSheet } from './screens/ExtendSheet';
 import { TraineeHireSheet, TraineeSheet } from './screens/StaffAcademy';
+import { StaffDealSheet, StaffExchangeSheet } from './screens/StaffMarket';
 import { TacticsSheet } from './screens/TacticsSheet';
 import { StarterSheet } from './screens/StarterSheet';
 import { ReportScreen, SchedulePage } from './screens/Matches';
@@ -343,6 +344,8 @@ export function App() {
         {sheet?.kind === 'staffExtend' && <StaffExtendSheet staffId={sheet.staffId} />}
         {sheet?.kind === 'trainee' && <TraineeSheet id={sheet.id} />}
         {sheet?.kind === 'traineeHire' && <TraineeHireSheet />}
+        {sheet?.kind === 'staffDeal' && <StaffDealSheet staffId={sheet.staffId} />}
+        {sheet?.kind === 'staffExchange' && <StaffExchangeSheet />}
         {sheet?.kind === 'playerTraining' && <PlayerTrainingSheet playerId={sheet.playerId} />}
         {toastMsg && (
           <div className="toast" role="status">

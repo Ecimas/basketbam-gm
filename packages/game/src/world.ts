@@ -88,6 +88,8 @@ import {
   generateTrainee,
   traineeDay,
   staffFairSalary,
+  staffValue,
+  hash01,
   licenceOf,
   licenceCap,
   licenceReady,
@@ -205,6 +207,8 @@ import type {
   StaffExtensionDto,
   StaffAcademyDto,
   TraineeDto,
+  StaffDealDto,
+  StaffExchangeRow,
   TrainingAdvice,
   HumanOfferDto,
   LoanDto,
@@ -384,6 +388,17 @@ export interface ManagerState {
   offerLog?: OfferLogEntry[];
   /** Players whose ending contract the person chose not to renew. */
   letGo?: string[];
+  /** Bids from computer clubs for this club's listed staff. */
+  staffBids?: StaffBid[];
+}
+
+/** A computer club's bid for a listed staff member (answered by the person). */
+export interface StaffBid {
+  id: string;
+  staffId: string;
+  buyerId: string;
+  fee: number;
+  expiresDay: number;
 }
 
 /** A player the scout follows, with what he looked like on the first day. */
@@ -692,6 +707,8 @@ export class GameWorld {
       }
       // Staff academy: trainees learn on game days from the club's person in their role.
       if (played) for (const st of c.myTrainees()) traineeDay(st, staffSkill(c.leagueOf(), c.teamOf(), st.role));
+      // Staff market: computer clubs bid for listed staff.
+      fresh.get(c.teamId)!.push(...c.staffMarketDay(s.day));
     }
     s.day += 1;
     // Offers between people wait three days for an answer.
@@ -1462,6 +1479,12 @@ export class ClubSession {
       // Staff whose last season this is: they leave in the off-season unless extended.
       const staff = this.endingStaff();
       if (staff.length) out.push({ kind: 'staffContracts', id: 'staffContracts', playerId: staff[0]!.id, playerName: `${staff[0]!.firstName} ${staff[0]!.lastName}`, count: staff.length });
+    }
+    for (const b of this.m.staffBids ?? []) {
+      const st = lg.staff?.[b.staffId];
+      const buyer = this.g.findTeam(b.buyerId);
+      if (!st || !buyer) continue;
+      out.push({ kind: 'staffBid', id: b.id, playerId: st.id, playerName: `${st.firstName} ${st.lastName}`, teamName: teamName(buyer), fee: b.fee, expiresInDays: Math.max(0, b.expiresDay - this.g.save.day) });
     }
     for (const p of academyOf(lg, this.m.teamId)) {
       if (p.age >= 18 && p.ovr >= 42) out.push({ kind: 'academy', id: `a${p.id}`, playerId: p.id, playerName: fullName(p), age: Math.floor(p.age) });
@@ -2707,6 +2730,177 @@ export class ClubSession {
     return { ok: true };
   }
 
+  // ---------- staff market ----------
+
+  /** My staff and trainees (both can be sold). */
+  private myStaffAll(): StaffMember[] {
+    return [...this.myStaff(), ...this.myTrainees()];
+  }
+
+  /** Game day: old bids expire; computer clubs may bid for listed staff (fixed by day and person). */
+  staffMarketDay(day: number): NewsItem[] {
+    const lg = this.myLeague;
+    const news: NewsItem[] = [];
+    const mine = new Set(this.myStaffAll().map((x) => x.id));
+    this.m.staffBids = (this.m.staffBids ?? []).filter((b) => b.expiresDay >= day && mine.has(b.staffId) && lg.staff?.[b.staffId]?.listedFee);
+    const buyers = lg.teams.filter((t) => t.controller === 'ai');
+    if (!buyers.length) return news;
+    for (const st of this.myStaffAll()) {
+      if (!st.listedFee || this.m.staffBids.some((b) => b.staffId === st.id)) continue;
+      const value = staffValue(st);
+      const ratio = st.listedFee / value;
+      const chance = ratio <= 1 ? 0.35 : ratio <= 1.3 ? 0.05 + (0.3 * (1.3 - ratio)) / 0.3 : ratio <= 1.6 ? 0.05 : 0;
+      if (hash01('staffBid', day, st.id) >= chance) continue;
+      const buyer = buyers.reduce((b, t) => (hash01('staffBuyer', day, st.id, t.id) > hash01('staffBuyer', day, st.id, b.id) ? t : b));
+      const fee = Math.round(Math.min(st.listedFee, value * (0.85 + 0.3 * hash01('staffFee', day, st.id))) / 1000) * 1000;
+      const bid: StaffBid = { id: `sb${day}-${st.id}`, staffId: st.id, buyerId: buyer.id, fee, expiresDay: day + 3 };
+      this.m.staffBids.push(bid);
+      news.push(this.addNews('staffBid', { name: `${st.firstName} ${st.lastName}`, team: teamName(buyer), fee }));
+    }
+    return news;
+  }
+
+  /** Selling one of my staff: his value, my asking fee and the bids. */
+  staffDeal(staffId: string): StaffDealDto | null {
+    const lg = this.myLeague;
+    const s = lg.staff?.[staffId];
+    if (!s || s.teamId !== this.m.teamId) return null;
+    return {
+      id: s.id,
+      name: `${s.firstName} ${s.lastName}`,
+      role: s.role,
+      age: Math.floor(s.age),
+      skill: s.skill,
+      trainee: !!s.trainee,
+      value: staffValue(s),
+      listedFee: s.listedFee ?? null,
+      bids: (this.m.staffBids ?? [])
+        .filter((b) => b.staffId === s.id)
+        .map((b) => {
+          const t = this.g.findTeam(b.buyerId);
+          return { id: b.id, team: t ? teamName(t) : '?', fee: b.fee, expiresInDays: Math.max(0, b.expiresDay - this.g.save.day) };
+        }),
+    };
+  }
+
+  /** Offer a staff member to other clubs for a fee (0 takes him off the market). */
+  setStaffListed(staffId: string, fee: number): ActionResult {
+    const s = this.myLeague.staff?.[staffId];
+    if (!s || s.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
+    if (!(fee > 0)) {
+      delete s.listedFee;
+      this.m.staffBids = (this.m.staffBids ?? []).filter((b) => b.staffId !== s.id);
+    } else s.listedFee = Math.round(fee / 1000) * 1000;
+    return { ok: true };
+  }
+
+  respondStaffBid(bidId: string, accept: boolean): ActionResult {
+    const lg = this.myLeague;
+    const bid = (this.m.staffBids ?? []).find((b) => b.id === bidId);
+    this.m.staffBids = (this.m.staffBids ?? []).filter((b) => b.id !== bidId);
+    if (!bid) return { ok: false, reason: 'gone' };
+    if (!accept) return { ok: true };
+    const s = lg.staff?.[bid.staffId];
+    const buyer = lg.teams.find((t) => t.id === bid.buyerId);
+    if (!s || s.teamId !== this.m.teamId || !buyer) return { ok: false, reason: 'gone' };
+    this.detachStaff(s);
+    // A computer club puts him straight into the job; whoever held it leaves.
+    for (const id of buyer.staff ?? []) {
+      const o = lg.staff?.[id];
+      if (o && o.role === s.role) o.teamId = null;
+    }
+    buyer.staff = [...(buyer.staff ?? []).filter((id) => lg.staff?.[id]?.teamId === buyer.id), s.id];
+    s.teamId = buyer.id;
+    s.trainee = false;
+    s.contractYears = Math.max(2, s.contractYears);
+    addRevenue(this.myTeam, 'staffSales', bid.fee);
+    addExpense(buyer, 'staffSigning', bid.fee);
+    this.m.staffBids = this.m.staffBids.filter((b) => b.staffId !== s.id);
+    this.addNews('staffSold', { name: `${s.firstName} ${s.lastName}`, team: teamName(buyer), fee: bid.fee });
+    return { ok: true };
+  }
+
+  /** Take a staff member out of my club (sale or loan); keeps him in the league's staff map. */
+  private detachStaff(s: StaffMember): void {
+    const team = this.myTeam;
+    team.staff = (team.staff ?? []).filter((id) => id !== s.id);
+    team.staffTrainees = (team.staffTrainees ?? []).filter((id) => id !== s.id);
+    delete s.listedFee;
+  }
+
+  /** Staff other people offer for sale (all divisions). */
+  staffExchange(): StaffExchangeRow[] {
+    const rows: StaffExchangeRow[] = [];
+    for (const m of Object.values(this.g.save.managers)) {
+      if (m.teamId === this.m.teamId) continue;
+      const lg = leagueOfTeam(this.world, m.teamId);
+      const team = this.g.findTeam(m.teamId);
+      if (!lg || !team) continue;
+      for (const id of [...(team.staff ?? []), ...(team.staffTrainees ?? [])]) {
+        const s = lg.staff?.[id];
+        if (!s || !s.listedFee || s.teamId !== team.id) continue;
+        const holder = this.myStaff().find((x) => x.role === s.role) ?? null;
+        rows.push({
+          id: s.id,
+          name: `${s.firstName} ${s.lastName}`,
+          role: s.role,
+          age: Math.floor(s.age),
+          skill: s.skill,
+          trainee: !!s.trainee,
+          salary: s.salary,
+          contractYears: s.contractYears,
+          fee: s.listedFee,
+          team: teamName(team),
+          holderSkill: s.trainee ? null : holder ? holder.skill : null,
+          replaceCost: !s.trainee && holder ? Math.round(holder.salary * 0.5) : 0,
+        });
+      }
+    }
+    return rows.sort((a, b) => b.skill - a.skill);
+  }
+
+  /** Buy a staff member another person listed, at the asking fee (the price is his owner's choice). */
+  buyStaff(staffId: string): ActionResult {
+    const row = this.staffExchange().find((r) => r.id === staffId);
+    if (!row) return { ok: false, reason: 'gone' };
+    let seller: ManagerState | undefined;
+    let fromLg: League | undefined;
+    for (const m of Object.values(this.g.save.managers)) {
+      const lg = leagueOfTeam(this.world, m.teamId);
+      if (lg?.staff?.[staffId]?.teamId === m.teamId) {
+        seller = m;
+        fromLg = lg;
+      }
+    }
+    const s = fromLg?.staff?.[staffId];
+    if (!seller || !fromLg || !s) return { ok: false, reason: 'gone' };
+    const team = this.myTeam;
+    if (s.trainee && (team.staffTrainees ?? []).length >= TRAINEE_SLOTS) return { ok: false, reason: 'traineeSlots' };
+    if (team.finances.cash < row.fee + row.replaceCost) return { ok: false, reason: 'cash' };
+    const sellerSession = new ClubSession(this.g, seller);
+    sellerSession.detachStaff(s);
+    seller.staffBids = (seller.staffBids ?? []).filter((b) => b.staffId !== s.id);
+    addRevenue(sellerSession.myTeam, 'staffSales', row.fee);
+    sellerSession.addNews('staffSold', { name: row.name, team: teamName(team), fee: row.fee });
+    const lg = this.myLeague;
+    delete fromLg.staff![s.id];
+    lg.staff ??= {};
+    lg.staff[s.id] = s;
+    addExpense(team, 'staffSigning', row.fee);
+    s.contractYears = Math.max(1, s.contractYears);
+    if (s.trainee) {
+      s.teamId = team.id;
+      team.staffTrainees = [...(team.staffTrainees ?? []), s.id];
+    } else {
+      const old = this.myStaff().find((x) => x.role === s.role);
+      if (old) this.fireStaff(old.id);
+      s.teamId = team.id;
+      team.staff = [...(team.staff ?? []), s.id];
+    }
+    this.addNews('staffBought', { name: row.name, team: row.team, fee: row.fee });
+    return { ok: true };
+  }
+
   /** My club's staff (used by the game day for experience and courses). */
   myStaffMembers(): StaffMember[] {
     return this.myStaff();
@@ -3729,6 +3923,8 @@ export const QUERY_METHODS = [
   'staffMarket',
   'staffExtension',
   'staffAcademy',
+  'staffDeal',
+  'staffExchange',
   'loans',
   'loanReport',
   'loanListings',
@@ -3774,6 +3970,9 @@ export const ACTION_METHODS = [
   'hireTrainee',
   'promoteTrainee',
   'releaseTrainee',
+  'setStaffListed',
+  'respondStaffBid',
+  'buyStaff',
   'setMentor',
   'retrainPosition',
   'trainingCamp',

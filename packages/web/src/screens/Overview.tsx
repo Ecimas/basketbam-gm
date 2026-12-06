@@ -102,6 +102,18 @@ export function OverviewScreen() {
           onClick={() => goTab('team', 'contracts')}
         />,
       );
+    } else if (d.kind === 'staffBid') {
+      items.push(
+        <AttentionRow
+          key={d.id}
+          icon="🤝"
+          tone="warn"
+          title={t('sm.attTitle', { name: d.playerName, team: d.teamName ?? '' })}
+          sub={t('sm.attSub', { fee: i.money(d.fee ?? 0), n: d.expiresInDays ?? 0 })}
+          action={t('ct.attAct')}
+          onClick={() => open({ kind: 'staffDeal', staffId: d.playerId })}
+        />,
+      );
     } else if (d.kind === 'staffContracts') {
       const n = d.count ?? 1;
       items.push(

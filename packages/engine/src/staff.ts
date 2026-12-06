@@ -64,6 +64,8 @@ export interface StaffMember {
   xp?: number;
   /** Game days left on a licence course (works at reduced strength meanwhile). */
   courseDaysLeft?: number;
+  /** Asking fee when the club offers him to other clubs (staff market). */
+  listedFee?: number;
   /** In the club's staff academy (learning, not yet in a role). */
   trainee?: boolean;
   /** Head coach's speciality; missing = worked out from his id. */
@@ -554,4 +556,21 @@ export function traineeDay(s: StaffMember, mentorSkill: number): boolean {
   s.xp -= XP_PER_POINT;
   s.skill += 1;
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Staff market
+// ---------------------------------------------------------------------------
+
+/**
+ * What another club would pay to take a staff member over: about a season and
+ * a half of his fair pay, more for young people with room to grow, less for
+ * those near retirement or with one year left.
+ */
+export function staffValue(s: StaffMember): number {
+  const fair = staffFairSalary(s.skill, s.reputation);
+  const growth = s.age < 45 ? 1 + Math.max(0, s.potential - s.skill) / 25 : 1;
+  const age = s.age >= 60 ? 0.5 : s.age >= 55 ? 0.75 : 1;
+  const years = s.contractYears <= 1 ? 0.7 : 1;
+  return Math.max(5_000, Math.round((fair * 1.5 * growth * age * years) / 1000) * 1000);
 }

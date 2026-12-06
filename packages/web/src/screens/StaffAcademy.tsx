@@ -148,6 +148,15 @@ export function TraineeSheet({ id }: { id: string }) {
               {t('sa.release')}
             </button>
           </div>
+          <button
+            className="btn"
+            onClick={() => {
+              close();
+              setTimeout(() => open({ kind: 'staffDeal', staffId: s.id }), 50);
+            }}
+          >
+            {t('sm.sellBtn')}
+          </button>
         </>
       )}
     </Sheet>

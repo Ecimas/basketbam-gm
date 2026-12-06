@@ -90,6 +90,7 @@ export {
   TRAINEE_SALARY,
   generateTrainee,
   traineeDay,
+  staffValue,
 } from './staff.js';
 export type { CoachSpecialty, StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';
 export { playerLoadOf } from './staff.js';

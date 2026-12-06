@@ -62,12 +62,15 @@ export interface NewsItem {
     | 'pressComplaint'
     | 'staffExtended'
     | 'traineeHired'
-    | 'traineePromoted';
+    | 'traineePromoted'
+    | 'staffBid'
+    | 'staffSold'
+    | 'staffBought';
   params: Record<string, string | number>;
 }
 
 export interface Decision {
-  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'contracts' | 'staffContracts';
+  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'contracts' | 'staffContracts' | 'staffBid';
   id: string;
   /** contracts: how many expiring contracts still wait for a decision. */
   count?: number;
@@ -840,6 +843,37 @@ export interface StaffAcademyDto {
   /** Academy head who judges the ceilings (null = nobody, rough guesses). */
   judge: string | null;
   salary: number;
+}
+
+/** Selling one of my staff. */
+export interface StaffDealDto {
+  id: string;
+  name: string;
+  role: string;
+  age: number;
+  skill: number;
+  trainee: boolean;
+  /** What clubs would roughly pay. */
+  value: number;
+  listedFee: number | null;
+  bids: { id: string; team: string; fee: number; expiresInDays: number }[];
+}
+
+/** A staff member another person offers for sale. */
+export interface StaffExchangeRow {
+  id: string;
+  name: string;
+  role: string;
+  age: number;
+  skill: number;
+  trainee: boolean;
+  salary: number;
+  contractYears: number;
+  fee: number;
+  team: string;
+  /** Skill of my person in that role (null: empty, or he joins the academy). */
+  holderSkill: number | null;
+  replaceCost: number;
 }
 
 export interface StaffMarketDto {
