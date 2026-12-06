@@ -405,6 +405,8 @@ export interface OfferQuoteDto {
   humanOwned: boolean;
   /** Loan terms the owner would accept (null: not available for loan). */
   loanFee: number | null;
+  /** Another person offers him for a loan: minutes per game they ask the borrower to promise. */
+  loanMinutes: number | null;
 }
 
 export interface MyOfferDto {
@@ -799,6 +801,8 @@ export interface HumanOfferDto {
   years: number;
   kind: 'transfer' | 'loan';
   mine: boolean;
+  /** Loan: minutes per game the borrower promises (0: none). */
+  minMinutes: number;
 }
 
 export interface LoanDto {
@@ -826,6 +830,25 @@ export interface LoanDto {
 }
 
 export type LoanClause = 'none' | 'ok' | 'low' | 'broken';
+
+/** A player I could borrow. */
+export interface LoanMarketRow extends MarketRow {
+  loanFee: number;
+  /** Minutes per game the owner asks me to promise (0: none). */
+  minMinutes: number;
+  /** Offered by another person's club (they answer the request themselves). */
+  person: boolean;
+}
+
+export interface LoanMarketDto {
+  /** Offered for a loan by other people's clubs. */
+  people: LoanMarketRow[];
+  /** AI clubs' players they would lend (best first, at most 40). */
+  ai: LoanMarketRow[];
+  aiTotal: number;
+  /** How many of my own players I offer for a loan. */
+  myListed: number;
+}
 
 /** Players offered for a loan, and the minutes the borrower must promise. */
 export interface LoanListingDto {

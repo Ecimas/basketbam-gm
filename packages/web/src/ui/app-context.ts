@@ -39,7 +39,7 @@ export type Tab = 'overview' | 'team' | 'market' | 'league' | 'club';
 export const SECTIONS = {
   overview: [],
   team: ['roster', 'plan', 'training', 'staff', 'youth', 'loans'],
-  market: ['search', 'scout', 'offers'],
+  market: ['search', 'loanMarket', 'scout', 'offers'],
   league: ['table', 'games', 'honours'],
   club: ['club', 'settings'],
 } as const satisfies Record<Tab, readonly string[]>;

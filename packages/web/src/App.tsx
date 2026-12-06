@@ -14,7 +14,7 @@ import { MoreScreen } from './screens/More';
 import { PlayerScreen } from './screens/Player';
 import { OfferSheet } from './screens/OfferSheet';
 import { NegotiationsPage } from './screens/Negotiations';
-import { LoanOfferSheet, LoanReportPage, LoansPage } from './screens/Loans';
+import { LoanMarketPage, LoanOfferSheet, LoanReportPage, LoansPage } from './screens/Loans';
 import { ExtendSheet } from './screens/ExtendSheet';
 import { TacticsSheet } from './screens/TacticsSheet';
 import { StarterSheet } from './screens/StarterSheet';
@@ -243,6 +243,7 @@ export function App() {
                         case 'staff': return <StaffPage />;
                         case 'youth': return <YouthPage />;
                         case 'loans': return <LoansPage />;
+                        case 'loanMarket': return <LoanMarketPage />;
                         case 'search': return <MarketScreen />;
                         case 'scout': return <ScoutPage />;
                         case 'offers': return <NegotiationsPage />;
