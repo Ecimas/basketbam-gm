@@ -2,9 +2,18 @@ import type { League, Player, Position, Tactics, Team } from '../types.js';
 import { POSITIONS } from '../types.js';
 import { positionDistance } from '../ratings.js';
 import { scoutedPotential } from '../scouting.js';
+import { RULES } from '../constants.js';
 
 export function rosterOf(league: League, teamId: string): Player[] {
   return Object.values(league.players).filter((p) => p.teamId === teamId && p.status === 'roster');
+}
+
+/**
+ * Most first-team players a club may hold. Clubs run by people have no maximum
+ * (only the 12-man game squad is limited; wages are the real limit). AI clubs keep RULES.rosterMax.
+ */
+export function rosterCap(team: Pick<Team, 'controller'> | undefined): number {
+  return team && team.controller === 'human' ? Infinity : RULES.rosterMax;
 }
 
 /** A person sent this first-team player down to play for the second team (AI clubs ignore the flag). */

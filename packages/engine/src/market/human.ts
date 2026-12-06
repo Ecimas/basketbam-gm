@@ -11,7 +11,7 @@ import type { League, Player, Team, TransferListing, TransferRecord } from '../t
 import { RULES } from '../constants.js';
 import { addExpense, addRevenue, wageRoom } from '../finance.js';
 import { signToTeam } from '../generator.js';
-import { rosterOf } from '../ai/rotation.js';
+import { rosterCap, rosterOf } from '../ai/rotation.js';
 import { dealGain } from '../ai/evaluate.js';
 import { computeMarketValue } from './value.js';
 import { acceptsOffer, offerScore, preferredYears, salaryDemand } from './contracts.js';
@@ -66,7 +66,7 @@ export function transferQuote(league: League, buyerId: string, playerId: string)
     marketValue: p.marketValue,
     wageRoom: wageRoom(league, buyer),
     cash: buyer.finances.cash,
-    rosterFull: rosterOf(league, buyerId).length >= RULES.rosterMax,
+    rosterFull: rosterOf(league, buyerId).length >= rosterCap(buyer),
   };
 }
 
@@ -85,7 +85,7 @@ export function precheckOffer(league: League, buyerId: string, playerId: string,
   const p = league.players[playerId];
   if (!p || p.status === 'retired' || p.teamId === buyerId) return { ok: false, reason: 'gone' };
   const buyer = team(league, buyerId);
-  if (rosterOf(league, buyerId).length >= RULES.rosterMax) return { ok: false, reason: 'rosterFull' };
+  if (rosterOf(league, buyerId).length >= rosterCap(buyer)) return { ok: false, reason: 'rosterFull' };
   if (buyer.finances.cash < terms.fee) return { ok: false, reason: 'cash' };
   if (wageRoom(league, buyer) < terms.salary) return { ok: false, reason: 'wages' };
   return { ok: true };

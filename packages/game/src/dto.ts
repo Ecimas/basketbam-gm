@@ -239,7 +239,8 @@ export interface RosterDto {
   academy: PlayerRow[];
   tactics: Tactics;
   rosterMin: number;
-  rosterMax: number;
+  /** Null: no maximum (clubs run by people). */
+  rosterMax: number | null;
   captainId: string | null;
   /** Injured players the lineup still counts on for the next game. */
   squadWarnings: SquadWarning[];

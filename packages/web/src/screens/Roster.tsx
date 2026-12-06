@@ -157,7 +157,7 @@ export function RosterScreen() {
 
   return (
     <>
-      <TopBar team={r.team} title={t('tab.roster')} sub={t('ro.count', { n: r.rotation.length + r.secondTeam.length, min: r.rosterMin, max: r.rosterMax })} />
+      <TopBar team={r.team} title={t('tab.roster')} sub={r.rosterMax === null ? t('ro.countNoMax', { n: r.rotation.length + r.secondTeam.length, min: r.rosterMin }) : t('ro.count', { n: r.rotation.length + r.secondTeam.length, min: r.rosterMin, max: r.rosterMax })} />
       <main className="content">
         {r.squadWarnings.length > 0 && (
           <section className="card full remind" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
