@@ -191,6 +191,13 @@ function PlayByPlay({ r }: { r: GameReportDto }) {
   if (!r.events) return <Card className="full"><p className="small muted" style={{ margin: 0 }}>{t('rep.noPbp')}</p></Card>;
   const teams = [r.home, r.away];
   const periods = [...new Set(r.events.map((e) => e.period))];
+  // The logged score is taken before a possession's points are added, so count it here.
+  const tally: [number, number] = [0, 0];
+  const after = new Map<PlayEvent, string>();
+  for (const e of r.events) {
+    tally[e.side] += e.type === 'made3' ? 3 : e.type === 'made2' ? 2 : e.type === 'ft' ? 1 : 0;
+    after.set(e, `${tally[0]}:${tally[1]}`);
+  }
   return (
     <>
       {periods.map((p) => (
@@ -211,7 +218,7 @@ function PlayByPlay({ r }: { r: GameReportDto }) {
                   <span className="clk">{mmss(e.clock)}</span>
                   <Pill tone={teams[e.side]!.isMine ? 'info' : 'neutral'}>{teams[e.side]!.abbrev}</Pill>
                   <span className="tx" style={{ flex: 1 }}>{eventText(e, t)}</span>
-                  <span className="sc">{e.score[0]}:{e.score[1]}</span>
+                  <span className="sc">{after.get(e)}</span>
                 </div>
               );
             })}

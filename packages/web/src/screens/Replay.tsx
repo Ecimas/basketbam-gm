@@ -5,7 +5,9 @@ import { Card } from '../ui/components';
 import type { GameReportDto, PlayEvent, TeamRef } from '../game/dto';
 import { COURT_H, COURT_W, ballAt, ballEnd, buildScenes, type Pt, type Scene, type ShotMark } from '../ui/replay';
 
-const SPEEDS = [1, 2, 4, 8] as const;
+const SPEEDS = [0.5, 1, 2, 4] as const;
+/** Width of the zoomed view in metres: one half plus a little past the centre line. */
+const ZOOM_W = 16.2;
 
 function mmss(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -99,7 +101,8 @@ export function Replay({ r }: { r: GameReportDto }) {
   const [idx, setIdx] = useState(0);
   const [k, setK] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(2);
+  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
+  const [zoom, setZoom] = useState(true);
   const [showShots, setShowShots] = useState(true);
   const state = useRef({ idx, k, speed });
   state.current = { idx, k, speed };
@@ -170,20 +173,41 @@ export function Replay({ r }: { r: GameReportDto }) {
   const names = new Map<string, string>();
   for (const s of [0, 1] as const) for (const b of r.box[s]) names.set(b.playerId, b.name);
 
-  // Players glide to their new spots; a run up the floor takes longer.
-  const moveShare = sc.possessionStart ? 0.6 : 0.4;
-  const mk = ease(Math.min(1, k / moveShare));
+  // Players glide through the scene's stops to their final spots.
+  const keys = [{ at: 0, pos: prev.pos }, ...sc.frames, { at: sc.moveEnd, pos: sc.pos }];
+  const where = (id: string): Pt | undefined => {
+    const to = sc.pos[id];
+    if (!to) return undefined;
+    let a = keys[0]!;
+    for (let j = 1; j < keys.length; j++) {
+      const b = keys[j]!;
+      if (k <= b.at || j === keys.length - 1) {
+        const pa = a.pos[id] ?? b.pos[id] ?? to;
+        const pb = b.pos[id] ?? to;
+        const f = ease(Math.min(1, Math.max(0, (k - a.at) / Math.max(0.001, b.at - a.at))));
+        return { x: pa.x + (pb.x - pa.x) * f, y: pa.y + (pb.y - pa.y) * f };
+      }
+      a = b;
+    }
+    return to;
+  };
   const players: { id: string; side: 0 | 1; p: Pt }[] = [];
   for (const s of [0, 1] as const) {
     for (const id of sc.onCourt[s]) {
-      const to = sc.pos[id];
-      if (!to) continue;
-      const from = prev.pos[id] ?? to;
-      players.push({ id, side: s, p: { x: from.x + (to.x - from.x) * mk, y: from.y + (to.y - from.y) * mk } });
+      const p = where(id);
+      if (p) players.push({ id, side: s, p });
     }
   }
+  // The camera follows the play to the basket being attacked.
+  const camK = ease(Math.min(1, k / Math.max(0.2, sc.frames[0]?.at ?? sc.moveEnd)));
+  const cam = prev.cam + (sc.cam - prev.cam) * camK;
+  const viewW = zoom ? ZOOM_W : COURT_W + 0.6;
+  const viewX = zoom ? -0.3 + cam * (COURT_W + 0.6 - ZOOM_W) : -0.3;
+  const attackers = sc.kind === 'shot' || sc.kind === 'ft' || sc.kind === 'steal' || sc.kind === 'turnover' ? sc.side : null;
   const ball = ballAt(ballStart[idx]!, sc.ball, k);
   const landed = k >= 0.9;
+  // The ball's path so far in this scene: passes show how the attack was built.
+  const trail = [ballStart[idx]!, ...sc.ball.filter((b) => b.at <= k && (b.h ?? 0) < 0.5), ball].map((b) => `${b.x.toFixed(2)},${b.y.toFixed(2)}`).join(' ');
   // Only this quarter's shots, so the floor stays readable (teams swap ends at half-time).
   const marks = showShots ? (landed && sc.mark ? [...marksBefore[idx]!, sc.mark] : marksBefore[idx]!).filter((m) => m.period === sc.period) : [];
   const scored = (sc.points ?? 0) > 0 && k >= 0.8;
@@ -230,8 +254,8 @@ export function Replay({ r }: { r: GameReportDto }) {
         </div>
       </div>
 
-      <div className="rp-court" role="img" aria-label={t('rp.court')} onClick={toggle}>
-        <svg viewBox={`-0.3 -0.3 ${COURT_W + 0.6} ${COURT_H + 0.6}`}>
+      <div className={`rp-court${zoom ? ' zoom' : ''}`} role="img" aria-label={t('rp.court')} onClick={toggle}>
+        <svg viewBox={`${viewX.toFixed(3)} -0.3 ${viewW} ${COURT_H + 0.6}`}>
           <rect x="0" y="0" width={COURT_W} height={COURT_H} className="rp-floor" />
           <HalfLines />
           <g transform={`translate(${COURT_W} 0) scale(-1 1)`}>
@@ -243,25 +267,35 @@ export function Replay({ r }: { r: GameReportDto }) {
           {marks.map((m, i) => (
             <Mark key={i} m={m} color={ink(kit[m.side])} />
           ))}
+          {sc.kind === 'shot' && <polyline points={trail} className="rp-trail" />}
           {players.map(({ id, side, p }) => (
             <circle
               key={id}
               cx={p.x}
               cy={p.y}
-              r={id === focus ? 0.55 : 0.45}
+              r={(id === focus ? 0.55 : 0.45) * (zoom ? 1.15 : 1)}
               className={`rp-pl${id === focus ? ' on' : ''}`}
               style={{ fill: kit[side].fill, stroke: id === focus ? '#fff' : kit[side].edge }}
             />
           ))}
           <ellipse cx={ball.x + ball.h * 0.5} cy={ball.y + ball.h * 0.7} rx="0.26" ry="0.14" className="rp-shadow" />
           <circle cx={ball.x} cy={ball.y - ball.h * 1.2} r={0.24 + ball.h * 0.14} className="rp-ball" />
-          {focusPos && focus && (
-            <text x={focusPos.x} y={focusPos.y - 0.85} className="rp-name">
-              {lastName(names.get(focus))}
-            </text>
-          )}
+          {zoom && attackers !== null
+            ? players
+                .filter((pl) => pl.side === attackers)
+                .map((pl) => (
+                  <text key={pl.id} x={pl.p.x} y={pl.p.y - 0.85} className={`rp-name${pl.id === focus ? '' : ' dim'}`}>
+                    {lastName(names.get(pl.id))}
+                  </text>
+                ))
+            : focusPos &&
+              focus && (
+                <text x={focusPos.x} y={focusPos.y - 0.85} className="rp-name">
+                  {lastName(names.get(focus))}
+                </text>
+              )}
           {scored && (
-            <text x={COURT_W / 2} y={COURT_H / 2 + 0.6} className="rp-pop" style={{ fill: ink(kit[sc.side]) }}>
+            <text x={viewX + viewW / 2} y={2.4} className="rp-pop" style={{ fill: ink(kit[sc.side]) }}>
               +{sc.points}
             </text>
           )}
@@ -276,6 +310,11 @@ export function Replay({ r }: { r: GameReportDto }) {
       <div className="rp-cap" aria-live="polite">
         {sc.kind === 'start' ? (
           <div className="rp-line">{t('rp.start')}</div>
+        ) : sc.release !== undefined && k < sc.release ? (
+          <div className="rp-line">
+            <span className="tag" style={{ background: ink(kit[sc.side]), color: '#fff' }}>{teams[sc.side].abbrev}</span>
+            <span className="tx">{t('rp.attack', { team: teams[sc.side].name })}</span>
+          </div>
         ) : (
           sc.lines.map((e, i) => (
             <button key={i} className="rp-line" disabled={!e.playerId} onClick={() => e.playerId && open({ kind: 'player', id: e.playerId })}>
@@ -303,7 +342,7 @@ export function Replay({ r }: { r: GameReportDto }) {
         </button>
         <button className="iconbtn" onClick={() => skip(1)} aria-label={t('rp.next')}>⏭</button>
         <button className="chip rp-speed" onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!)} aria-label={t('rp.speed')}>
-          {speed}×
+          {speed === 0.5 ? '½' : speed}×
         </button>
       </div>
 
@@ -313,6 +352,9 @@ export function Replay({ r }: { r: GameReportDto }) {
             {p <= 4 ? t('rp.q', { n: p }) : t('rp.otShort', { n: p - 4 })}
           </button>
         ))}
+        <button className="chip" aria-pressed={!zoom} onClick={() => setZoom((v) => !v)}>
+          {t('rp.full')}
+        </button>
         <button className="chip" aria-pressed={showShots} onClick={() => setShowShots((v) => !v)}>
           ◯ {t('rp.shots')}
         </button>
