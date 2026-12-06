@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { KitPage } from './screens/Kit';
 import { I18nContext, initialLang, makeI18n, type Key, type Lang } from './i18n';
 import { createGameApi, type GameApi } from './game/client';
 import { ONLINE, ServerError, createRemoteApi, getAuth, type Account } from './game/online';
@@ -45,7 +46,7 @@ const TABS: { id: Tab; key: Key; icon: keyof typeof Icons }[] = [
 /** Icons for sections in the "More" grid. */
 const SEC_ICON: Partial<Record<Section, string>> = {
   roster: '🏀', plan: '🎯', training: '🏋️', staff: '🧑‍🏫', youth: '🎓', loans: '🔁', contracts: '✍️',
-  search: '🔎', loanMarket: '🤝', scout: '🔭', offers: '📨', table: '📊', games: '📅', honours: '🏆', club: '🏟️', settings: '⚙️',
+  search: '🔎', loanMarket: '🤝', scout: '🔭', offers: '📨', table: '📊', games: '📅', honours: '🏆', club: '🏟️', kit: '👕', settings: '⚙️',
 };
 
 const FIRST: Record<Tab, Section | null> = { overview: null, team: 'roster', market: 'search', league: 'table', club: 'club' };
@@ -288,6 +289,7 @@ export function App() {
                         case 'honours': return <HonoursPage />;
                         case 'club': return <ClubScreen />;
                         case 'fame': return <FamePage />;
+                        case 'kit': return <KitPage />;
                         default:
                           return (
                             <MoreScreen

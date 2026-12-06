@@ -5,7 +5,7 @@
  * both expose the same methods so the screens do not care which one runs.
  */
 import { GameWorld, type ClubSession, type IncomingSaved, type MyOffer, type WorldSave } from '@basketbam/game';
-import type { World } from '@basketbam/engine';
+import type { JerseyDesign, World } from '@basketbam/engine';
 import type {
   ScoutDto,
   ScoutReportDto,
@@ -331,6 +331,9 @@ export class GameService {
   }
   honours(divisionKey?: string): HonoursDto {
     return this.c.honours(divisionKey);
+  }
+  setJersey(design: JerseyDesign): Promise<ActionResult> {
+    return this.act(this.c.setJersey(design));
   }
   setCaptain(playerId: string): Promise<ActionResult> {
     return this.act(this.c.setCaptain(playerId));

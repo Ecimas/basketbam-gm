@@ -4,7 +4,7 @@ import type { Tactics } from '@basketbam/engine';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Crest, Loading, Pill, Sheet, TopBar } from '../ui/components';
-import type { DefendFocusDto, GamePlanDto, MatchupAdviceDto, OpponentReportDto, PlanPlayerDto, ScoutAreaDto } from '../game/dto';
+import type { DefendFocusDto, GamePlanDto, MatchupAdviceDto, OpponentReportDto, PlanPlayerDto, ScoutAreaDto, TeamRef } from '../game/dto';
 import { FlagName } from '../ui/Flag';
 
 /**
@@ -332,7 +332,7 @@ interface Tok {
   tone?: Fit | null;
 }
 
-function PlanCourt({ toks, side, onTap, colors }: { toks: Tok[]; side: 'mine' | 'theirs'; onTap: (id: string) => void; colors?: [string, string] }) {
+function PlanCourt({ toks, side, onTap, kit }: { toks: Tok[]; side: 'mine' | 'theirs'; onTap: (id: string) => void; kit?: TeamRef }) {
   const { t } = useI18n();
   return (
     <div className={`court op-court ${side}`} role="group" aria-label={t(side === 'mine' ? 'op2.courtMine' : 'op2.courtTheirs')}>
@@ -350,7 +350,7 @@ function PlanCourt({ toks, side, onTap, colors }: { toks: Tok[]; side: 'mine' | 
         return (
           <button key={k.p.id} className="tok" style={{ left: `${s.x}%`, top: `${s.y}%` }} onClick={() => onTap(k.p.id)}>
             <span className="dot has-face">
-              <Face id={k.p.id} name={k.p.name} age={k.p.age} colors={colors} size={46} />
+              <Face id={k.p.id} name={k.p.name} age={k.p.age} kit={kit} size={46} />
               <b className="ovb num">{k.p.position}</b>
               {k.badge && <span className="op-badge">{k.badge}</span>}
             </span>
@@ -393,7 +393,7 @@ function DefenseTab({ r, plan, setPlan, openGuard }: { r: OpponentReportDto; pla
         <p className="small muted" style={{ margin: '0 0 10px' }}>
           {t('op2.guardHint')}
         </p>
-        <PlanCourt toks={toks} side="theirs" onTap={openGuard} colors={r.opponent.colors} />
+        <PlanCourt toks={toks} side="theirs" onTap={openGuard} kit={r.opponent} />
         <div className="small op-legend">
           <span>★ {t('op2.legendSug')}</span>
           <span>🎯 {t('op2.legendStop')}</span>
@@ -610,7 +610,7 @@ function OffenseTab({ r, plan, openRole, openAttack }: { r: OpponentReportDto; p
         <p className="small muted" style={{ margin: '0 0 10px' }}>
           {t('op2.roleHint')}
         </p>
-        <PlanCourt toks={toks} side="mine" onTap={openRole} colors={r.myTeam?.colors} />
+        <PlanCourt toks={toks} side="mine" onTap={openRole} kit={r.myTeam} />
         <div className="small op-legend">
           <span>★ {t('op2.legendFocus')}</span>
           <span>⏱ {t('op2.legendClutch')}</span>

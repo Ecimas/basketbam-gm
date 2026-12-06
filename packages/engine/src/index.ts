@@ -129,3 +129,4 @@ export { LOCKER, LOCKER_CHOICES, newLocker, lockerDay, lockerBonds, applyChoice,
 export type { LockerRoom, LockerEvent, LockerEventKind, LockerChoice, LockerLogEntry, Bond, BondParts } from './season/locker.js';
 export { COUNTRIES, nationalityOf, countryName } from './nationality.js';
 export type { CountryCode, Country, FlagSpec } from './nationality.js';
+export { jerseyOf, cleanJersey } from './jersey.js';

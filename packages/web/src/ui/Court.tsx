@@ -1,5 +1,6 @@
 import { useI18n } from '../i18n';
 import { Face } from './Face';
+import type { JerseyPattern } from '@basketbam/engine';
 import { Flag } from './Flag';
 import type { RosterRow } from '../game/dto';
 import { SLOTS, slotDistance } from './RosterLine';
@@ -22,7 +23,7 @@ function lastName(name: string): string {
  * The starting five drawn on a half court, each at his slot's spot with the
  * position's plain-language name. Tapping a player selects him (to swap).
  */
-export function Court({ starters, picked, onTap, captainId, colors }: { starters: RosterRow[]; picked: string | null; onTap: (p: RosterRow) => void; captainId?: string | null; colors?: [string, string] }) {
+export function Court({ starters, picked, onTap, captainId, kit }: { starters: RosterRow[]; picked: string | null; onTap: (p: RosterRow) => void; captainId?: string | null; kit?: { colors: [string, string]; pattern?: JerseyPattern } }) {
   const { t } = useI18n();
   return (
     <div className="court" role="group" aria-label={t('ro.court')}>
@@ -46,7 +47,7 @@ export function Court({ starters, picked, onTap, captainId, colors }: { starters
         return (
           <button key={p.id} className={cls} style={{ left: `${s.x}%`, top: `${s.y}%` }} onClick={() => onTap(p)} aria-label={`${t(`ro.posName.${slot}`)}: ${p.name}, OVR ${p.ovr}`}>
             <span className="dot has-face">
-              <Face id={p.id} name={p.name} age={p.age} colors={colors} size={52} />
+              <Face id={p.id} name={p.name} age={p.age} kit={kit} size={52} />
               <b className="ovb num">{p.ovr}</b>
             </span>
             <span className="nm">

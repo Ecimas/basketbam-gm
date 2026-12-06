@@ -2,7 +2,7 @@
  * Plain data the UI receives from the game service. The UI never touches
  * engine objects directly, so the same screens can later talk to a server.
  */
-import type { AttributeKey, Position, Tactics } from '@basketbam/engine';
+import type { AttributeKey, JerseyPattern, Position, Tactics } from '@basketbam/engine';
 
 export interface DivisionRef {
   key: string;
@@ -15,6 +15,8 @@ export interface TeamRef {
   name: string;
   abbrev: string;
   colors: [string, string];
+  /** Kit pattern (colours are `colors`). */
+  pattern?: JerseyPattern;
   isMine: boolean;
 }
 

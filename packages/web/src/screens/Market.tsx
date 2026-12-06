@@ -123,7 +123,7 @@ function MarketCard({ r, onClick }: { r: MarketRow; onClick: () => void }) {
   return (
     <button className="card mcard" onClick={onClick}>
       <div className="mc-face">
-        <Face className="mc-av" id={r.id} name={r.name} age={r.age} colors={r.team?.colors} size={52} />
+        <Face className="mc-av" id={r.id} name={r.name} age={r.age} kit={r.team} size={52} />
         <span className="mc-ovr num">{r.ovr}</span>
       </div>
       <div className="grow" style={{ minWidth: 0 }}>

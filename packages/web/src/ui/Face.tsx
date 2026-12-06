@@ -1,5 +1,7 @@
 import { hash01, nationalityOf, type CountryCode } from '@basketbam/engine';
 import { memo } from 'react';
+import type { JerseyPattern } from '@basketbam/engine';
+import { PatternLayer, useSvgId } from './Jersey';
 
 /**
  * Procedural player portraits: head and shoulders drawn as SVG from a seed (the player id),
@@ -180,7 +182,10 @@ function BeardShape({ f }: { f: FaceSpec }) {
 const NOSES = ['M50 46 Q48 53 46.5 55 Q50 57 53.5 55', 'M49 47 L47 54 Q45 56.5 47.5 57 Q50 58.5 52.5 57 Q55 56.5 53 54', 'M47 55.5 Q50 57.3 53 55.5', 'M50.5 45 L48.5 55 Q50 56.6 52 55.2'];
 const MOUTHS = ['M44.5 64 Q50 65 55.5 64', 'M43.5 63 Q50 67.5 56.5 63', 'M44.5 64 Q51 66 56.5 62.5', 'M45 64.2 Q50 63.4 55 64.2'];
 
-export function FaceArt({ f, jersey = ['#64748b', '#e5e7eb'] }: { f: FaceSpec; jersey?: [string, string] }) {
+const BUST = 'M19 100 L23 85 Q28 80 37 79 Q50 93 63 79 Q72 80 77 85 L81 100Z';
+
+export function FaceArt({ f, jersey = ['#64748b', '#e5e7eb'], pattern = 'plain' }: { f: FaceSpec; jersey?: [string, string]; pattern?: JerseyPattern }) {
+  const clip = useSvgId('bust');
   const { w, jaw } = f;
   const L = 50 - w;
   const R = 50 + w;
@@ -200,7 +205,17 @@ export function FaceArt({ f, jersey = ['#64748b', '#e5e7eb'] }: { f: FaceSpec; j
       <HairBack f={f} />
       {/* Shoulders and a sleeveless jersey in the club colours. */}
       <path d="M4 100 Q6 83 30 79 L70 79 Q94 83 96 100Z" fill={f.skin} />
-      <path d="M19 100 L23 85 Q28 80 37 79 Q50 93 63 79 Q72 80 77 85 L81 100Z" fill={jersey[0]} />
+      <defs>
+        <clipPath id={clip}>
+          <path d={BUST} />
+        </clipPath>
+      </defs>
+      <path d={BUST} fill={jersey[0]} />
+      {pattern !== 'plain' && (
+        <g clipPath={`url(#${clip})`}>
+          <PatternLayer pattern={pattern} base={jersey[0]} accent={jersey[1]} x={19} y={79} w={62} h={22} />
+        </g>
+      )}
       <path d="M23 85 Q28 80 37 79 Q50 93 63 79 Q72 80 77 85" stroke={jersey[1]} strokeWidth="2.6" fill="none" />
       <rect x="42" y="62" width="16" height="20" rx="4" fill={f.skin} />
       <path d="M42 70 Q50 76 58 70 L58 66 L42 66Z" fill={f.shade} opacity=".6" />
@@ -228,13 +243,14 @@ export function FaceArt({ f, jersey = ['#64748b', '#e5e7eb'] }: { f: FaceSpec; j
  * A player's portrait in a circle. `bg` is the circle's colour (club colour by default);
  * the jersey uses the club colours, grey for players without a club.
  */
-export const Face = memo(function Face({ id, name, age, colors, size = 52, className }: { id: string; name: string; age?: number; colors?: [string, string] | null; size?: number; className?: string }) {
+export const Face = memo(function Face({ id, name, age, kit, size = 52, className }: { id: string; name: string; age?: number; kit?: { colors: [string, string]; pattern?: JerseyPattern } | null; size?: number; className?: string }) {
   const f = faceSpec(id, name, age);
+  const colors = kit?.colors;
   const jersey: [string, string] = colors ? [colors[0], colors[1] && colors[1] !== colors[0] ? colors[1] : '#ffffff'] : ['#64748b', '#e5e7eb'];
   return (
     <svg className={`face${className ? ` ${className}` : ''}`} width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
       <rect width="100" height="100" fill={colors && /^#[0-9a-f]{6}$/i.test(colors[0]) ? mix(colors[0], '#eef1f5', 0.22) : '#e5e9ef'} />
-      <FaceArt f={f} jersey={jersey} />
+      <FaceArt f={f} jersey={jersey} pattern={kit?.pattern} />
     </svg>
   );
 });

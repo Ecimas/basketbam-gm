@@ -81,6 +81,8 @@ import {
   autoCaptain,
   moraleOf,
   setCaptain as engineSetCaptain,
+  jerseyOf,
+  cleanJersey,
   type RoundTeam,
   playerLoadOf,
   type PlayerLoad,
@@ -1335,7 +1337,7 @@ export class ClubSession {
   // ---------- DTO helpers ----------
 
   private teamRef(t: Team): TeamRef {
-    return { id: t.id, name: teamName(t), abbrev: t.abbrev, colors: t.colors, isMine: t.id === this.m.teamId };
+    return { id: t.id, name: teamName(t), abbrev: t.abbrev, colors: t.colors, pattern: jerseyOf(t).pattern, isMine: t.id === this.m.teamId };
   }
 
   divRef(lg: League): DivisionRef {
@@ -3957,6 +3959,16 @@ export class ClubSession {
     return { ok: true };
   }
 
+  /** The manager's own kit design; the club colours follow it. */
+  setJersey(design: unknown): ActionResult {
+    const j = cleanJersey(design);
+    if (!j) return { ok: false, reason: 'gone' };
+    const team = this.myTeam;
+    team.jersey = j;
+    team.colors = [j.base, j.accent];
+    return { ok: true };
+  }
+
   setCaptain(playerId: string): ActionResult {
     const lg = this.myLeague;
     const p = typeof playerId === 'string' ? lg.players[playerId] : undefined;
@@ -4578,6 +4590,7 @@ export const ACTION_METHODS = [
   'trainingCamp',
   'setSecondTeam',
   'setCaptain',
+  'setJersey',
   'setGamePlan',
   'scoutFollow',
   'setLoanListed',
