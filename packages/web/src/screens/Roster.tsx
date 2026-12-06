@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { LockerSummary } from './Locker';
 import { useI18n } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, PlayerLine, TopBar } from '../ui/components';
@@ -211,6 +212,7 @@ export function RosterScreen() {
           </button>
         </div>
         <CaptainCard players={[...r.rotation, ...r.secondTeam]} captainId={r.captainId} />
+        <LockerSummary />
         <details className="card full listbox">
           <summary>
             <b>{t('ro.fullList')}</b>

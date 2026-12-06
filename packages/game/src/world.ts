@@ -134,8 +134,10 @@ import {
   type TeamNeeds,
 } from '@basketbam/engine';
 import type { RefusalReason } from '@basketbam/engine';
+import { ensureLocker, lockerAfterDay, lockerChoiceAction, lockerQuery } from './locker.js';
 import { fameQuery, hireLegendAction, legendNightAction, retireJerseyAction } from './fame.js';
 import type {
+  LockerDto,
   FameDto,
   OpponentReportDto,
   ScoutCandidateDto,
@@ -489,6 +491,7 @@ export class GameWorld {
     // takeOverTeam keeps the city; a person's club shows only its own name.
     team.city = '';
     team.training ??= { ...DEFAULT_TRAINING };
+    ensureLocker(team);
     // Start with the AI's captain choice; the person can change it on the roster screen.
     if (team.rotation.length === 0) autoRotation(lg, team);
     autoCaptain(lg, team);
@@ -507,6 +510,7 @@ export class GameWorld {
     const lg = leagueOfTeam(this.world, teamId);
     if (lg) {
       const team = releaseToAi(lg, teamId);
+      delete team.locker;
       autoRotation(lg, team);
     }
     delete this.save.managers[teamId];
@@ -661,6 +665,8 @@ export class GameWorld {
         c.refreshSponsorOffers();
       }
     }
+    // Locker rooms of people's clubs move every game day.
+    if (played) for (const c of sessions) fresh.get(c.teamId)!.push(...lockerAfterDay(this, c, myGame.get(c.teamId)?.won ?? null));
     for (const [id, r] of retraining) {
       const p = this.findPlayer(id)?.p;
       const m = s.managers[r.teamId];
@@ -1345,6 +1351,7 @@ export class ClubSession {
         return rt && rt.season === lg.season ? this.roundTeamDto(lg, rt) : null;
       })(),
       squadWarnings: lg.phase === 'offseason' ? [] : this.squadWarnings(),
+      locker: team.locker ? { mood: Math.round(team.locker.mood), event: this.locker().event, complaining: team.locker.complaining.length } : null,
     };
   }
 
@@ -3435,6 +3442,16 @@ export class ClubSession {
     };
   }
 
+  // ---------- locker room ----------
+
+  locker(): LockerDto {
+    return lockerQuery(this);
+  }
+
+  lockerChoice(eventId: number, choice: string): ActionResult {
+    return lockerChoiceAction(this.g, this, eventId, choice);
+  }
+
   // ---------- hall of fame ----------
 
   fame(): FameDto {
@@ -3546,6 +3563,7 @@ export const QUERY_METHODS = [
   'scoutReport',
   'negotiations',
   'fame',
+  'locker',
   'contracts',
 ] as const;
 /** Action methods a manager may call (change the world, so they are saved). */
@@ -3586,6 +3604,7 @@ export const ACTION_METHODS = [
   'retireJersey',
   'legendNight',
   'hireLegend',
+  'lockerChoice',
   'setLetGo',
 ] as const;
 export type QueryMethod = (typeof QUERY_METHODS)[number];
