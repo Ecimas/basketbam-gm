@@ -5,6 +5,7 @@
  * the same time. Every change is written to the journal before the answer goes
  * back; snapshots are taken after each game day and every few minutes.
  */
+import type { MatchCommand } from '@basketbam/engine';
 import { ACTION_METHODS, GameWorld, QUERY_METHODS, teamName, type ActionResult, type ServerInfo, type Branding } from '@basketbam/game';
 import type { JournalEntry, Store } from './store.js';
 
@@ -19,6 +20,8 @@ export interface GameServerOptions {
   nextDayAt?: () => number | null;
   /** Testing: any person with a club may play the next game day right away. */
   playNow?: boolean;
+  /** Real time per live possession in ms (default 8000: a game lasts ~20 minutes). */
+  liveStepMs?: number;
   now?: () => number;
   log?: (msg: string) => void;
 }
@@ -76,12 +79,14 @@ export class GameServer {
           s.log(`replay of action ${e.id} (${e.method}) failed: ${err instanceof Error ? err.message : String(err)}`);
         }
         s.lastActionId = e.id;
-        if (e.method === 'playDay') s.lastDayAt = e.at;
+        if (e.method === 'playDay' || e.method === 'startLive') s.lastDayAt = e.at;
       }
       s.dirty = loaded.journal.length > 0;
       s.sinceSnapshot = loaded.journal.length;
       s.log(`loaded world ${opts.worldId}: day ${s.g.save.day}, season ${s.g.world.season}, ${loaded.journal.length} actions replayed`);
     }
+    s.g.clock = s.now;
+    if (opts.liveStepMs) s.g.liveStepMs = opts.liveStepMs;
     return s;
   }
 
@@ -131,12 +136,19 @@ export class GameServer {
       g.releaseInactive(e.at, this.opts.inactiveDays);
       return g.playDay();
     }
+    if (e.method === 'startLive') return g.startLive(e.at);
     if (!e.userId) throw new Error(`journal entry ${e.method} without user`);
     if (e.method === 'join') {
       const [teamId, branding] = e.args as [string, Branding];
       return g.join(e.userId, teamId, branding, e.at);
     }
     if (e.method === 'leave') return g.leave(e.userId);
+    if (e.method === 'liveCommand') {
+      const teamId = g.clubOf(e.userId);
+      if (!teamId) return { ok: false, reason: 'noClub' };
+      const [gameId, cmd] = e.args as [string, MatchCommand];
+      return g.liveCommand(teamId, gameId, cmd, e.at);
+    }
     if (e.method === 'touch') {
       const id = g.clubOf(e.userId);
       if (id) g.session(id).m.lastActive = e.at;
@@ -176,6 +188,8 @@ export class GameServer {
     if (!Array.isArray(args)) throw new ApiError(400, 'badArgs');
     return this.serial(async () => {
       const g = this.g;
+      // Live games that are over: run the game day now, so everyone sees the results.
+      await this.finishLiveIfOver();
       switch (method) {
         case 'serverInfo':
           return this.info();
@@ -201,9 +215,18 @@ export class GameServer {
           if (!this.opts.playNow) throw new ApiError(403, 'scheduled');
           const myTeam = g.clubOf(userId);
           if (!myTeam) throw new ApiError(409, 'noClub');
+          // Testing: the first press starts the day live, a second one plays the rest at once.
+          if (!g.liveDay && (await this.startDay())) return { played: false, seasonEnded: false, news: [], myGame: null, live: true };
           const r = await this.playDayNow();
           const report = r.reports[myTeam];
           return report ?? { played: r.played, seasonEnded: r.seasonEnded, news: [], myGame: null };
+        }
+        case 'liveCommand': {
+          const [gameId, cmd] = args as [unknown, unknown];
+          if (typeof gameId !== 'string' || !cmd || typeof cmd !== 'object') throw new ApiError(400, 'badArgs');
+          if (!g.clubOf(userId)) throw new ApiError(409, 'noClub');
+          if (!g.liveDay) return { ok: false, reason: 'noLiveGame' } satisfies ActionResult;
+          return this.change(userId, 'liveCommand', [gameId, cmd]);
         }
       }
       const teamId = g.clubOf(userId);
@@ -229,16 +252,42 @@ export class GameServer {
   }
 
   /**
-   * Play a game day only if the scheduled time `dueAt` has passed since the last
+   * Start a game day only if the scheduled time `dueAt` has passed since the last
    * one. Safe to call many times (scheduler timer, wake-up pings, restarts): a
-   * slot is never played twice.
+   * slot is never played twice. People's games then run live; the day itself is
+   * played when they are over (on the next request or ping after that).
    */
-  playDueDay(dueAt: number): Promise<{ played: boolean; seasonEnded: boolean; day: number; skipped: boolean }> {
+  playDueDay(dueAt: number): Promise<{ played: boolean; seasonEnded: boolean; day: number; skipped: boolean; live?: boolean }> {
     return this.serial(async () => {
-      if (this.lastDayAt !== null && this.lastDayAt >= dueAt) return { played: false, seasonEnded: false, day: this.g.save.day, skipped: true };
+      const finished = await this.finishLiveIfOver();
+      if (this.g.liveDay) return { played: false, seasonEnded: false, day: this.g.save.day, skipped: true, live: true };
+      if (this.lastDayAt !== null && this.lastDayAt >= dueAt) {
+        if (finished) return { played: finished.played, seasonEnded: finished.seasonEnded, day: finished.day, skipped: false };
+        return { played: false, seasonEnded: false, day: this.g.save.day, skipped: true };
+      }
+      if (await this.startDay()) return { played: false, seasonEnded: false, day: this.g.save.day, skipped: false, live: true };
       const { reports: _r, ...rest } = await this.playDayNow();
       return { ...rest, skipped: false };
     });
+  }
+
+  /** Start today's games live. False when no person's club plays (then the day runs at once). */
+  private async startDay(): Promise<boolean> {
+    const t0 = this.now();
+    const live = (await this.change(null, 'startLive', [])) as boolean;
+    if (!live) return false;
+    this.lastDayAt = t0;
+    await this.store.setLastDayAt(this.opts.worldId, t0);
+    await this.snapshotNow();
+    this.log(`game day ${this.g.save.day + 1}: ${this.g.liveDay?.games.length ?? 0} games live until ${new Date(this.g.liveEndsAt() ?? t0).toISOString()}`);
+    return true;
+  }
+
+  /** All live games are over: run the game day with their results. */
+  private async finishLiveIfOver(): Promise<{ played: boolean; seasonEnded: boolean; day: number } | null> {
+    if (!this.g.liveOver(this.now())) return null;
+    const { reports: _r, ...rest } = await this.playDayNow();
+    return rest;
   }
 
   private async playDayNow(): Promise<{ played: boolean; seasonEnded: boolean; day: number; reports: ReturnType<GameWorld['playDay']>['reports'] }> {

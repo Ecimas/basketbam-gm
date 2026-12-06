@@ -94,13 +94,18 @@ function lineText(e: PlayEvent, t: (k: Key, p?: Record<string, string | number>)
  * A finished game played back on a 2D court: players as dots in club colours,
  * the ball, every shot left on the floor (● in, × out), score and clock.
  */
-export function Replay({ r }: { r: GameReportDto }) {
+/**
+ * `live`: the game is being played now. Playback follows the newest plays on
+ * its own (a little faster when it falls behind), and the time controls hide.
+ */
+export function Replay({ r, live = false }: { r: GameReportDto; live?: boolean }) {
   const { t } = useI18n();
   const { open } = useApp();
   const scenes = useMemo(() => buildScenes(r), [r]);
-  const [idx, setIdx] = useState(0);
+  // Live: start with the latest plays, not from the tip-off.
+  const [idx, setIdx] = useState(() => (live ? Math.max(0, scenes.length - 3) : 0));
   const [k, setK] = useState(0);
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(live);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [zoom, setZoom] = useState(true);
   const [showShots, setShowShots] = useState(true);
@@ -142,14 +147,22 @@ export function Replay({ r }: { r: GameReportDto }) {
       const dt = Math.min(100, now - last);
       last = now;
       const st = state.current;
+      // Live: catch up when far behind (the screen was asleep), speed up a little when behind.
+      if (live && scenes.length - 1 - st.idx > 25) st.idx = scenes.length - 3;
       const sc = scenes[st.idx];
       if (!sc) return;
-      let nk = st.k + (dt * st.speed) / sc.ms;
+      const backlog = scenes.length - 1 - st.idx;
+      const sp = live ? (backlog <= 1 ? 1 : Math.min(5, 1 + backlog * 0.5)) : st.speed;
+      let nk = st.k + (dt * sp) / sc.ms;
       let ni = st.idx;
       if (nk >= 1) {
         if (ni >= scenes.length - 1) {
+          setIdx(ni);
           setK(1);
-          setPlaying(false);
+          state.current = { ...st, idx: ni, k: 1 };
+          // Live: wait for the next plays; a replay stops at the end.
+          if (live) raf = requestAnimationFrame(tick);
+          else setPlaying(false);
           return;
         }
         ni += 1;
@@ -162,7 +175,7 @@ export function Replay({ r }: { r: GameReportDto }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, scenes]);
+  }, [playing, scenes, live]);
 
   if (scenes.length === 0) return <Card className="full"><p className="small muted" style={{ margin: 0 }}>{t('rep.noPbp')}</p></Card>;
 
@@ -244,8 +257,8 @@ export function Replay({ r }: { r: GameReportDto }) {
           <span className="ab">{r.home.abbrev}</span>
           <span className="pts num">{score[0]}</span>
         </div>
-        <div className="rp-clock num">
-          <span>{periodLabel}</span>
+        <div className={`rp-clock num${live ? ' live' : ''}`}>
+          <span>{live ? "● " : ""}{periodLabel}</span>
           <b>{mmss(sc.clock)}</b>
         </div>
         <div className="rp-tm right" style={{ borderColor: ink(kit[1]) === kit[1].fill ? kit[1].fill : '#ffffff' }}>
@@ -325,7 +338,7 @@ export function Replay({ r }: { r: GameReportDto }) {
         )}
       </div>
 
-      <input
+      {!live && <input
         className="rp-seek"
         type="range"
         min={0}
@@ -333,9 +346,9 @@ export function Replay({ r }: { r: GameReportDto }) {
         value={idx}
         aria-label={t('rp.seek')}
         onChange={(ev) => jump(Number(ev.target.value))}
-      />
+      />}
 
-      <div className="rp-ctrl">
+      {!live && <div className="rp-ctrl">
         <button className="iconbtn" onClick={() => skip(-1)} aria-label={t('rp.prev')}>⏮</button>
         <button className="rp-play" onClick={toggle} aria-label={playing ? t('rp.pause') : atEnd ? t('rp.again') : t('rp.play')}>
           {playing ? '❚❚' : atEnd ? '↺' : '▶'}
@@ -344,10 +357,10 @@ export function Replay({ r }: { r: GameReportDto }) {
         <button className="chip rp-speed" onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!)} aria-label={t('rp.speed')}>
           {speed === 0.5 ? '½' : speed}×
         </button>
-      </div>
+      </div>}
 
       <div className="chips rp-periods">
-        {periodStart.map(([p, i]) => (
+        {!live && periodStart.map(([p, i]) => (
           <button key={p} className="chip" aria-pressed={sc.period === p} onClick={() => jump(i)}>
             {p <= 4 ? t('rp.q', { n: p }) : t('rp.otShort', { n: p - 4 })}
           </button>

@@ -21,6 +21,9 @@ import type {
   ActionResult,
   ClubDto,
   GameReportDto,
+  LiveGameDto,
+  LiveBrief,
+  LiveOrderDto,
   HumanOfferDto,
   LoanDto,
   LoanListingDto,
@@ -216,6 +219,16 @@ export class GameService {
 
   schedule(): ScheduleDto {
     return this.c.schedule();
+  }
+  /** Live games run on the server only; here game days are played at once. */
+  liveGame(gameId?: string): LiveGameDto | null {
+    return this.c.liveGame(gameId);
+  }
+  liveBrief(): LiveBrief | null {
+    return this.c.liveBrief();
+  }
+  liveCommand(_gameId: string, _cmd: LiveOrderDto): ActionResult {
+    return { ok: false, reason: 'noLiveGame' };
   }
   gameReport(id: string): GameReportDto | null {
     return this.c.gameReport(id);

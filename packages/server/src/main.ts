@@ -50,6 +50,7 @@ async function main(): Promise<void> {
     inactiveDays: Number(env.INACTIVE_DAYS ?? 14),
     nextDayAt: () => nextAt,
     playNow: env.PLAY_NOW === '1',
+    liveStepMs: env.LIVE_STEP_MS ? Number(env.LIVE_STEP_MS) : undefined,
     log,
   });
 
