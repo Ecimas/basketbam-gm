@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, Sheet, TopBar } from '../ui/components';
-import type { ActionResult, StaffDto, StaffNote, TrainingAdvice, TrainingDto } from '../game/dto';
+import type { ActionResult, StaffDto, StaffNote, TrainingAdvice, TrainingDto, TrainingWeekDto } from '../game/dto';
 
 const LOADS = ['light', 'normal', 'hard'] as const;
 const FOCUSES = ['balanced', 'physical', 'shooting', 'playmaking', 'defense', 'rebounding'] as const;
@@ -53,20 +53,36 @@ export function TrainingScreen() {
   const { t } = useI18n();
   const { close } = useApp();
   const tr = useData((a) => a.training());
-  const [tab, setTab] = useState<'team' | 'players' | 'staff'>('team');
+  const [tab, setTab] = useState<'team' | 'players'>('team');
   if (!tr) return <><TopBar title={t('tr.title')} onBack={close} /><Loading /></>;
   return (
     <>
       <TopBar title={t('tr.title')} sub={t('tr.chemistry', { n: tr.chemistry })} onBack={close} />
       <main className="content">
         <div className="seg full">
-          {(['team', 'players', 'staff'] as const).map((k) => (
+          {(['team', 'players'] as const).map((k) => (
             <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>
               {t(`tr.tab.${k}` as Key)}
             </button>
           ))}
         </div>
-        {tab === 'team' ? <TeamTab tr={tr} /> : tab === 'players' ? <PlayersTab tr={tr} /> : <StaffTab tr={tr} />}
+        {tab === 'team' ? <TeamTab tr={tr} /> : <PlayersTab tr={tr} />}
+      </main>
+    </>
+  );
+}
+
+/** Coaches, scouts and medics: hiring, licences and courses (Team > Staff). */
+export function StaffPage() {
+  const { t } = useI18n();
+  const { close } = useApp();
+  const tr = useData((a) => a.training());
+  if (!tr) return <><TopBar title={t('sec.staff')} onBack={close} /><Loading /></>;
+  return (
+    <>
+      <TopBar title={t('sec.staff')} onBack={close} />
+      <main className="content">
+        <StaffTab tr={tr} />
       </main>
     </>
   );
@@ -146,15 +162,7 @@ function TeamTab({ tr }: { tr: TrainingDto }) {
         {tr.weeks.length === 0 ? (
           <p className="small muted" style={{ marginTop: 0 }}>{t('tr.noWeeks')}</p>
         ) : (
-          tr.weeks.map((w) => (
-            <div key={w.round} className="kv">
-              <span>{t('tr.weekRound', { n: w.round })}</span>
-              <span style={{ textAlign: 'right' }}>
-                <Delta d={w.total} /> OVR · ↑{w.up} ↓{w.down}
-                {w.best && <div className="small muted">{t('tr.weekBest', { name: w.best.name, d: w.best.delta })}</div>}
-              </span>
-            </div>
-          ))
+          tr.weeks.map((w, k) => <WeekRow key={w.round} w={w} first={k === 0} />)
         )}
       </Card>
 
@@ -557,5 +565,72 @@ export function StaffSheet({ role }: { role: string }) {
         </>
       )}
     </Sheet>
+  );
+}
+
+/** One training week in plain words; opens into who got better or worse, and at what. */
+function WeekRow({ w, first }: { w: TrainingWeekDto; first: boolean }) {
+  const { t } = useI18n();
+  const { open } = useApp();
+  const [shown, setShown] = useState(first);
+  const [rest, setRest] = useState(false);
+  const ups = w.players.filter((p) => p.delta > 0);
+  const downs = w.players.filter((p) => p.delta < 0);
+  const same = w.players.filter((p) => p.delta === 0);
+  const line = (p: TrainingWeekDto['players'][number]) => (
+    <button key={p.id} className="wk-pl" onClick={() => open({ kind: 'player', id: p.id })}>
+      <span className={`wk-arrow ${p.delta > 0 ? 'up' : p.delta < 0 ? 'down' : 'flat'}`} aria-hidden="true">
+        {p.delta > 0 ? '▲' : p.delta < 0 ? '▼' : '●'}
+      </span>
+      <span className="grow">
+        <b>{p.name}</b> <span className="small muted">{p.position}</span>
+        {p.attrs.length > 0 && (
+          <span className="wk-attrs">
+            {p.attrs.map((a) => (
+              <span key={a.key} className={`tag ${a.delta > 0 ? 'green' : 'red'}`}>
+                {t(`attr.${a.key}` as Key)} {a.delta > 0 ? '▲' : '▼'}
+                {Math.abs(a.delta)}
+              </span>
+            ))}
+          </span>
+        )}
+      </span>
+      <span className="wk-ovr num">
+        {p.delta !== 0 && <span className="muted">{p.ovr - p.delta} → </span>}
+        <b className={p.delta > 0 ? 'good' : p.delta < 0 ? 'bad' : undefined}>{p.ovr}</b>
+      </span>
+    </button>
+  );
+  return (
+    <div className="wk">
+      <button className="wk-head" aria-expanded={shown} onClick={() => setShown(!shown)}>
+        <span className="grow">
+          <b>{t('tr.weekRound', { n: w.round })}</b>
+          <span className="small muted" style={{ display: 'block' }}>
+            {w.up === 0 && w.down === 0 ? (w.players.length > 0 ? t('tr.weekOnlySkills') : t('tr.weekNone')) : t('tr.weekWords', { up: w.up, down: w.down })}
+          </span>
+        </span>
+        <span className="wk-counts">
+          {w.up > 0 && <span className="tag green">▲ {w.up}</span>}
+          {w.down > 0 && <span className="tag red">▼ {w.down}</span>}
+        </span>
+        <span className="chev" style={{ transform: shown ? 'rotate(90deg)' : undefined }}>›</span>
+      </button>
+      {shown && (
+        <div className="wk-body">
+          {ups.map(line)}
+          {downs.map(line)}
+          {same.length > 0 && (
+            <>
+              <button className="linkbtn" style={{ padding: '10px 0 2px' }} onClick={() => setRest(!rest)}>
+                {t('tr.weekSkillsOnly', { n: same.length })} {rest ? '▴' : '▾'}
+              </button>
+              {rest && same.map(line)}
+            </>
+          )}
+          {w.players.length === 0 && <p className="small muted" style={{ margin: '4px 0' }}>{t('tr.weekNone')}</p>}
+        </div>
+      )}
+    </div>
   );
 }

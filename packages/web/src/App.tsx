@@ -23,7 +23,7 @@ import { OpponentPage } from './screens/Opponent';
 import { ScoutPage, ScoutReportPage } from './screens/Scout';
 import { HonoursPage } from './screens/Honours';
 import { DepthPage } from './screens/Depth';
-import { PlayerTrainingSheet, StaffSheet, TrainingScreen } from './screens/Training';
+import { PlayerTrainingSheet, StaffPage, StaffSheet, TrainingScreen } from './screens/Training';
 
 const TABS: { id: Tab; key: Key; icon: keyof typeof Icons }[] = [
   { id: 'overview', key: 'tab.overview', icon: 'home' },
@@ -212,7 +212,7 @@ export function App() {
                     </div>
                   </header>
                   <div className="secbar">
-                    <div className="seg" role="tablist">
+                    <div className={`seg${SECTIONS[tab].length > 4 ? ' tight' : ''}`} role="tablist">
                       {SECTIONS[tab].map((sec) => (
                         <button
                           key={sec}
@@ -236,6 +236,7 @@ export function App() {
                         case 'roster': return <RosterScreen />;
                         case 'plan': return <OpponentPage />;
                         case 'training': return <TrainingScreen />;
+                        case 'staff': return <StaffPage />;
                         case 'youth': return <YouthPage />;
                         case 'search': return <MarketScreen />;
                         case 'scout': return <ScoutPage />;

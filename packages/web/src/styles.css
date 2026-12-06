@@ -457,6 +457,22 @@ button.plain { background: none; border: 0; padding: 0; color: inherit; cursor: 
 .ctile b { margin-top: 4px; }
 .ctile[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 
+/* Training weeks */
+.wk { border-top: 1px solid var(--line2); }
+.wk:first-of-type { border-top: 0; }
+.wk-head { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; padding: 12px 0; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.wk-counts { display: flex; gap: 4px; flex: none; }
+.wk-body { padding: 0 0 10px; }
+.wk-pl { display: flex; align-items: center; gap: 10px; width: 100%; background: var(--bg); border: 0; border-radius: 12px; padding: 8px 10px; margin-top: 6px; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.wk-arrow { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #fff; flex: none; }
+.wk-arrow.up { background: var(--green); }
+.wk-arrow.down { background: #b91c1c; }
+.wk-arrow.flat { background: #cbd5e1; font-size: 9px; }
+.wk-attrs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.wk-ovr { flex: none; font-size: 18px; }
+.tag.green { background: #dcfce7; color: #166534; }
+.wk-pl .grow, .wk-head .grow { flex: 1; min-width: 0; }
+.secbar .seg.tight button { font-size: 12px; padding: 0 2px; }
 /* 2D match replay. */
 .rp { display: flex; flex-direction: column; gap: 10px; padding: 10px; }
 .rp-bug { display: flex; align-items: stretch; background: var(--ink); color: #fff; border-radius: 10px; overflow: hidden; }
