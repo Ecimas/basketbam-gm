@@ -17,6 +17,7 @@ import type {
   HonoursDto,
   FameDto,
   LockerDto,
+  PressDto,
   ActionResult,
   ClubDto,
   GameReportDto,
@@ -268,6 +269,15 @@ export class GameService {
   }
   setSecondTeam(playerId: string, on: boolean): Promise<ActionResult> {
     return this.act(this.c.setSecondTeam(playerId, on));
+  }
+  press(): PressDto | null {
+    return this.c.press();
+  }
+  pressAnswer(questionId: number, tone: string): Promise<ActionResult> {
+    return this.act(this.c.pressAnswer(questionId, tone));
+  }
+  pressSkip(): Promise<ActionResult> {
+    return this.act(this.c.pressSkip());
   }
   locker(): LockerDto {
     return this.c.locker();
