@@ -63,12 +63,21 @@ export interface NewsItem {
     | 'pressCall'
     | 'pressQuote'
     | 'pressProvoked'
-    | 'staffExtended';
+    | 'staffExtended'
+    | 'traineeHired'
+    | 'traineePromoted'
+    | 'staffBid'
+    | 'staffSold'
+    | 'staffBought'
+    | 'staffLoanRequest'
+    | 'staffLent'
+    | 'staffLoanEnded'
+    | 'staffRecalled';
   params: Record<string, string | number>;
 }
 
 export interface Decision {
-  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'contracts' | 'staffContracts';
+  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'contracts' | 'staffContracts' | 'staffBid';
   id: string;
   /** contracts: how many expiring contracts still wait for a decision. */
   count?: number;
@@ -705,6 +714,8 @@ export interface StaffDto {
   nextLicence: { name: string; cost: number; days: number; cap: number; needSkill: number; ready: boolean } | null;
   /** Head coach only: offense, defense, physical or development. */
   specialty: string | null;
+  /** Borrowed from another club until the season ends. */
+  onLoan: boolean;
 }
 
 export interface ClubDto {
@@ -809,6 +820,93 @@ export interface StaffExtensionDto {
   yearsLeft: number;
   salaryDemand: number;
   preferredYears: number;
+}
+
+/** A young coach/scout learning in the staff academy (or a candidate to join it). */
+export interface TraineeDto {
+  id: string;
+  name: string;
+  age: number;
+  role: string;
+  skill: number;
+  /** Ceiling as judged by the academy head (narrower when he is good). */
+  potLo: number;
+  potHi: number;
+  salary: number;
+  contractYears: number;
+  xp: number;
+  xpNeed: number;
+  /** Who he learns from (the club's person in his role), and how good that teacher is. */
+  mentor: string | null;
+  mentorSkill: number;
+  /** Skill of the person he would replace (null = role is empty). */
+  holderSkill: number | null;
+  ready: 'ready' | 'soon' | 'learning';
+  /** Pay after promotion and the cost of letting the current holder go. */
+  promoteSalary: number;
+  replaceCost: number;
+}
+
+export interface StaffAcademyDto {
+  slots: number;
+  trainees: TraineeDto[];
+  candidates: TraineeDto[];
+  /** Academy head who judges the ceilings (null = nobody, rough guesses). */
+  judge: string | null;
+  salary: number;
+}
+
+/** Selling one of my staff. */
+export interface StaffDealDto {
+  id: string;
+  name: string;
+  role: string;
+  age: number;
+  skill: number;
+  trainee: boolean;
+  /** What clubs would roughly pay. */
+  value: number;
+  listedFee: number | null;
+  loanListed: boolean;
+  loanFee: number;
+  /** Set when he is borrowed (from this club). */
+  onLoanFrom: string | null;
+  bids: { id: string; team: string; fee: number; expiresInDays: number; loan: boolean }[];
+}
+
+/** My staff member working at another club on loan. */
+export interface StaffLoanOutDto {
+  id: string;
+  name: string;
+  role: string;
+  trainee: boolean;
+  team: string;
+  skillStart: number;
+  skill: number;
+  days: number;
+  canRecall: boolean;
+  recallInDays: number;
+  recallCost: number;
+}
+
+/** A staff member another person offers for sale. */
+export interface StaffExchangeRow {
+  id: string;
+  name: string;
+  role: string;
+  age: number;
+  skill: number;
+  trainee: boolean;
+  salary: number;
+  contractYears: number;
+  /** Buyout fee (null: only offered for a loan). */
+  fee: number | null;
+  /** Loan fee until the season ends (null: not offered for a loan). */
+  loanFee: number | null;
+  team: string;
+  /** Skill of my person in that role (null: empty, or he joins the academy). */
+  holderSkill: number | null;
+  replaceCost: number;
 }
 
 export interface StaffMarketDto {

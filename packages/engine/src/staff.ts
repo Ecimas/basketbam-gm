@@ -64,8 +64,25 @@ export interface StaffMember {
   xp?: number;
   /** Game days left on a licence course (works at reduced strength meanwhile). */
   courseDaysLeft?: number;
+  /** Offered to other clubs for a loan. */
+  loanListed?: boolean;
+  /** Working at another club on loan until the season ends. */
+  loan?: StaffLoan;
+  /** Asking fee when the club offers him to other clubs (staff market). */
+  listedFee?: number;
+  /** In the club's staff academy (learning, not yet in a role). */
+  trainee?: boolean;
   /** Head coach's speciality; missing = worked out from his id. */
   specialty?: CoachSpecialty;
+}
+
+export interface StaffLoan {
+  /** Owner club (he goes back there when the season ends or when recalled). */
+  fromTeamId: string;
+  day: number;
+  fee: number;
+  /** Skill when the loan started (to show what he learned). */
+  skillStart: number;
 }
 
 export type CoachSpecialty = 'offense' | 'defense' | 'physical' | 'development';
@@ -471,6 +488,7 @@ export function staffOffseason(league: League, rng: Rng): void {
       if (s.contractYears === 0) {
         const team = league.teams.find((t) => t.id === s.teamId);
         if (team?.staff) team.staff = team.staff.filter((id) => id !== s.id);
+        if (team?.staffTrainees) team.staffTrainees = team.staffTrainees.filter((id) => id !== s.id);
         s.teamId = null;
       }
     }
@@ -506,3 +524,80 @@ export function staffAcceptsExtension(s: StaffMember, salary: number, years: num
   const penalty = 1 - Math.abs(y - staffPreferredYears(s)) * 0.04;
   return salary * penalty >= staffSalaryDemand(s) * 0.97;
 }
+
+// ---------------------------------------------------------------------------
+// Staff academy
+// ---------------------------------------------------------------------------
+
+/** Trainees a club can hold at once. */
+export const TRAINEE_SLOTS = 3;
+/** Trainee pay per season (small: they are learning). */
+export const TRAINEE_SALARY = 8_000;
+
+/** A young trainee for the staff academy: low skill, a hidden ceiling that can be high. */
+export function generateTrainee(league: Pick<League, 'nextId'>, rng: Rng, role: StaffRole): StaffMember {
+  const age = rng.int(21, 29);
+  const skill = rng.int(12, 30);
+  const potential = Math.round(clamp(rng.normal(58, 14), skill + 12, 95));
+  return {
+    id: `s${league.nextId++}`,
+    firstName: rng.pick(FIRST_NAMES),
+    lastName: rng.pick(LAST_NAMES),
+    age,
+    role,
+    skill,
+    potential,
+    reputation: rng.int(0, 10),
+    salary: TRAINEE_SALARY,
+    contractYears: 0,
+    teamId: null,
+    trainee: true,
+    licence: 0,
+  };
+}
+
+/**
+ * One game day of learning for a trainee. He learns from the club's person in
+ * his role (mentorSkill; 50 when nobody holds it): about 6-10 points a season,
+ * slowing down near his ceiling. Returns true when a point was gained.
+ */
+export function traineeDay(s: StaffMember, mentorSkill: number): boolean {
+  if (s.skill >= Math.min(s.potential, licenceCap(s))) return false;
+  const room = Math.min(1, (s.potential - s.skill) / 20);
+  s.xp = (s.xp ?? 0) + (0.15 + mentorSkill / 300) * (0.4 + 0.6 * room) * XP_PER_POINT;
+  if (s.xp < XP_PER_POINT) return false;
+  s.xp -= XP_PER_POINT;
+  s.skill += 1;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Staff market
+// ---------------------------------------------------------------------------
+
+/**
+ * What another club would pay to take a staff member over: about a season and
+ * a half of his fair pay, more for young people with room to grow, less for
+ * those near retirement or with one year left.
+ */
+export function staffValue(s: StaffMember): number {
+  const fair = staffFairSalary(s.skill, s.reputation);
+  const growth = s.age < 45 ? 1 + Math.max(0, s.potential - s.skill) / 25 : 1;
+  const age = s.age >= 60 ? 0.5 : s.age >= 55 ? 0.75 : 1;
+  const years = s.contractYears <= 1 ? 0.7 : 1;
+  return Math.max(5_000, Math.round((fair * 1.5 * growth * age * years) / 1000) * 1000);
+}
+
+/** Fee a club pays to borrow a staff member until the season ends. */
+export function staffLoanFee(s: StaffMember): number {
+  return Math.max(2_000, Math.round((staffValue(s) * 0.1) / 1000) * 1000);
+}
+
+/** Game days before the owner may recall a loaned staff member. */
+export const STAFF_RECALL_DAYS = 5;
+
+/**
+ * A trainee on loan works a real job: he learns like he had a very good
+ * teacher (about one and a half times the academy pace).
+ */
+export const LOAN_TEACHER_SKILL = 90;

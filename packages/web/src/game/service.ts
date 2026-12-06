@@ -30,6 +30,10 @@ import type {
   ScheduleDto,
   StaffMarketDto,
   StaffExtensionDto,
+  StaffAcademyDto,
+  StaffDealDto,
+  StaffExchangeRow,
+  StaffLoanOutDto,
   TrainingDto,
   DayReport,
   ExtensionDto,
@@ -225,6 +229,18 @@ export class GameService {
   staffExtension(staffId: string): StaffExtensionDto | null {
     return this.c.staffExtension(staffId);
   }
+  staffAcademy(): StaffAcademyDto {
+    return this.c.staffAcademy();
+  }
+  staffDeal(staffId: string): StaffDealDto | null {
+    return this.c.staffDeal(staffId);
+  }
+  staffExchange(): StaffExchangeRow[] {
+    return this.c.staffExchange();
+  }
+  staffLoansOut(): StaffLoanOutDto[] {
+    return this.c.staffLoansOut();
+  }
   loans(): LoanDto[] {
     return this.c.loans();
   }
@@ -353,6 +369,33 @@ export class GameService {
   }
   trainingCamp(level: number): Promise<ActionResult> {
     return this.act(this.c.trainingCamp(level));
+  }
+  setStaffListed(staffId: string, fee: number): Promise<ActionResult> {
+    return this.act(this.c.setStaffListed(staffId, fee));
+  }
+  respondStaffBid(bidId: string, accept: boolean): Promise<ActionResult> {
+    return this.act(this.c.respondStaffBid(bidId, accept));
+  }
+  setStaffLoanListed(staffId: string, on: boolean): Promise<ActionResult> {
+    return this.act(this.c.setStaffLoanListed(staffId, on));
+  }
+  recallStaff(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.recallStaff(staffId));
+  }
+  borrowStaff(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.borrowStaff(staffId));
+  }
+  buyStaff(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.buyStaff(staffId));
+  }
+  hireTrainee(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.hireTrainee(staffId));
+  }
+  promoteTrainee(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.promoteTrainee(staffId));
+  }
+  releaseTrainee(staffId: string): Promise<ActionResult> {
+    return this.act(this.c.releaseTrainee(staffId));
   }
   extendStaff(staffId: string, salary: number, years: number): Promise<ActionResult> {
     return this.act(this.c.extendStaff(staffId, salary, years));
