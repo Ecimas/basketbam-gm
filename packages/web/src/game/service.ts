@@ -32,6 +32,7 @@ import type {
   MarketFilter,
   NewsItem,
   OfferQuoteDto,
+  NegotiationsDto,
   Overview,
   PlayerCard,
   RosterDto,
@@ -149,6 +150,9 @@ export class GameService {
   }
   market(f: MarketFilter): MarketDto {
     return this.c.market(f);
+  }
+  negotiations(): NegotiationsDto {
+    return this.c.negotiations();
   }
   offerQuote(playerId: string): OfferQuoteDto | null {
     return this.c.offerQuote(playerId);

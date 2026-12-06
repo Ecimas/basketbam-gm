@@ -5,7 +5,7 @@ import { PlayerReportView } from '../ui/PlayerReport';
 import { Sheet, Stepper, moneyStep } from '../ui/components';
 import type { ExtensionDto } from '../game/dto';
 
-export function ExtendSheet({ playerId }: { playerId: string }) {
+export function ExtendSheet({ playerId, salary: wantSalary, years: wantYears }: { playerId: string; salary?: number; years?: number }) {
   const { t, money, num } = useI18n();
   const { api, act, close, toast, open } = useApp();
   const pc = useData((a) => a.player(playerId), [playerId]);
@@ -18,10 +18,10 @@ export function ExtendSheet({ playerId }: { playerId: string }) {
     api.extension(playerId).then((d) => {
       if (!d) return;
       setQ(d);
-      setSalary(d.salaryDemand);
-      setYears(d.preferredYears);
+      setSalary(wantSalary ?? d.salaryDemand);
+      setYears(wantYears ?? d.preferredYears);
     });
-  }, [api, playerId]);
+  }, [api, playerId, wantSalary, wantYears]);
 
   if (!q) return <Sheet onClose={close} label={t('ex.title')}><div className="muted">{t('loading')}</div></Sheet>;
   const rise = salary - q.currentSalary;

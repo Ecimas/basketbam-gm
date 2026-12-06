@@ -426,6 +426,60 @@ export interface MarketDto {
   total: number;
 }
 
+/** One offer in the negotiations history. */
+export interface OfferAttemptDto {
+  id: string;
+  kind: 'transfer' | 'loan' | 'extension';
+  toPerson: boolean;
+  fee: number;
+  salary: number;
+  years: number;
+  season: number;
+  round: number;
+  status: 'pending' | 'accepted' | 'rejected' | 'withdrawn' | 'expired';
+  /** Why it failed: an OfferOutcome reason, or 'ownerDeclined' when a person said no. */
+  reason: string | null;
+  /** Why the player said no, most important first. */
+  why: ('salary' | 'role' | 'winning' | 'years' | 'luck')[];
+  /** The least the club wanted when the fee was too low (null: not for sale). */
+  askingFee: number | null;
+  clubName: string | null;
+}
+
+/** All offers made for one player, with what would interest him and his club now. */
+export interface NegotiationDto {
+  playerId: string;
+  playerName: string;
+  /** Null when he retired or can no longer be found. */
+  player: MarketRow | null;
+  own: boolean;
+  attempts: OfferAttemptDto[];
+  /** What he wants from your club, as your scout sees it. */
+  wishes: {
+    salaryLo: number;
+    salaryHi: number;
+    years: number;
+    betterPlayers: number;
+    roleOk: boolean;
+    wantsWinner: boolean;
+    winnerOk: boolean;
+  } | null;
+  /** How his club (AI) looks at selling him. */
+  club: {
+    name: string;
+    stance: 'keyPlayer' | 'starter' | 'squad' | 'rebuilding' | 'academy' | 'thinRoster' | 'freeAgent' | 'person';
+    askingFee: number | null;
+    loanFee: number | null;
+  } | null;
+  /** Suggested next offer (null: nothing to offer right now). */
+  next: { kind: 'transfer' | 'loan' | 'extension'; fee: number; salary: number; years: number } | null;
+  pending: boolean;
+}
+
+export interface NegotiationsDto {
+  items: NegotiationDto[];
+}
+
 export interface StandingsDto {
   division: DivisionRef;
   divisions: DivisionRef[];
