@@ -46,6 +46,12 @@ export interface Scene {
   side: 0 | 1;
   /** Where each player on the floor ends up in this scene. */
   pos: Record<string, Pt>;
+  /** Stops on the way to pos (a set, a swing pass), each reached at a share of the scene. */
+  frames: { at: number; pos: Record<string, Pt> }[];
+  /** Share of the scene when players reach pos. */
+  moveEnd: number;
+  /** Which basket the play is at: 1 = right half, 0 = left half (the camera follows it). */
+  cam: number;
   onCourt: [string[], string[]];
   /** Ball path; empty keeps the ball where it was. */
   ball: BallKey[];
@@ -57,6 +63,8 @@ export interface Scene {
   mark?: ShotMark;
   made?: boolean;
   points?: number;
+  /** Share of the scene when the shot leaves the hand (the result is told after it). */
+  release?: number;
   /** Playback length at 1x speed, ms. */
   ms: number;
   /** A new possession starts here (for skip buttons). */
@@ -179,7 +187,11 @@ export function buildScenes(r: GameReportDto): Scene[] {
   const scenes: Scene[] = [];
   /** Which side's half the last formation was set in (a change means a run up the floor). */
   let lastOff: 0 | 1 = 0;
+  /** The last scene was an offensive rebound by this side (a putback follows fast). */
+  let orebBy: 0 | 1 | null = null;
   let lastBall: Pt = { x: COURT_W / 2, y: MID_Y };
+
+  const camOf = (off: 0 | 1, period: number): 0 | 1 => (attacksRight(off, period) ? 1 : 0);
 
   const formation = (off: 0 | 1, period: number, jitterSeed: string): Record<string, Pt> => {
     const jr = rand(jitterSeed);
@@ -197,10 +209,16 @@ export function buildScenes(r: GameReportDto): Scene[] {
     return out;
   };
 
-  const push = (sc: Omit<Scene, 'onCourt' | 'pos'> & { pos?: Record<string, Pt> }) => {
+  let lastCam = 0.5;
+  const running: [number, number] = [0, 0];
+  const push = (sc: Omit<Scene, 'onCourt' | 'pos' | 'frames' | 'moveEnd' | 'cam'> & { pos?: Record<string, Pt>; frames?: Scene['frames']; moveEnd?: number; cam?: number }) => {
     const p = sc.pos ?? pos;
     pos = p;
-    scenes.push({ ...sc, pos: p, onCourt: [[...lineup[0]], [...lineup[1]]] });
+    // The log's score lags a possession (points are added when it ends), so keep our own tally.
+    if (sc.points) running[sc.side] += sc.points;
+    const cam = sc.cam ?? lastCam;
+    lastCam = cam;
+    scenes.push({ ...sc, score: [running[0], running[1]], frames: sc.frames ?? [], moveEnd: sc.moveEnd ?? 0.45, cam, pos: p, onCourt: [[...lineup[0]], [...lineup[1]]] });
     const last = sc.ball[sc.ball.length - 1];
     if (last) lastBall = { x: last.x, y: last.y };
   };
@@ -221,7 +239,7 @@ export function buildScenes(r: GameReportDto): Scene[] {
         p[id] = { x: COURT_W / 2 + left * spot.x, y: spot.y };
       });
     }
-    push({ kind: 'start', event: 0, period: 1, clock: 600, score: [0, 0], side: 0, ball: [{ x: COURT_W / 2, y: MID_Y, at: 0, h: 0.2 }], lines: [], ms: 900, possessionStart: true, pos: p });
+    push({ kind: 'start', event: 0, period: 1, clock: 600, score: [0, 0], side: 0, ball: [{ x: COURT_W / 2, y: MID_Y, at: 0, h: 0.2 }], lines: [], ms: 1200, possessionStart: true, pos: p });
   }
 
   for (let i = 0; i < evs.length; i++) {
@@ -240,12 +258,12 @@ export function buildScenes(r: GameReportDto): Scene[] {
         }
         const p = { ...pos };
         if (e.playerId) p[e.playerId] = out && pos[out] ? pos[out]! : { x: COURT_W / 2, y: COURT_H - 0.4 };
-        push({ ...base, kind: 'note', side: e.side, ball: [], lines: [e], focus: e.playerId, ms: 650, possessionStart: false, pos: p });
+        push({ ...base, kind: 'note', side: e.side, ball: [], lines: [e], focus: e.playerId, ms: 1100, possessionStart: false, pos: p });
         break;
       }
       case 'timeout':
       case 'tactics':
-        push({ ...base, kind: 'note', side: e.side, ball: [], lines: [e], ms: 900, possessionStart: false });
+        push({ ...base, kind: 'note', side: e.side, ball: [], lines: [e], ms: 1500, possessionStart: false });
         break;
       case 'block':
       case 'made2':
@@ -272,33 +290,57 @@ export function buildScenes(r: GameReportDto): Scene[] {
         const passer = shot.type.startsWith('made') ? idOf(shot, true, off) : undefined;
         ensureOn(passer, i);
         const newPossession = lastOff !== off;
+        const putback = orebBy === off && !newPossession;
         lastOff = off;
         const p = formation(off, shot.period, `${r.gameId}:f:${i}`);
         const spot = shotSpot(shot.shot, off, shot.period, er);
         const h = hoop(off, shot.period);
+        const k = shooter ? lineup[off].indexOf(shooter) : -1;
+        const closer = blocker ?? (k >= 0 ? lineup[(1 - off) as 0 | 1][k] : undefined);
         if (shooter) {
           p[shooter] = spot;
           // His defender (or the blocker) closes out.
-          const k = lineup[off].indexOf(shooter);
-          const def = blocker ?? lineup[(1 - off) as 0 | 1][k];
-          if (def) p[def] = clampPt(lerpPt(spot, h, 0.14));
+          if (closer) p[closer] = clampPt(lerpPt(spot, h, 0.14));
         }
         const made = shot.type.startsWith('made');
-        const from = (passer && p[passer]) || lastBall;
-        const ball: BallKey[] = [
-          { ...from, at: 0 },
-          { ...spot, at: 0.42 },
-        ];
-        if (blocker) {
-          ball.push({ ...lerpPt(spot, h, 0.2), at: 0.55, h: 0.5 });
-          ball.push({ ...lerpPt(spot, h, 0.45), at: 0.75, h: 0 });
+        const ball: BallKey[] = [];
+        const frames: Scene['frames'] = [];
+        // When the shot leaves the hand, as a share of the scene.
+        let rel: number;
+        if (putback) {
+          ball.push({ ...lastBall, at: 0 }, { ...spot, at: 0.3 });
+          rel = 0.35;
         } else {
-          ball.push({ ...lerpPt(spot, h, 0.5), at: 0.6, h: 1 });
-          ball.push({ ...h, at: 0.78, h: 0.55 });
-          if (made) ball.push({ ...h, at: 0.92, h: 0 });
-          else ball.push({ ...clampPt(lerpPt(h, spot, 0.12 + er() * 0.15)), at: 0.95, h: 0.3 });
+          // The set: the guard brings it up, the ball swings, then the shooter gets it.
+          const handler = lineup[off][0] ?? shooter;
+          const mates = lineup[off].filter((id) => id !== shooter && id !== handler);
+          const swing = passer ?? (mates.length && er() < 0.6 ? mates[Math.floor(er() * mates.length)] : handler);
+          const f1 = formation(off, shot.period, `${r.gameId}:a:${i}`);
+          const f2 = formation(off, shot.period, `${r.gameId}:b:${i}`);
+          // The shooter starts his cut on the second step.
+          if (shooter && f2[shooter]) f2[shooter] = lerpPt(f2[shooter]!, spot, 0.5);
+          frames.push({ at: 0.3, pos: f1 }, { at: 0.5, pos: f2 });
+          const hp = (handler && f1[handler]) || lastBall;
+          ball.push({ ...lastBall, at: 0 }, { ...hp, at: 0.3 });
+          if (swing && swing !== handler && f2[swing]) ball.push({ ...f2[swing]!, at: 0.5, h: 0.15 });
+          else if (handler && f2[handler]) ball.push({ ...f2[handler]!, at: 0.5 });
+          if (swing !== shooter) ball.push({ ...spot, at: 0.66, h: 0.15 });
+          else ball.push({ ...spot, at: 0.66 });
+          rel = 0.7;
+        }
+        const span = 1 - rel;
+        const at = (x: number) => rel + span * x;
+        if (blocker) {
+          ball.push({ ...lerpPt(spot, h, 0.2), at: at(0.35), h: 0.5 });
+          ball.push({ ...lerpPt(spot, h, 0.45), at: at(0.8), h: 0 });
+        } else {
+          ball.push({ ...lerpPt(spot, h, 0.5), at: at(0.3), h: 1 });
+          ball.push({ ...h, at: at(0.6), h: 0.55 });
+          if (made) ball.push({ ...h, at: at(0.85), h: 0 });
+          else ball.push({ ...clampPt(lerpPt(h, spot, 0.12 + er() * 0.15)), at: at(0.95), h: 0.3 });
         }
         const three = shot.type.endsWith('3');
+        orebBy = null;
         push({
           ...base,
           ...{ period: shot.period, clock: shot.clock, score: shot.score },
@@ -310,9 +352,13 @@ export function buildScenes(r: GameReportDto): Scene[] {
           made,
           points: made ? (three ? 3 : 2) : 0,
           mark: { ...spot, side: off, made, three, period: shot.period },
-          ms: newPossession ? 2300 : 1700,
+          ms: putback ? 2400 : newPossession ? 6200 : 5000,
           possessionStart: newPossession,
           pos: p,
+          frames,
+          moveEnd: putback ? 0.3 : 0.66,
+          release: rel,
+          cam: camOf(off, shot.period),
         });
         break;
       }
@@ -358,10 +404,12 @@ export function buildScenes(r: GameReportDto): Scene[] {
           focus: e.playerId,
           made,
           points: made ? 1 : 0,
-          ms: 1100,
+          ms: 1700,
           possessionStart: false,
           pos: p,
+          cam: camOf(off, e.period),
         });
+        orebBy = null;
         break;
       }
       case 'oreb':
@@ -374,7 +422,8 @@ export function buildScenes(r: GameReportDto): Scene[] {
         const spot = clampPt({ x: h.x + dir * (0.8 + er() * 2), y: h.y + (er() - 0.5) * 4 });
         const p = { ...pos };
         if (e.playerId) p[e.playerId] = spot;
-        push({ ...base, kind: 'rebound', side: e.side, ball: [{ ...lastBall, at: 0 }, { ...spot, at: 0.6, h: 0.3 }, { ...spot, at: 1 }], lines: [e], focus: e.playerId, ms: 800, possessionStart: e.type === 'dreb', pos: p });
+        push({ ...base, kind: 'rebound', side: e.side, ball: [{ ...lastBall, at: 0 }, { ...spot, at: 0.6, h: 0.3 }, { ...spot, at: 1 }], lines: [e], focus: e.playerId, ms: 1400, possessionStart: e.type === 'dreb', pos: p, moveEnd: 0.6 });
+        orebBy = e.type === 'oreb' ? e.side : null;
         break;
       }
       case 'steal':
@@ -405,19 +454,20 @@ export function buildScenes(r: GameReportDto): Scene[] {
           // Out of bounds.
           ball.push({ x: at.x, y: at.y < MID_Y ? 0 : COURT_H, at: 0.85, h: 0.2 });
         }
-        push({ ...base, kind: stealer ? 'steal' : 'turnover', side: off, ball, lines, focus: stealer ?? loser, ms: newPossession ? 2000 : 1400, possessionStart: newPossession, pos: p });
+        orebBy = null;
+        push({ ...base, kind: stealer ? 'steal' : 'turnover', side: off, ball, lines, focus: stealer ?? loser, ms: newPossession ? 4200 : 2800, possessionStart: newPossession, pos: p, moveEnd: 0.45, cam: camOf(off, e.period) });
         break;
       }
       case 'foul':
         ensureOn(e.playerId, i);
-        push({ ...base, kind: 'foul', side: e.side, ball: [], lines: [e], focus: e.playerId, ms: 750, possessionStart: false });
+        push({ ...base, kind: 'foul', side: e.side, ball: [], lines: [e], focus: e.playerId, ms: 1200, possessionStart: false });
         break;
       case 'periodEnd':
-        push({ ...base, kind: 'periodEnd', side: e.side, ball: [], lines: [e], ms: 1400, possessionStart: true });
+        push({ ...base, kind: 'periodEnd', side: e.side, ball: [], lines: [e], ms: 2200, possessionStart: true });
         break;
       case 'gameEnd':
         // Logged after the last period closed, so it carries the next period's number.
-        push({ ...base, period: scenes[scenes.length - 1]?.period ?? e.period, kind: 'gameEnd', side: e.side, ball: [], lines: [e], ms: 1600, possessionStart: true });
+        push({ ...base, period: scenes[scenes.length - 1]?.period ?? e.period, kind: 'gameEnd', side: e.side, ball: [], lines: [e], ms: 2400, possessionStart: true });
         break;
       default:
         push({ ...base, kind: 'note', side: e.side, ball: [], lines: [e], ms: 500, possessionStart: false });
