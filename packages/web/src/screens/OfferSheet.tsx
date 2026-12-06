@@ -3,6 +3,7 @@ import { useI18n, type Key } from '../i18n';
 import { useApp } from '../ui/app-context';
 import { BudgetBar, Sheet, Stepper, moneyStep } from '../ui/components';
 import type { OfferQuoteDto } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 export function OfferSheet({ playerId, fee: suggested, salary: wantSalary, years: wantYears, loan: wantLoan }: { playerId: string; fee?: number; salary?: number; years?: number; loan?: boolean }) {
   const { t, money } = useI18n();
@@ -62,7 +63,7 @@ export function OfferSheet({ playerId, fee: suggested, salary: wantSalary, years
         <div>
           <div className="small muted">{t('of.title')}</div>
           <div className="num" style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.1 }}>
-            {p.name}
+            <FlagName id={playerId} name={p.name} />
           </div>
           <div className="small muted">
             {p.position} · {t('pl.age', { n: p.age })} · OVR {p.ovr} · POT {p.potLo === p.potHi ? p.potLo : `${p.potLo}–${p.potHi}`}

@@ -3,6 +3,7 @@ import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, TopBar } from '../ui/components';
 import type { LockerDto } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 export function moodFace(m: number): string {
   return m >= 70 ? '😄' : m >= 55 ? '🙂' : m >= 40 ? '😐' : m >= 25 ? '😟' : '😠';
@@ -199,7 +200,7 @@ export function LockerPage() {
                   <button className="row" onClick={() => open({ kind: 'player', id: selected.id })}>
                     <div className="grow">
                       <div className="name">
-                        {selected.name} {selected.captain && <Pill tone="warn">{t('lk.captain')}</Pill>} {selected.leader && !selected.captain && <Pill tone="info">{t('lk.leader')}</Pill>}
+                        <FlagName id={selected.id} name={selected.name} /> {selected.captain && <Pill tone="warn">{t('lk.captain')}</Pill>} {selected.leader && !selected.captain && <Pill tone="info">{t('lk.leader')}</Pill>}
                       </div>
                       <div className="small muted">
                         {selected.position} · {t('lk.morale')} {moodFace(selected.morale)} {selected.morale}

@@ -5,6 +5,7 @@ import { Card, Crest, Loading, Pill, Sheet, TopBar } from '../ui/components';
 import { PlayerReportView } from '../ui/PlayerReport';
 import { POSITIONS, type Position } from '@basketbam/engine';
 import type { LoanClause, LoanDto, LoanMarketRow, LoanReportDto, RosterSkills } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 const CLAUSE_TONE: Record<LoanClause, 'good' | 'bad' | 'warn' | 'neutral'> = { none: 'neutral', ok: 'good', low: 'warn', broken: 'bad' };
 /** Minutes bar scale: a full game is 40 minutes. */
@@ -46,7 +47,7 @@ export function LoansPage() {
               return (
                 <button key={x.playerId} className="row" onClick={() => open({ kind: 'loanOffer', playerId: x.playerId })}>
                   <div className="grow">
-                    <div className="name">{p.name}</div>
+                    <div className="name"><FlagName id={x.playerId} name={p.name} /></div>
                     <div className="small muted">
                       {p.position} · {t('pl.age', { n: p.age })} · {x.minMinutes ? t('ln.minN', { n: x.minMinutes }) : t('ln.noPromise')}
                     </div>
@@ -105,7 +106,7 @@ function LoanRow({ l, onClick }: { l: LoanDto; onClick: () => void }) {
     <button className="row" onClick={onClick} style={{ alignItems: 'center', gap: 10 }}>
       <Crest team={club} size={32} />
       <div className="grow">
-        <div className="name">{l.name}</div>
+        <div className="name"><FlagName id={l.playerId} name={l.name} /></div>
         <div className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {l.position} · {l.out ? club.name : t('club.loanIn', { team: club.name, season: l.untilSeason })}
         </div>
@@ -326,7 +327,7 @@ export function LoanOfferSheet({ playerId }: { playerId: string }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
           <div className="small muted">{t('ln.offer')}</div>
-          <div className="num" style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.1 }}>{p.name}</div>
+          <div className="num" style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.1 }}><FlagName id={playerId} name={p.name} /></div>
         </div>
         <button className="linkbtn" onClick={close}>{t('close')}</button>
       </div>
@@ -396,7 +397,7 @@ function LoanMarketLine({ r }: { r: LoanMarketRow }) {
     <div className="row" style={{ gap: 10, alignItems: 'center' }}>
       {r.team && <Crest team={r.team} size={32} />}
       <button className="grow" style={{ textAlign: 'left', background: 'none', border: 0, padding: 0, cursor: 'pointer', minWidth: 0, color: 'inherit', font: 'inherit' }} onClick={() => open({ kind: 'player', id: r.id })}>
-        <div className="name">{r.name}</div>
+        <div className="name"><FlagName id={r.id} name={r.name} /></div>
         <div className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
           {r.position} · {t('pl.age', { n: r.age })} · {r.team?.name}
         </div>

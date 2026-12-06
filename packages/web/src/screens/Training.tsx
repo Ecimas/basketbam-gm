@@ -5,6 +5,7 @@ import { Card, Loading, Pill, Sheet, Stepper, TopBar, moneyStep } from '../ui/co
 import { StaffAcademyCard } from './StaffAcademy';
 import { StaffExchangeCard } from './StaffMarket';
 import type { ActionResult, StaffDto, StaffExtensionDto, StaffNote, TrainingAdvice, TrainingDto, TrainingWeekDto } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 const LOADS = ['light', 'normal', 'hard'] as const;
 const FOCUSES = ['balanced', 'physical', 'shooting', 'playmaking', 'defense', 'rebounding'] as const;
@@ -245,7 +246,7 @@ function PlayersTab({ tr }: { tr: TrainingDto }) {
             <span><Delta d={p.seasonOvrDelta} size={11} /></span>
           </div>
           <div className="grow">
-            <div className="name">{p.name}</div>
+            <div className="name"><FlagName id={p.id} name={p.name} /></div>
             <div className="small muted">
               {p.position} · {t('pl.age', { n: p.age })} · {t(`tr.load.${p.load}` as Key)}
               {p.ownFocus && <> · {t(`tr.focus.${p.focus}` as Key)}</>}
@@ -338,7 +339,7 @@ export function PlayerTrainingSheet({ playerId }: { playerId: string }) {
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div>
-              <div className="num" style={{ fontSize: 22, fontWeight: 700 }}>{p.name}</div>
+              <div className="num" style={{ fontSize: 22, fontWeight: 700 }}><FlagName id={playerId} name={p.name} /></div>
               <div className="small muted">{p.position} · OVR {p.ovr} (<Delta d={c.seasonOvrDelta} size={12} /> {t('tr.thisSeason')})</div>
             </div>
             <button className="linkbtn" onClick={close}>{t('close')}</button>
@@ -620,7 +621,7 @@ function WeekRow({ w, first }: { w: TrainingWeekDto; first: boolean }) {
         {p.delta > 0 ? '▲' : p.delta < 0 ? '▼' : '●'}
       </span>
       <span className="grow">
-        <b>{p.name}</b> <span className="small muted">{p.position}</span>
+        <b><FlagName id={p.id} name={p.name} /></b> <span className="small muted">{p.position}</span>
         {p.attrs.length > 0 && (
           <span className="wk-attrs">
             {p.attrs.map((a) => (

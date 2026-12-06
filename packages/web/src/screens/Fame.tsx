@@ -3,6 +3,7 @@ import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Crest, Loading, TopBar } from '../ui/components';
 import type { ActionResult, LegendDto, RecordDto, TrophyDto, TrophyKindDto } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 const TROPHY_ICON: Record<TrophyKindDto, string> = {
   title: '🏆',
@@ -113,7 +114,7 @@ function LegendCard({ l, color, text }: { l: LegendDto; color: string; text: str
       </button>
       <div className="grow" style={{ minWidth: 0 }}>
         <div className="name">
-          {l.name} <Stars level={l.level} />
+          <FlagName id={l.playerId} name={l.name} /> <Stars level={l.level} />
         </div>
         <div className="small muted">
           {l.position} · {t('fame.years', { a: l.first, b: l.last })} · {t(`fame.status.${l.status}` as Key)}
@@ -151,7 +152,7 @@ function FutureRow({ l, need }: { l: LegendDto; need: number }) {
   return (
     <button className="row" onClick={() => open({ kind: 'player', id: l.playerId })}>
       <div className="grow">
-        <div className="name">{l.name}</div>
+        <div className="name"><FlagName id={l.playerId} name={l.name} /></div>
         <div className="small muted">
           {t('fame.seasonsOf', { n: l.seasons, need })} · {l.pir} PIR{l.trophies + l.awards > 0 ? ` · ${l.trophies + l.awards} 🏆` : ''}
           {l.status !== 'here' && <> · {t(`fame.status.${l.status}` as Key)}</>}

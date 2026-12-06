@@ -4069,6 +4069,7 @@ export class ClubSession {
         };
         const m = suggestMatchups(pp.mine, pp.theirs, tac.defense === 'zone');
         return {
+          myTeam: this.teamRef(team),
           myPlayers: pp.mine.map(named),
           theirPlayers: pp.theirs.map(named),
           matchupAdvice: m.advice,

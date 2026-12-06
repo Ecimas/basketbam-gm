@@ -5,6 +5,7 @@ import type { RosterRow } from '../game/dto';
 type Position = RosterRow['position'];
 import { Pill } from './components';
 import { FitnessBar } from '../screens/Training';
+import { FlagName } from './Flag';
 
 export const SLOTS: Position[] = ['PG', 'SG', 'SF', 'PF', 'C'];
 const SKILLS = ['sht', 'ins', 'ply', 'def', 'reb', 'sta'] as const;
@@ -34,7 +35,7 @@ export function RosterLine({ p, onClick, right, highlight, controls, slot, capta
       </div>
       <div className="grow">
         <div className="name">
-          {p.name}
+          <FlagName id={p.id} name={p.name} />
           {captain && <span className="cap" title={t('cap.title')} aria-label={t('cap.title')}>C</span>}
           <span className="age">{t('pl.age', { n: p.age })}</span>
           {p.form && (

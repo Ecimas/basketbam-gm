@@ -375,6 +375,7 @@ export function planForGame(league: League, team: Team, opp: Team): { plan: Matc
 
 export interface PlanPlayer {
   id: string;
+  age: number;
   position: Position;
   heightCm: number;
   ovr: number;
@@ -435,6 +436,7 @@ function planPlayer(p: Player, starter: boolean, err: number, noiseOf: (k: strin
   const off = 0.3 * inside + 0.22 * mid + 0.26 * three + 0.1 * a.handling + 0.12 * a.offIq;
   return {
     id: p.id,
+    age: p.age,
     position: p.position,
     heightCm: p.heightCm,
     ovr: r(p.ovr, 'o'),

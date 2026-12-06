@@ -3,6 +3,7 @@ import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Crest, Loading, TopBar } from '../ui/components';
 import type { AwardDto, AwardKind, RoundTeamDto } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 const KINDS: AwardKind[] = ['mvp', 'young', 'defender'];
 
@@ -25,7 +26,7 @@ export function RoundTeamList({ team }: { team: RoundTeamDto }) {
           </div>
           <div className="grow">
             <div className="name">
-              {x.name}
+              <FlagName id={x.id} name={x.name} />
               {i === 0 && <span className="pill warn" style={{ marginLeft: 6 }}>{t('hn.best')}</span>}
             </div>
             <div className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
@@ -49,7 +50,7 @@ function AwardRow({ a, rank, unit, digits = 1 }: { a: AwardDto; rank?: number; u
     <button className={`row${a.team?.isMine ? ' mine' : ''}`} onClick={() => open({ kind: 'player', id: a.playerId })}>
       {rank !== undefined && <span className="num" style={{ width: 18, fontSize: 18, fontWeight: 700 }}>{rank}</span>}
       <div className="grow">
-        <div className="name">{a.name}</div>
+        <div className="name"><FlagName id={a.playerId} name={a.name} /></div>
         <div className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           {a.team && <Crest team={a.team} size={16} />}
           <span>{a.team?.name ?? t('pl.freeAgent')}</span>

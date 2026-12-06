@@ -4,6 +4,7 @@ import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill, TopBar } from '../ui/components';
 import { PlayerReportView } from '../ui/PlayerReport';
 import type { ContractNote, ContractPlayerDto, ContractVerdict } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 const VERDICT_TONE: Record<ContractVerdict, 'good' | 'warn' | 'bad'> = { extend: 'good', sell: 'warn', letGo: 'bad' };
 const VERDICT_ICON: Record<ContractVerdict, string> = { extend: '✍️', sell: '💰', letGo: '👋' };
@@ -71,7 +72,7 @@ function NextYearRow({ id, name, sub, ovr }: { id: string; name: string; sub: st
   return (
     <button className="row" onClick={() => open({ kind: 'player', id })}>
       <div className="grow">
-        <div className="name">{name}</div>
+        <div className="name"><FlagName id={id} name={name} /></div>
         <div className="small muted">{sub}</div>
       </div>
       <span className="num" style={{ fontWeight: 700, fontSize: 20 }}>{ovr}</span>
@@ -147,7 +148,7 @@ function ContractCard({ x, open: isOpen, onToggle, coachName, scoutName }: { x: 
           <span>{p.position}</span>
         </div>
         <div className="grow" style={{ minWidth: 0 }}>
-          <div className="name">{p.name}</div>
+          <div className="name"><FlagName id={p.id} name={p.name} /></div>
           <div className="small muted">
             {t('pl.age', { n: p.age })} · <Pill tone={ROLE_TONE[x.role]}>{t(`ct.role.${x.role}`)}</Pill>
           </div>

@@ -3,6 +3,7 @@ import { useI18n, type I18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, Pill } from '../ui/components';
 import type { LeagueStatsDto, PlayerStatKey, TeamStatKey, TeamStatsRow } from '../game/dto';
+import { FlagName } from '../ui/Flag';
 
 const TEAM_KEYS: TeamStatKey[] = ['net', 'ortg', 'drtg', 'pace', 'ppg', 'oppPpg', 'efg', 'ts', 'threePct', 'threeRate', 'ftRate', 'tovPct', 'orbPct', 'drbPct', 'astPct', 'oppEfg', 'oppTovPct', 'stlPct', 'rpg', 'apg', 'pir'];
 const PLAYER_KEYS: PlayerStatKey[] = ['pir', 'ppg', 'rpg', 'apg', 'spg', 'bpg', 'tpmPg', 'ts', 'efg', 'threePct', 'ftPct', 'mpg', 'pm'];
@@ -188,7 +189,7 @@ function PlayersView({ s }: { s: LeagueStatsDto }) {
                 <tr key={p.id} className={p.team?.isMine ? 'me' : undefined} onClick={() => open({ kind: 'player', id: p.id })} style={{ cursor: 'pointer' }}>
                   <td>{i + 1}</td>
                   <td>
-                    <div style={{ fontWeight: 600 }}>{p.name}</div>
+                    <div style={{ fontWeight: 600 }}><FlagName id={p.id} name={p.name} /></div>
                     <div className="small muted">
                       {p.team?.abbrev} · {p.position} · {p.age}
                     </div>
