@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp, useData } from '../ui/app-context';
-import { Card, Loading, Pill, Sheet, TopBar } from '../ui/components';
-import type { ActionResult, StaffDto, StaffNote, TrainingAdvice, TrainingDto, TrainingWeekDto } from '../game/dto';
+import { Card, Loading, Pill, Sheet, Stepper, TopBar, moneyStep } from '../ui/components';
+import type { ActionResult, StaffDto, StaffExtensionDto, StaffNote, TrainingAdvice, TrainingDto, TrainingWeekDto } from '../game/dto';
 
 const LOADS = ['light', 'normal', 'hard'] as const;
 const FOCUSES = ['balanced', 'physical', 'shooting', 'playmaking', 'defense', 'rebounding'] as const;
@@ -286,7 +286,10 @@ function StaffTab({ tr }: { tr: TrainingDto }) {
             <button key={role} className="row" onClick={() => open({ kind: 'staff', role })}>
               <div className="grow">
                 <div className="small muted">{t(`role.${role}` as Key)}</div>
-                <div className="name">{s ? s.name : <span className="muted">{t('tr.empty')}</span>}</div>
+                <div className="name">
+                  {s ? s.name : <span className="muted">{t('tr.empty')}</span>}
+                  {s && s.contractYears <= 1 && <> <Pill tone="warn">{t('sx.ending')}</Pill></>}
+                </div>
                 {s && <div className="small muted">{t('tr.staffLine', { skill: s.skill, salary: money(s.salary), years: s.contractYears })}</div>}
                 {s && (
                   <div className="small muted">
@@ -474,7 +477,7 @@ function StaffLine({ s, action }: { s: StaffDto; action?: React.ReactNode }) {
 
 export function StaffSheet({ role }: { role: string }) {
   const { t, money } = useI18n();
-  const { api, close } = useApp();
+  const { api, close, open } = useApp();
   const run = useRun();
   const m = useData((a) => a.staffMarket(role), [role]);
   const title = t(`role.${role}` as Key);
@@ -503,6 +506,24 @@ export function StaffSheet({ role }: { role: string }) {
                 }
               />
               <div className="small muted">{t('tr.fireCost', { cost: money(Math.round(m.current.salary * 0.5)) })}</div>
+              <div className="panel" style={{ marginTop: 10 }}>
+                <div className="kv">
+                  <span style={{ fontWeight: 600 }}>{t('sx.contract')}</span>
+                  <span>{t('sx.left', { salary: money(m.current.salary), years: m.current.contractYears })}</span>
+                </div>
+                {m.current.contractYears <= 1 && <div className="small bad" style={{ marginTop: 4 }}>{t('sx.leavesHint')}</div>}
+                <button
+                  className={`btn ${m.current.contractYears <= 1 ? 'primary' : ''}`}
+                  style={{ width: '100%', marginTop: 8 }}
+                  onClick={() => {
+                    const id = m.current!.id;
+                    close();
+                    setTimeout(() => open({ kind: 'staffExtend', staffId: id }), 50);
+                  }}
+                >
+                  {t('sx.open')}
+                </button>
+              </div>
               {m.current.courseCost !== null ? (
                 <button className="btn primary" style={{ width: '100%', marginTop: 8 }} onClick={() => run(() => api.staffCourse(m.current!.id), t('tr.coursed'))}>
                   {t('tr.course', { cost: money(m.current.courseCost) })}
@@ -632,5 +653,72 @@ function WeekRow({ w, first }: { w: TrainingWeekDto; first: boolean }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** New contract for a staff member: he says what he wants, the manager offers pay and years. */
+export function StaffExtendSheet({ staffId }: { staffId: string }) {
+  const { t, money } = useI18n();
+  const { api, act, close, toast } = useApp();
+  const [q, setQ] = useState<StaffExtensionDto | null>(null);
+  const [salary, setSalary] = useState(0);
+  const [years, setYears] = useState(2);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.staffExtension(staffId).then((d) => {
+      if (!d) return;
+      setQ(d);
+      setSalary(d.salaryDemand);
+      setYears(d.preferredYears);
+    });
+  }, [api, staffId]);
+
+  if (!q) return <Sheet onClose={close} label={t('sx.title')}><Loading /></Sheet>;
+  // Same rule as the game: 97 % of his demand after 4 % per year away from what he wants.
+  const likely = salary * (1 - Math.abs(years - q.preferredYears) * 0.04) >= q.salaryDemand * 0.97;
+  return (
+    <Sheet onClose={close} label={t('sx.title')}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div>
+          <div className="small muted">{t(`role.${q.role}` as Key)}</div>
+          <div className="num" style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.1 }}>{q.name}</div>
+          <div className="small muted">{t('sx.now', { age: q.age, skill: q.skill, salary: money(q.currentSalary), years: q.yearsLeft })}</div>
+        </div>
+        <button className="linkbtn" onClick={close}>{t('close')}</button>
+      </div>
+      <div className="panel">
+        <div>{t('sx.wants', { salary: money(q.salaryDemand), years: q.preferredYears })}</div>
+        <div className="small muted" style={{ marginTop: 4 }}>{t('sx.wantsHint')}</div>
+      </div>
+      <div>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>{t('sx.salary')}</div>
+        <Stepper value={salary} onChange={setSalary} step={moneyStep(salary) / 5} min={10_000} unit={t('of.perSeason')} label={t('sx.salary')} />
+      </div>
+      <div>
+        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>{t('of.years')}</div>
+        <div className="seg">
+          {[1, 2, 3, 4].map((y) => (
+            <button key={y} aria-pressed={years === y} onClick={() => setYears(y)}>{y}</button>
+          ))}
+        </div>
+      </div>
+      <div className={`small ${likely ? 'good' : 'bad'}`}>{t(likely ? 'sx.likelyYes' : 'sx.likelyNo')}</div>
+      {error && <div className="bad small">{error}</div>}
+      <button
+        className="btn primary big"
+        onClick={() =>
+          act(async () => {
+            const r = await api.extendStaff(staffId, salary, years);
+            if (r.ok) {
+              toast(t('sx.ok', { name: q.name }));
+              close();
+            } else setError(t(`reason.${r.reason}` as Key));
+          })
+        }
+      >
+        {t('ex.submit')}
+      </button>
+    </Sheet>
   );
 }

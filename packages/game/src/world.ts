@@ -80,6 +80,9 @@ import {
   type PlayerLoad,
   staffSkill,
   staffMember,
+  staffPreferredYears,
+  staffSalaryDemand,
+  staffAcceptsExtension,
   licenceOf,
   licenceCap,
   licenceReady,
@@ -190,6 +193,7 @@ import type {
   StaffDto,
   TrainingDto,
   StaffMarketDto,
+  StaffExtensionDto,
   TrainingAdvice,
   HumanOfferDto,
   LoanDto,
@@ -1437,6 +1441,9 @@ export class ClubSession {
       // One entry for all ending contracts that still wait for a decision (page Team > Contracts).
       const open = this.endingContracts().filter((p) => !this.decidedContract(p));
       if (open.length) out.push({ kind: 'contracts', id: 'contracts', playerId: open[0]!.id, playerName: fullName(open[0]!), count: open.length });
+      // Staff whose last season this is: they leave in the off-season unless extended.
+      const staff = this.endingStaff();
+      if (staff.length) out.push({ kind: 'staffContracts', id: 'staffContracts', playerId: staff[0]!.id, playerName: `${staff[0]!.firstName} ${staff[0]!.lastName}`, count: staff.length });
     }
     for (const p of academyOf(lg, this.m.teamId)) {
       if (p.age >= 18 && p.ovr >= 42) out.push({ kind: 'academy', id: `a${p.id}`, playerId: p.id, playerName: fullName(p), age: Math.floor(p.age) });
@@ -2624,6 +2631,41 @@ export class ClubSession {
     return { ok: true };
   }
 
+  /** My staff in the last season of their deal (they leave in the off-season). */
+  private endingStaff(): StaffMember[] {
+    return this.myStaff().filter((s) => s.contractYears <= 1);
+  }
+
+  /** What a staff member wants to stay. */
+  staffExtension(staffId: string): StaffExtensionDto | null {
+    const s = this.myLeague.staff?.[staffId];
+    if (!s || s.teamId !== this.m.teamId) return null;
+    return {
+      id: s.id,
+      name: `${s.firstName} ${s.lastName}`,
+      role: s.role,
+      age: Math.floor(s.age),
+      skill: s.skill,
+      currentSalary: s.salary,
+      yearsLeft: s.contractYears,
+      salaryDemand: staffSalaryDemand(s),
+      preferredYears: staffPreferredYears(s),
+    };
+  }
+
+  /** New contract for a staff member (replaces the years left). */
+  extendStaff(staffId: string, salary: number, years: number): ActionResult {
+    const s = this.myLeague.staff?.[staffId];
+    if (!s || s.teamId !== this.m.teamId) return { ok: false, reason: 'gone' };
+    const y = Math.max(1, Math.min(4, Math.round(years)));
+    if (!(salary > 0)) return { ok: false, reason: 'staffRefused' };
+    if (!staffAcceptsExtension(s, salary, y)) return { ok: false, reason: 'staffRefused' };
+    s.salary = Math.round(salary / 1000) * 1000;
+    s.contractYears = y;
+    this.addNews('staffExtended', { name: `${s.firstName} ${s.lastName}`, years: y });
+    return { ok: true };
+  }
+
   fireStaff(staffId: string): ActionResult {
     const lg = this.myLeague;
     const s = lg.staff?.[staffId];
@@ -3514,6 +3556,7 @@ export const QUERY_METHODS = [
   'club',
   'training',
   'staffMarket',
+  'staffExtension',
   'loans',
   'loanReport',
   'loanListings',
@@ -3553,6 +3596,7 @@ export const ACTION_METHODS = [
   'applyAdvice',
   'staffCourse',
   'staffLicence',
+  'extendStaff',
   'setMentor',
   'retrainPosition',
   'trainingCamp',

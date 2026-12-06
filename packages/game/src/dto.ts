@@ -54,12 +54,13 @@ export interface NewsItem {
     | 'roundTeam'
     | 'award'
     | 'captain'
-    | 'scoutMoved';
+    | 'scoutMoved'
+    | 'staffExtended';
   params: Record<string, string | number>;
 }
 
 export interface Decision {
-  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'contracts';
+  kind: 'incoming' | 'expiring' | 'academy' | 'humanOffer' | 'contracts' | 'staffContracts';
   id: string;
   /** contracts: how many expiring contracts still wait for a decision. */
   count?: number;
@@ -783,6 +784,19 @@ export interface TrainingDto {
   staffBudgetNote: number;
   camp: { done: number | null; open: boolean; lastRound: number; options: { level: number; cost: number; chemistry: number; growth: number }[] };
   mentorAges: { mentor: number; mentee: number };
+}
+
+/** Staff contract talks: what he earns now and what he wants to stay. */
+export interface StaffExtensionDto {
+  id: string;
+  name: string;
+  role: string;
+  age: number;
+  skill: number;
+  currentSalary: number;
+  yearsLeft: number;
+  salaryDemand: number;
+  preferredYears: number;
 }
 
 export interface StaffMarketDto {

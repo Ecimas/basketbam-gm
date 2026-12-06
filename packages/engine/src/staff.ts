@@ -474,3 +474,33 @@ export function staffOffseason(league: League, rng: Rng): void {
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Contract extensions
+// ---------------------------------------------------------------------------
+
+/** Years a staff member wants on a new deal: older people want shorter ones. */
+export function staffPreferredYears(s: StaffMember): number {
+  if (s.age >= 60) return 1;
+  if (s.age >= 50) return 2;
+  return 3;
+}
+
+/**
+ * What a staff member asks to stay: his fair pay for today's skill and name,
+ * never less than he earns now (he grew or he is happy where he is).
+ */
+export function staffSalaryDemand(s: StaffMember): number {
+  return Math.max(s.salary, staffFairSalary(s.skill, s.reputation));
+}
+
+/**
+ * Offer a staff member a new contract. He signs when the pay is at least 97 %
+ * of his demand; every year away from the length he wants costs 4 %.
+ * Deterministic, so the sheet can say up front what will happen.
+ */
+export function staffAcceptsExtension(s: StaffMember, salary: number, years: number): boolean {
+  const y = Math.max(1, Math.min(4, Math.round(years)));
+  const penalty = 1 - Math.abs(y - staffPreferredYears(s)) * 0.04;
+  return salary * penalty >= staffSalaryDemand(s) * 0.97;
+}

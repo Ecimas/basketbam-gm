@@ -10,6 +10,7 @@ export type Overlay =
   | { kind: 'news' }
   | { kind: 'starter'; playerId: string }
   | { kind: 'staff'; role: string }
+  | { kind: 'staffExtend'; staffId: string }
   | { kind: 'playerTraining'; playerId: string }
   | { kind: 'report'; id: string }
   | { kind: 'loan'; playerId: string }

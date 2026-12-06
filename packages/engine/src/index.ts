@@ -83,6 +83,9 @@ export {
   CAMP_LEVELS,
   CAMP_LAST_ROUND,
   staffOffseason,
+  staffPreferredYears,
+  staffSalaryDemand,
+  staffAcceptsExtension,
 } from './staff.js';
 export type { CoachSpecialty, StaffRole, StaffMember, TrainingLoad, TrainingFocus, TeamTraining, ProgressionMods, InjuryMods, PlayerLoad } from './staff.js';
 export { playerLoadOf } from './staff.js';
