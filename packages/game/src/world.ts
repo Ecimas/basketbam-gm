@@ -924,7 +924,7 @@ export class GameWorld {
         for (const t of d.league.teams) {
           if (t.controller !== 'ai' || t.id === m.teamId) continue;
           const roster = rosterOf(d.league, t.id);
-          if (roster.length >= RULES.rosterMax) continue;
+          if (roster.length >= rosterCap(t)) continue;
           if (t.finances.cash < fee + salary) continue;
           const better = roster.filter((q) => q.ovr > p.ovr).length;
           if (better > maxRank - 1) continue;
@@ -948,7 +948,7 @@ export class GameWorld {
     const borrower = this.findTeam(l.toTeamId);
     const ownerLg = leagueOfTeam(this.world, l.fromTeamId);
     if (!found || !owner || !borrower || !ownerLg || found.p.teamId !== l.toTeamId) return { ok: false, reason: 'gone' };
-    if (rosterOf(ownerLg, owner.id).length >= RULES.rosterMax) return { ok: false, reason: 'rosterFull' };
+    if (rosterOf(ownerLg, owner.id).length >= rosterCap(owner)) return { ok: false, reason: 'rosterFull' };
     const borrowerLg = leagueOfTeam(this.world, borrower.id);
     if (borrower.controller === 'human' && borrowerLg && rosterOf(borrowerLg, borrower.id).length <= RULES.personRosterMin) return { ok: false, reason: 'borrowerShort' };
     if (owner.finances.cash < terms.cost) return { ok: false, reason: 'cash' };
