@@ -587,3 +587,42 @@ describe('short squads', () => {
     expect(box2!.every((l) => l.name !== '?')).toBe(true);
   }, 120_000);
 });
+
+describe('depth chart', () => {
+  it('a person sets 1st/2nd/3rd per position and minutes; bad charts are refused', () => {
+    const g = GameWorld.create(5, 2);
+    const [a] = g.freeClubs();
+    expect(g.join('ana', a!.id, brand('Vilkai')).ok).toBe(true);
+    const c = g.session(a!.id);
+    const r = c.roster();
+    expect(r.depth.auto).toBe(true);
+    const ids = r.rotation.map((p) => p.id);
+    // Swap PG 1st and 2nd, give minutes.
+    const chart = r.depth.chart.map((l) => [...l]);
+    chart[0] = [chart[0]![1]!, chart[0]![0]!];
+    const ok = c.setDepth({ chart, minutes: { [chart[0]![0]!]: 30, [chart[0]![1]!]: 10 }, fatigue: 'late', fouls: 'careful' });
+    expect(ok.ok).toBe(true);
+    const r2 = c.roster();
+    expect(r2.depth.auto).toBe(false);
+    expect(r2.depth.chart[0]![0]).toBe(chart[0]![0]);
+    expect(r2.rotation[0]!.id).toBe(chart[0]![0]);
+    expect(r2.depth.minutes[chart[0]![0]!]).toBe(30);
+    // Same starter twice, too many minutes, more than 12 players: refused.
+    const twice = chart.map((l) => [...l]);
+    twice[1]![0] = twice[0]![0]!;
+    expect(c.setDepth({ chart: twice, minutes: {}, fatigue: 'normal', fouls: 'normal' })).toEqual({ ok: false, reason: 'depthStarterTwice' });
+    const mins = Object.fromEntries(ids.slice(0, 6).map((id) => [id, 40]));
+    expect(c.setDepth({ chart, minutes: mins, fatigue: 'normal', fouls: 'normal' })).toEqual({ ok: false, reason: 'depthMinutes' });
+    if (ids.length > 12) {
+      const many = [0, 1, 2, 3, 4].map((i) => [ids[i]!, ids[(i + 5) % ids.length]!, ids[(i + 10) % ids.length]!]);
+      many[0]!.push(ids[13 % ids.length]!);
+      many[1]![2] = ids[12]!;
+      const res = c.setDepth({ chart: many, minutes: {}, fatigue: 'normal', fouls: 'normal' });
+      if (new Set(many.flatMap((l) => l.slice(0, 3))).size > 12) expect(res).toEqual({ ok: false, reason: 'depthTooMany' });
+    }
+    // Games are played with it; auto lineup gives it back to the coach.
+    g.playDay();
+    expect(c.autoLineup().ok).toBe(true);
+    expect(c.roster().depth.auto).toBe(true);
+  }, 60_000);
+});

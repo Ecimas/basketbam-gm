@@ -350,3 +350,20 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .op-vs-bars .r { border-radius: 0 5px 5px 0; }
 .op-vs-bars .l > div { background: var(--blue); border-radius: 5px 0 0 5px; }
 .op-vs-bars .r > div { background: var(--red); border-radius: 0 5px 5px 0; }
+
+/* Depth chart */
+.dp-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.dp-rank { width: 72px; flex: none; font-weight: 600; font-size: 12px; line-height: 1.2; }
+.dp-sel { flex: 1; min-width: 0; text-overflow: ellipsis; font-size: 15px !important; padding: 0 8px !important; }
+.dp-sel.near { border-color: var(--amber); }
+.dp-sel.far { border-color: #dc2626; color: #b91c1c; }
+.dp-sel:disabled { opacity: .5; }
+.dp-min { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line2); }
+.dp-min .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dp-step { display: flex; align-items: center; gap: 4px; flex: none; }
+.dp-step .iconbtn { width: 40px; height: 40px; border: 1px solid var(--line); font-size: 20px; }
+.dp-val { width: 54px; text-align: center; font-size: 18px; }
+.dp-coach { flex: none; min-width: 110px; }
+.dp-sum { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; }
+.dp-pos { width: 26px; flex: none; font-weight: 700; color: var(--accent); }
+.dp-min > .grow { flex: 1; }

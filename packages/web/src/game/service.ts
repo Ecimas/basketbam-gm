@@ -177,6 +177,9 @@ export class GameService {
   setRotation(ids: string[]): Promise<ActionResult> {
     return this.act(this.c.setRotation(ids));
   }
+  setDepth(d: Parameters<ClubSession['setDepth']>[0]): Promise<ActionResult> {
+    return this.act(this.c.setDepth(d));
+  }
   autoLineup(): Promise<ActionResult> {
     return this.act(this.c.autoLineup());
   }

@@ -7,6 +7,7 @@ import { emptyStats } from '../stats.js';
 import { finishing, heightRating, offensiveRating, positionDistance } from '../ratings.js';
 import { NEUTRAL_CHEMISTRY, chemistryEdge } from '../staff.js';
 import type { MatchPlan, ShotZone } from '../opponent.js';
+import type { DepthChart, DepthFatigue, DepthFouls } from '../depth.js';
 
 /** Leadership the captain adds on court (0..1 trait scale; see season/honours.ts). */
 const CAPTAIN_LEAD = 0.2;
@@ -45,6 +46,8 @@ export interface MatchTeamInput {
   edges?: Record<string, number>;
   /** Game plan against this opponent (who to stop, which area to protect). */
   plan?: MatchPlan;
+  /** A person's depth chart: who starts and comes in at each position, minutes, sub habits. */
+  depth?: DepthChart;
 }
 
 export type MatchEventType =
@@ -117,6 +120,18 @@ interface OnCourt {
   rotIndex: number;
   /** Shooting edge from morale / captaincy (missing = 0). */
   edge?: number;
+  /** Game second he last came on court (depth chart sides only). */
+  inAt?: number;
+}
+
+/** A depth chart as the match uses it (roster indices instead of ids). */
+export interface LiveDepth {
+  /** Per position PG..C: roster indices in order (1st, 2nd, 3rd). */
+  order: number[][];
+  /** Target seconds per roster index (missing = no target). */
+  target: Record<string, number>;
+  fatigue: DepthFatigue;
+  fouls: DepthFouls;
 }
 
 export interface LiveSide {
@@ -135,6 +150,8 @@ export interface LiveSide {
   pending: MatchCommand[];
   /** This side's defensive game plan. */
   plan?: MatchPlan;
+  /** Depth chart (people's clubs); without it the AI coach uses the rotation order. */
+  depth?: LiveDepth;
 }
 
 export interface LiveMatch {
@@ -298,8 +315,12 @@ function initMatch(a: MatchTeamInput, b: MatchTeamInput, rng: Rng, rngState: Rng
 function makeSide(input: MatchTeamInput): LiveSide {
   const roster: OnCourt[] = input.players.map((p, i) => ({ p, stats: emptyStats(), energy: startEnergy(p), fouls: 0, rotIndex: i }));
   if (input.edges) for (const oc of roster) if (input.edges[oc.p.id]) oc.edge = input.edges[oc.p.id];
-  const slots = roster.slice(0, 5).map((oc) => oc.rotIndex);
-  for (const i of slots) (roster[i] as OnCourt).stats.gs = 1;
+  const depth = input.depth ? liveDepth(input.depth, roster) : undefined;
+  const slots = depth ? depthStarters(depth, roster) : roster.slice(0, 5).map((oc) => oc.rotIndex);
+  for (const i of slots) {
+    (roster[i] as OnCourt).stats.gs = 1;
+    if (depth) (roster[i] as OnCourt).inAt = 0;
+  }
   return {
     teamId: input.team.id,
     tactics: { ...input.tactics },
@@ -312,7 +333,37 @@ function makeSide(input: MatchTeamInput): LiveSide {
     timeoutsLeft: TIMEOUTS_PER_GAME,
     pending: [],
     ...(input.plan ? { plan: { ...input.plan } } : {}),
+    ...(depth ? { depth } : {}),
   };
+}
+
+function liveDepth(d: DepthChart, roster: OnCourt[]): LiveDepth {
+  const idx = new Map(roster.map((oc) => [oc.p.id, oc.rotIndex]));
+  const order = POSITIONS.map((_, i) => (d.chart[i] ?? []).map((id) => idx.get(id)).filter((x): x is number => x !== undefined));
+  const target: Record<string, number> = {};
+  for (const [id, min] of Object.entries(d.minutes)) {
+    const k = idx.get(id);
+    if (k !== undefined) target[k] = min * 60;
+  }
+  return { order, target, fatigue: d.fatigue, fouls: d.fouls };
+}
+
+/** Starters from the chart: first available in each position, holes filled by the best fit. */
+function depthStarters(d: LiveDepth, roster: OnCourt[]): number[] {
+  const used = new Set<number>();
+  const slots: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    let pick = (d.order[i] ?? []).find((k) => !used.has(k));
+    if (pick === undefined) {
+      const pos = POSITIONS[i] as Position;
+      const rest = roster.filter((oc) => !used.has(oc.rotIndex)).sort((x, y) => subScore(y, pos) - subScore(x, pos));
+      pick = rest[0]?.rotIndex;
+    }
+    if (pick === undefined) break;
+    used.add(pick);
+    slots.push(pick);
+  }
+  return slots;
 }
 
 function stepWith(m: LiveMatch, rng: Rng): StepResult {
@@ -341,7 +392,10 @@ function stepWith(m: LiveMatch, rng: Rng): StepResult {
   handleCommands(m, emit);
 
   const late = m.period >= 3 && m.clock < 240 && Math.abs(m.score[0] - m.score[1]) <= 10;
-  sides.forEach((s, i) => substitutions(s, i as 0 | 1, late, emit, m.clock));
+  const gameSec = gameSeconds(m);
+  sides.forEach((s, i) =>
+    s.depth && s.control === 'ai' ? depthSubstitutions(s, s.depth, i as 0 | 1, late, emit, m.clock, gameSec, m.period) : substitutions(s, i as 0 | 1, late, emit, m.clock),
+  );
 
   const offense = m.offense;
   const off = sides[offense];
@@ -484,13 +538,116 @@ function substitutions(s: LiveSide, side: 0 | 1, late: boolean, emit: Emit, cloc
   }
 }
 
+/** Seconds of regulation played so far (overtime counts as the end). */
+function gameSeconds(m: LiveMatch): number {
+  const q = RULES.quarterSeconds;
+  return m.period >= 4 ? 4 * q : m.period * q + (q - m.clock);
+}
+
+/** Energy at which tired players come off / are fresh enough to go in / to win back their place. */
+const DEPTH_ENERGY: Record<DepthFatigue, { out: number; in: number; back: number }> = {
+  early: { out: 0.86, in: 0.95, back: 0.97 },
+  normal: { out: SUB_OUT_ENERGY, in: SUB_IN_ENERGY, back: 0.95 },
+  late: { out: 0.7, in: 0.86, back: 0.9 },
+};
+/** Minutes plan: off when this far ahead of it, back only when not ahead. */
+const AHEAD_OFF = 100;
+const MIN_STINT = 150;
+
+/**
+ * Substitutions that follow a person's depth chart. In each position the
+ * first in line plays when he can; the second takes over when he is tired, in
+ * foul trouble or ahead of his minutes; the third comes in when neither of
+ * them can. Minutes targets: a player who is ahead of his plan sits, one who
+ * is behind gets the next turn. In a close finish the best (first) players
+ * play and targets no longer count.
+ */
+function depthSubstitutions(s: LiveSide, d: LiveDepth, side: 0 | 1, late: boolean, emit: Emit, clock: number, gameSec: number, period: number): void {
+  const e = DEPTH_ENERGY[d.fatigue];
+  const progress = Math.min(1, gameSec / (4 * RULES.quarterSeconds));
+  const ahead = (oc: OnCourt): number | null => {
+    const t = d.target[oc.rotIndex];
+    return t === undefined ? null : oc.stats.min - t * progress;
+  };
+  const used = (oc: OnCourt) => {
+    const t = d.target[oc.rotIndex];
+    return t !== undefined && oc.stats.min >= t;
+  };
+  const over = (oc: OnCourt) => !late && (used(oc) || (ahead(oc) ?? 0) > AHEAD_OFF);
+  const foulLimit = d.fouls === 'risky' ? 99 : d.fouls === 'careful' ? ([2, 3, 4, 4][period] ?? 4) : 4;
+  const foulTrouble = (oc: OnCourt) => !late && oc.fouls >= foulLimit && oc.fouls < RULES.foulOut;
+  // A player behind his minutes goes back in a little less rested.
+  const slack = (oc: OnCourt) => {
+    const behind = -(ahead(oc) ?? 0);
+    return behind > 60 ? 0.07 + Math.min(0.14, behind / 1500) : 0;
+  };
+  const ready = (oc: OnCourt, energy: number) => available(s, oc) && !foulTrouble(oc) && !over(oc) && oc.energy >= energy - slack(oc);
+  const stint = (oc: OnCourt) => gameSec - (oc.inAt ?? -1e9);
+
+  for (let i = 0; i < 5; i++) {
+    const cur = s.roster[s.slots[i] as number] as OnCourt;
+    const slotPos = POSITIONS[i] as Position;
+    const order = (d.order[i] ?? []).map((k) => s.roster[k] as OnCourt);
+    const rank = order.indexOf(cur);
+    const curRank = rank < 0 ? 99 : rank;
+    const fouledOut = cur.fouls >= RULES.foulOut;
+    // A player behind his minutes plays on a little longer before he is "tired".
+    // The further behind, the more tired he may get (playing tired costs a little on the court).
+    const tired = cur.energy < (late ? 0.55 : e.out - slack(cur));
+    const settled = stint(cur) >= MIN_STINT || late;
+    const curOver = over(cur);
+    const mustGo = fouledOut;
+    const shouldGo = tired || foulTrouble(cur) || (curOver && settled);
+
+    if (!mustGo) {
+      // A player higher in line who is fresh (and not ahead of his minutes) wins his place back.
+      const back = order
+        .slice(0, curRank)
+        .find((oc) => ready(oc, late ? 0.75 : e.back) && (late || (ahead(oc) ?? -1) < 0));
+      if (back && (settled || shouldGo)) {
+        swap(s, side, i, back, emit, clock, gameSec);
+        continue;
+      }
+      // Someone lower in line is behind his minutes: give him a turn.
+      if (!late && settled && (ahead(cur) ?? 0) >= 0) {
+        const owed = order.slice(curRank + 1).find((oc) => ready(oc, e.in) && (ahead(oc) ?? 0) < -AHEAD_OFF);
+        if (owed) {
+          swap(s, side, i, owed, emit, clock, gameSec);
+          continue;
+        }
+      }
+    }
+    if (!mustGo && !shouldGo) continue;
+
+    // Next in line who can play now.
+    let next = order.find((oc) => oc !== cur && ready(oc, e.in));
+    if (!next) {
+      // Nobody in line is free: keep playing unless he really can't.
+      const exhausted = cur.energy < (late ? 0.45 : e.out - 0.25);
+      if (!mustGo && !foulTrouble(cur) && !exhausted) continue;
+      // Someone in line even if ahead of his minutes, then anyone registered, best fit first.
+      next =
+        order.find((oc) => oc !== cur && available(s, oc) && !foulTrouble(oc) && oc.energy >= e.in && d.target[oc.rotIndex] !== 0) ??
+        s.roster
+          .filter((oc) => !order.includes(oc) && ready(oc, e.in) && d.target[oc.rotIndex] !== 0)
+          .sort((x, y) => subScore(y, slotPos) - subScore(x, slotPos))[0];
+    }
+    if (!next && mustGo) {
+      const any = s.roster.filter((oc) => available(s, oc)).sort((x, y) => subScore(y, slotPos) - subScore(x, slotPos));
+      next = any[0];
+    }
+    if (next) swap(s, side, i, next, emit, clock, gameSec);
+  }
+}
+
 function subScore(oc: OnCourt, pos: Position): number {
   return oc.p.ovr - positionDistance(oc.p.position, pos) * 6 - oc.rotIndex * 0.8 + oc.energy * 10;
 }
 
-function swap(s: LiveSide, side: 0 | 1, slot: number, incoming: OnCourt, emit: Emit, clock: number): void {
+function swap(s: LiveSide, side: 0 | 1, slot: number, incoming: OnCourt, emit: Emit, clock: number, gameSec?: number): void {
   const out = s.roster[s.slots[slot] as number] as OnCourt;
   s.slots[slot] = incoming.rotIndex;
+  if (gameSec !== undefined) incoming.inAt = gameSec;
   emit({ side, type: 'sub', playerId: incoming.p.id, otherId: out.p.id, clock });
 }
 

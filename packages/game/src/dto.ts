@@ -243,6 +243,33 @@ export interface RosterDto {
   captainId: string | null;
   /** Injured players the lineup still counts on for the next game. */
   squadWarnings: SquadWarning[];
+  /** Who plays where: 1st, 2nd, 3rd at each position, minutes and sub habits. */
+  depth: DepthDto;
+}
+
+export type DepthFatigueDto = 'early' | 'normal' | 'late';
+export type DepthFoulsDto = 'careful' | 'normal' | 'risky';
+
+export interface DepthDto {
+  /** PG, SG, SF, PF, C: up to 3 player ids each (first = starter). */
+  chart: string[][];
+  /** Minutes per game a player should play; missing = the coach decides. */
+  minutes: Record<string, number>;
+  fatigue: DepthFatigueDto;
+  fouls: DepthFoulsDto;
+  /** True while the person has not set it (the coach's own chart is shown). */
+  auto: boolean;
+  /** Most players a chart may hold (registered for a game). */
+  maxPlayers: number;
+  /** Minutes the whole team plays in a game (5 x 40). */
+  teamMinutes: number;
+}
+
+export interface DepthInput {
+  chart: string[][];
+  minutes: Record<string, number>;
+  fatigue: DepthFatigueDto;
+  fouls: DepthFoulsDto;
 }
 
 export interface PlayerReport {

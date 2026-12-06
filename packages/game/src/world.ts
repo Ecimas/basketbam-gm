@@ -24,6 +24,12 @@ import {
   aiAskingFee,
   aiOffersForPlayers,
   autoRotation,
+  cleanDepth,
+  depthOf,
+  depthProblem,
+  rotationFromDepth,
+  syncDepthStarters,
+  TEAM_MINUTES,
   createWorld,
   efficiency,
   extendContract,
@@ -153,6 +159,8 @@ import type {
   RosterSkills,
   PlayerReport,
   RosterDto,
+  DepthDto,
+  DepthInput,
   StandingRow,
   StandingsDto,
   LeagueStatsDto,
@@ -1196,7 +1204,13 @@ export class ClubSession {
       rosterMax: RULES.rosterMax,
       captainId: team.captainId && lg.players[team.captainId]?.teamId === team.id ? team.captainId : null,
       squadWarnings: lg.phase === 'offseason' ? [] : this.squadWarnings(),
+      depth: this.depthDto(),
     };
+  }
+
+  private depthDto(): DepthDto {
+    const d = depthOf(this.myLeague, this.myTeam);
+    return { chart: d.chart, minutes: d.minutes, fatigue: d.fatigue, fouls: d.fouls, auto: !this.myTeam.depth, maxPlayers: RULES.gameSquad, teamMinutes: TEAM_MINUTES };
   }
 
   player(id: string): PlayerCard | null {
@@ -2269,6 +2283,26 @@ export class ClubSession {
     const clean = [...new Set(ids.filter((id) => typeof id === 'string' && roster.has(id)))];
     for (const id of roster) if (!clean.includes(id)) clean.push(id);
     team.rotation = clean;
+    // A saved depth chart follows the new starters.
+    syncDepthStarters(this.myLeague, team);
+    return { ok: true };
+  }
+
+  /** Save the depth chart: who is 1st, 2nd and 3rd at each position, minutes and sub habits. */
+  setDepth(input: DepthInput): ActionResult {
+    if (!input || typeof input !== 'object' || !Array.isArray(input.chart)) return { ok: false, reason: 'invalid' };
+    const lg = this.myLeague;
+    const team = this.myTeam;
+    const d = cleanDepth(lg, team, {
+      chart: input.chart.map((l) => (Array.isArray(l) ? l.filter((x): x is string => typeof x === 'string') : [])),
+      minutes: input.minutes && typeof input.minutes === 'object' ? input.minutes : {},
+      fatigue: input.fatigue,
+      fouls: input.fouls,
+    });
+    const problem = depthProblem(d);
+    if (problem) return { ok: false, reason: problem };
+    team.depth = d;
+    team.rotation = rotationFromDepth(team, d, rosterOf(lg, team.id).map((p) => p.id));
     return { ok: true };
   }
 
@@ -2284,6 +2318,8 @@ export class ClubSession {
 
   autoLineup(): ActionResult {
     autoRotation(this.myLeague, this.myTeam);
+    // Back to the coach's own depth chart.
+    delete this.myTeam.depth;
     return { ok: true };
   }
 
@@ -2771,6 +2807,7 @@ export const ACTION_METHODS = [
   'respondIncoming',
   'toggleListed',
   'setRotation',
+  'setDepth',
   'autoLineup',
   'setTactics',
   'extend',
