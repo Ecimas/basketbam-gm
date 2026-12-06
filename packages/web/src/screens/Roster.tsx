@@ -4,8 +4,7 @@ import { useApp, useData } from '../ui/app-context';
 import { Card, Loading, PlayerLine, TopBar } from '../ui/components';
 import type { RosterRow } from '../game/dto';
 import { RosterLine, SLOTS, slotDistance } from '../ui/RosterLine';
-import { Court } from '../ui/Court';
-import { DepthSummary } from './Depth';
+import { Court, Fresh } from '../ui/Court';
 
 /** Pick the captain: he plays with a small edge that rises and falls with his morale, and feels the pressure. */
 function CaptainCard({ players, captainId }: { players: RosterRow[]; captainId: string | null }) {
@@ -13,7 +12,7 @@ function CaptainCard({ players, captainId }: { players: RosterRow[]; captainId: 
   const { api, act, toast } = useApp();
   const cap = players.find((p) => p.id === captainId);
   return (
-    <Card title={t('cap.title')} className="full">
+    <Card title={`© ${t('cap.title')}`} className="full">
       <select
         className="input"
         style={{ width: '100%', minHeight: 44, fontSize: 16 }}
@@ -50,7 +49,7 @@ const SQUAD = 12;
 
 export function RosterScreen() {
   const { t } = useI18n();
-  const { api, act, open } = useApp();
+  const { api, act, open, goTab } = useApp();
   const r = useData((a) => a.roster());
   const [reorder, setReorder] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
@@ -134,45 +133,43 @@ export function RosterScreen() {
       </Card>
     );
 
+  // Bench players as round chips; when a starter is picked, green = fits his slot.
+  const pickedSlot = picked ? ids.indexOf(picked) : -1;
+  const fitClass = (p: RosterRow) => {
+    if (pickedSlot < 0 || pickedSlot > 4 || p.id === picked) return '';
+    const d = slotDistance(p.position, SLOTS[pickedSlot]!);
+    return d === 0 ? ' fit' : d === 1 ? ' near' : '';
+  };
+  const chips = (list: RosterRow[]) => (
+    <div className="bench-strip">
+      {list.map((p) => (
+        <button key={p.id} className={`bchip${picked === p.id ? ' on' : ''}${p.injuryGames > 0 ? ' hurt' : ''}${fitClass(p)}`} onClick={() => tapCourt(p)}>
+          <span className="dot num">{p.injuryGames > 0 ? '🤕' : p.ovr}</span>
+          <span className="nm">{p.name.split(' ').slice(-1)[0]}</span>
+          <span className="pos">{p.position}</span>
+          {p.injuryGames === 0 && <Fresh v={p.fitness} />}
+        </button>
+      ))}
+    </div>
+  );
+  const registered = r.rotation.slice(5, SQUAD);
+  const deep = r.rotation.slice(SQUAD);
+
   return (
     <>
       <TopBar team={r.team} title={t('tab.roster')} sub={t('ro.count', { n: r.rotation.length + r.secondTeam.length, min: r.rosterMin, max: r.rosterMax })} />
       <main className="content">
-        <div className="btngrid full">
-          <button className="btn" onClick={() => open({ kind: 'tactics' })}>
-            {t('ro.tactics')}
-          </button>
-          <button className="btn" onClick={() => act(() => api.autoLineup())}>
-            {t('ro.auto')}
-          </button>
-          <button
-            className={`btn${reorder ? ' primary' : ''}`}
-            aria-pressed={reorder}
-            onClick={() => {
-              setReorder(!reorder);
-              setPicked(null);
-            }}
-          >
-            {reorder ? t('ro.done') : t('ro.reorder')}
-          </button>
-        </div>
-        {reorder && <p className="small muted full" style={{ margin: 0 }}>{t('ro.reorderHint')}</p>}
         {r.squadWarnings.length > 0 && (
-          <Card className="full remind" title={t('rem.title')}>
-            {r.squadWarnings.map((w) => (
-              <p key={w.playerId} className="small" style={{ margin: '0 0 6px' }}>
-                {t(w.starter ? 'rem.starter' : 'rem.bench', { player: w.name, n: w.injuryGames })}
-              </p>
-            ))}
-            <p className="small muted" style={{ margin: '0 0 8px' }}>{t('rem.hint')}</p>
-            <button className="btn" style={{ width: '100%' }} onClick={() => act(() => api.autoLineup())}>
-              {t('rem.auto')}
+          <section className="card full remind" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 22 }} aria-hidden="true">🤕</span>
+            <div className="grow small">{r.squadWarnings.map((w) => w.name).join(', ')} – {t('att.injuredShort')}</div>
+            <button className="btn primary" onClick={() => act(() => api.autoLineup())}>
+              {t('ro.auto')}
             </button>
-          </Card>
+          </section>
         )}
-        <CaptainCard players={[...r.rotation, ...r.secondTeam]} captainId={r.captainId} />
-        <Card title={t('ro.court')} className="full">
-          <Court starters={r.rotation} picked={picked} onTap={tapCourt} />
+        <section className="card full">
+          <Court starters={r.rotation} picked={picked} onTap={tapCourt} captainId={r.captainId} />
           {pickedRow ? (
             <div className="pickbar">
               <div className="small">{t('ro.pickedHint', { player: pickedRow.name })}</div>
@@ -186,38 +183,75 @@ export function RosterScreen() {
               </div>
             </div>
           ) : (
-            <p className="small muted" style={{ margin: '8px 0 0' }}>{t('ro.courtHint')}</p>
+            <p className="small muted" style={{ margin: '8px 0 0', textAlign: 'center' }}>{t('ro.courtHint2')}</p>
           )}
-          <details className="posinfo">
-            <summary>{t('ro.posWhat')}</summary>
-            {SLOTS.map((s) => (
-              <p key={s} className="small" style={{ margin: '6px 0' }}>
-                <b>{t(`ro.posName.${s}`)} ({s})</b> – {t(`ro.posInfo.${s}`)}
-              </p>
-            ))}
-            <p className="small muted" style={{ margin: '6px 0' }}>{t('ro.posColors')}</p>
-          </details>
-        </Card>
-        <DepthSummary r={r} />
-        {section(t('ro.starters'), r.rotation.slice(0, 5), 0)}
-        {section(t('ro.bench'), r.rotation.slice(5, SQUAD), 5, t('ro.benchHint', { n: SQUAD }))}
-        {section(t('ro.deep'), r.rotation.slice(SQUAD), SQUAD, t('ro.deepHint', { n: SQUAD }))}
-        {r.secondTeam.length > 0 && (
-          <Card title={t('ro.secondTeam')} tight>
-            <p className="small muted" style={{ margin: '0 0 4px' }}>{t('ro.secondTeamHint')}</p>
-            {r.secondTeam.map((p) => (
-              <PlayerLine key={p.id} p={p} onClick={() => open({ kind: 'player', id: p.id })} />
-            ))}
-          </Card>
-        )}
-        <Card title={t('ro.academy')} tight action={<button className="btn" onClick={() => open({ kind: 'page', page: 'youth' })}>{t('ro.youthOpen')}</button>}>
-          {r.academy.length === 0 ? (
-            <p className="small muted" style={{ marginTop: 0 }}>{t('yt.empty')}</p>
-          ) : (
-            r.academy.map((p) => <PlayerLine key={p.id} p={p} onClick={() => open({ kind: 'player', id: p.id })} />)
+          <div className="bench-head">
+            <b>{t('ro.bench')}</b>
+            {pickedSlot >= 0 && pickedSlot < 5 && <span className="small muted">🟢 {t('ro.fitsSlot')}</span>}
+          </div>
+          {chips(registered)}
+          {deep.length > 0 && (
+            <>
+              <div className="bench-head">
+                <span className="small muted">{t('ro.deep')}</span>
+              </div>
+              {chips(deep)}
+            </>
           )}
-        </Card>
-        <p className="small muted full" style={{ margin: 0 }}>{t('ro.legend')}</p>
+        </section>
+        <div className="btngrid full">
+          <button className="btn" onClick={() => act(() => api.autoLineup())}>
+            ⚡ {t('ro.auto')}
+          </button>
+          <button className="btn" onClick={() => open({ kind: 'page', page: 'depth' })}>
+            ⏱ {t('ro.minutes')}
+          </button>
+          <button className="btn" onClick={() => open({ kind: 'tactics' })}>
+            🎯 {t('ro.tactics')}
+          </button>
+        </div>
+        <CaptainCard players={[...r.rotation, ...r.secondTeam]} captainId={r.captainId} />
+        <details className="card full listbox">
+          <summary>
+            <b>{t('ro.fullList')}</b>
+            <span className="small muted">{t('ro.fullListHint')}</span>
+          </summary>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+            <button
+              className={`btn${reorder ? ' primary' : ''}`}
+              aria-pressed={reorder}
+              onClick={() => {
+                setReorder(!reorder);
+                setPicked(null);
+              }}
+            >
+              {reorder ? t('ro.done') : t('ro.reorder')}
+            </button>
+          </div>
+          {reorder && <p className="small muted" style={{ margin: '0 0 6px' }}>{t('ro.reorderHint')}</p>}
+          {section(t('ro.starters'), r.rotation.slice(0, 5), 0)}
+          {section(t('ro.bench'), registered, 5, t('ro.benchHint', { n: SQUAD }))}
+          {section(t('ro.deep'), deep, SQUAD, t('ro.deepHint', { n: SQUAD }))}
+          {r.secondTeam.length > 0 && (
+            <Card title={t('ro.secondTeam')} tight>
+              <p className="small muted" style={{ margin: '0 0 4px' }}>{t('ro.secondTeamHint')}</p>
+              {r.secondTeam.map((p) => (
+                <PlayerLine key={p.id} p={p} onClick={() => open({ kind: 'player', id: p.id })} />
+              ))}
+            </Card>
+          )}
+          <p className="small muted" style={{ margin: 0 }}>{t('ro.legend')}</p>
+        </details>
+        <section className="card full tight">
+        <button className="row" onClick={() => goTab('team', 'youth')}>
+          <span style={{ fontSize: 22 }} aria-hidden="true">🎓</span>
+          <div className="grow">
+            <div className="name">{t('yt.title')}</div>
+            <div className="small muted">{t('ro.youthLine', { second: r.secondTeam.length, academy: r.academy.length })}</div>
+          </div>
+          <span className="chev">›</span>
+        </button>
+        </section>
       </main>
     </>
   );

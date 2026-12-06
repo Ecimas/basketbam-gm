@@ -15,26 +15,6 @@ function useRun() {
     });
 }
 
-function Money({ rows }: { rows: Record<string, number> }) {
-  const { t, money } = useI18n();
-  const list = Object.entries(rows).filter(([, v]) => Math.round(v) !== 0).sort((a, b) => b[1] - a[1]);
-  if (list.length === 0) return <p className="small muted" style={{ margin: 0 }}>—</p>;
-  return (
-    <>
-      {list.map(([k, v]) => {
-        const key = `fin.${k}` as Key;
-        const label = t(key);
-        return (
-          <div key={k} className="kv">
-            <span>{label === key ? k : label}</span>
-            <strong>{money(v)}</strong>
-          </div>
-        );
-      })}
-    </>
-  );
-}
-
 function SponsorLine({ s, action }: { s: SponsorDto; action?: React.ReactNode }) {
   const { t, money } = useI18n();
   return (
@@ -51,6 +31,43 @@ function SponsorLine({ s, action }: { s: SponsorDto; action?: React.ReactNode })
   );
 }
 
+type Tile = 'arena' | 'tickets' | 'sponsors' | 'academy' | 'fans' | 'wages';
+
+const MONEY_COLORS = ['#1d4ed8', '#f59e0b', '#16a34a', '#a855f7', '#0891b2', '#e11d48', '#64748b', '#84cc16'];
+
+/** Season money split as one coloured bar with a legend (biggest first). */
+function MoneyBar({ title, rows }: { title: string; rows: Record<string, number> }) {
+  const { t, money } = useI18n();
+  const list = Object.entries(rows)
+    .map(([k, v]) => [k, Math.abs(v)] as const)
+    .filter(([, v]) => Math.round(v) !== 0)
+    .sort((a, b) => b[1] - a[1]);
+  const total = list.reduce((x, [, v]) => x + v, 0);
+  if (total === 0) return null;
+  const label = (k: string) => {
+    const key = `fin.${k}` as Key;
+    return t(key) === key ? k : t(key);
+  };
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className="small muted">{title}</div>
+      <div className="mbar" role="img" aria-label={list.map(([k, v]) => `${label(k)} ${money(v)}`).join(', ')}>
+        {list.map(([k, v], i) => (
+          <i key={k} style={{ width: `${(v / total) * 100}%`, background: MONEY_COLORS[i % MONEY_COLORS.length] }} />
+        ))}
+      </div>
+      <div className="mlegend">
+        {list.map(([k, v], i) => (
+          <span key={k}>
+            <i style={{ background: MONEY_COLORS[i % MONEY_COLORS.length] }} />
+            {label(k)} <b>{money(v)}</b>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ClubScreen() {
   const { t, money, num } = useI18n();
   const { api, close, open } = useApp();
@@ -58,6 +75,7 @@ export function ClubScreen() {
   const c = useData((a) => a.club());
   const loans = useData((a) => a.loans());
   const [price, setPrice] = useState<number | null>(null);
+  const [tile, setTile] = useState<Tile | null>(null);
   useEffect(() => setPrice(c?.ticketPrice ?? null), [c?.ticketPrice]);
   if (!c) return <><TopBar title={t('club.title')} onBack={close} /><Loading /></>;
 
@@ -65,30 +83,61 @@ export function ClubScreen() {
   const exp = Object.values(c.seasonExpenses).reduce((s, v) => s + v, 0);
   const offerSlots = Object.entries(c.sponsorOffers).filter(([, l]) => l.length > 0);
 
+  const sponsorTotal = c.sponsors.reduce((x, sp) => x + sp.fixed, 0);
+  const fill = c.arenaCapacity > 0 ? Math.round((c.avgAttendance / c.arenaCapacity) * 100) : 0;
+  const wagePct = c.wageBudget > 0 ? Math.round((c.payroll / c.wageBudget) * 100) : 0;
+  const mood = c.mood >= 65 ? '😀' : c.mood >= 45 ? '🙂' : c.mood >= 30 ? '😐' : '😠';
+  const tiles: { id: Tile; icon: string; title: string; sub: string; bar?: number }[] = [
+    { id: 'arena', icon: '🏟️', title: t('club.arena'), sub: t('club.fillPct', { n: fill }), bar: fill },
+    { id: 'tickets', icon: '🎟️', title: t('club.tickets'), sub: `${c.ticketPrice} €` },
+    { id: 'sponsors', icon: '🤝', title: t('club.sponsors'), sub: `${c.sponsors.length} · ${money(sponsorTotal)}/${t('club.perSeason')}` },
+    { id: 'academy', icon: '🎓', title: t('club.academy'), sub: `${c.academyLevel} / 10`, bar: c.academyLevel * 10 },
+    { id: 'fans', icon: '❤️', title: t('ov.fans'), sub: `${num(c.fans)} ${mood}` },
+    { id: 'wages', icon: '💶', title: t('ov.wages'), sub: `${wagePct} %`, bar: wagePct },
+  ];
+
   return (
     <>
       <TopBar team={c.team} title={t('club.title')} sub={c.team.name} onBack={close} />
       <main className="content">
-        <div className="tiles full">
-          <div className="tile">
-            <div className="k">{t('ov.cash')}</div>
-            <div className="v">{money(c.cash)}</div>
+        <section className="card full">
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+            <div>
+              <div className="small muted">{t('ov.cash')}</div>
+              <div className="num" style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.1 }}>{money(c.cash)}</div>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div className="small muted">{t('club.net')}</div>
+              <div className="num" style={{ fontSize: 22, fontWeight: 700, color: rev - exp >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                {rev - exp >= 0 ? '+' : ''}
+                {money(rev - exp)}
+              </div>
+            </div>
           </div>
-          <div className="tile">
-            <div className="k">{t('club.net')}</div>
-            <div className="v" style={{ color: rev - exp >= 0 ? 'var(--green)' : 'var(--red)' }}>{money(rev - exp)}</div>
-          </div>
-          <div className="tile">
-            <div className="k">{t('ov.fans')}</div>
-            <div className="v">{num(c.fans)}</div>
-            <div className="small muted">{t('ov.mood', { n: c.mood })}</div>
-          </div>
-          <div className="tile">
-            <div className="k">{t('ov.followers')}</div>
-            <div className="v">{num(c.followers)}</div>
-          </div>
+          <MoneyBar title={t('club.whereFrom')} rows={c.seasonRevenue} />
+          <MoneyBar title={t('club.whereTo')} rows={c.seasonExpenses} />
+        </section>
+
+        <div className="ctiles full">
+          {tiles.map((x) => (
+            <button key={x.id} className="ctile" aria-pressed={tile === x.id} onClick={() => {
+                setTile(tile === x.id ? null : x.id);
+                if (tile !== x.id) setTimeout(() => document.getElementById('club-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+              }}>
+              <span className="ic" aria-hidden="true">{x.icon}</span>
+              <b>{x.title}</b>
+              <span className="small muted">{x.sub}</span>
+              {x.bar !== undefined && (
+                <span className="fresh" style={{ marginTop: 6 }}>
+                  <i style={{ width: `${Math.min(100, x.bar)}%`, background: x.id === 'wages' && x.bar > 100 ? '#dc2626' : 'var(--blue)' }} />
+                </span>
+              )}
+            </button>
+          ))}
         </div>
 
+        <div id="club-detail" className="full" style={{ height: 0, scrollMarginTop: 120 }} />
+        {tile === 'tickets' && (
         <Card title={t('club.tickets')}>
           <Stepper value={price ?? c.ticketPrice} onChange={(v) => setPrice(Math.min(80, Math.max(5, v)))} step={1} min={5} unit="€" label={t('club.ticketPrice')} />
           <div className="small muted" style={{ marginTop: 6 }}>{t('club.ticketHint')}</div>
@@ -97,14 +146,18 @@ export function ClubScreen() {
             {t('save')}
           </button>
         </Card>
+        )}
 
+        {tile === 'arena' && (
         <Card title={t('club.arena')}>
-          <div className="kv"><span>{t('club.capacity')}</span><strong>{num(c.arenaCapacity)}</strong></div>
+          <div className="kv"><span>{t('club.avgAtt')}</span><strong>{num(c.avgAttendance)} / {num(c.arenaCapacity)}</strong></div>
           <button className="btn" style={{ width: '100%', marginTop: 6 }} disabled={c.cash < c.arenaExpandCost} onClick={() => run(() => api.expandArena(), t('club.expanded'))}>
             {t('club.expand', { seats: num(c.arenaExpandSeats), cost: money(c.arenaExpandCost) })}
           </button>
         </Card>
+        )}
 
+        {tile === 'academy' && (
         <Card title={t('club.academy')}>
           <div className="kv"><span>{t('club.level')}</span><strong>{c.academyLevel} / 10</strong></div>
           <div className="kv"><span>{t('club.upkeep')}</span><strong>{money(c.academyUpkeep)}/{t('club.perSeason')}</strong></div>
@@ -119,7 +172,9 @@ export function ClubScreen() {
             <div className="small muted">{t('club.max')}</div>
           )}
         </Card>
+        )}
 
+        {tile === 'sponsors' && (
         <Card title={t('club.sponsors')} tight>
           {c.sponsors.map((s, i) => <SponsorLine key={i} s={s} />)}
           {offerSlots.length > 0 ? (
@@ -138,6 +193,22 @@ export function ClubScreen() {
             <div className="small muted" style={{ marginTop: 8 }}>{t('club.sponsorLate')}</div>
           )}
         </Card>
+        )}
+
+        {tile === 'fans' && (
+        <Card title={t('ov.fans')}>
+          <div className="kv"><span>{t('ov.fans')}</span><strong>{num(c.fans)}</strong></div>
+          <div className="kv"><span>{t('club.moodLabel')}</span><strong>{mood} {c.mood}/100</strong></div>
+          <div className="kv"><span>{t('ov.followers')}</span><strong>{num(c.followers)}</strong></div>
+        </Card>
+        )}
+
+        {tile === 'wages' && (
+        <Card title={t('club.budget')}>
+          <div className="kv"><span>{t('club.lastRevenue')}</span><strong>{money(c.lastSeasonRevenue)}</strong></div>
+          <div className="kv"><span>{t('club.payroll')}</span><strong>{money(c.payroll)} / {money(c.wageBudget)}</strong></div>
+        </Card>
+        )}
 
         {loans && loans.length > 0 && (
           <Card title={t('club.loans')} tight>
@@ -155,17 +226,6 @@ export function ClubScreen() {
           </Card>
         )}
 
-        <Card title={t('club.revenue', { n: c.season })}>
-          <Money rows={c.seasonRevenue} />
-        </Card>
-        <Card title={t('club.expenses', { n: c.season })}>
-          <Money rows={c.seasonExpenses} />
-          <div className="small muted" style={{ marginTop: 6 }}>{t('club.expensesHint')}</div>
-        </Card>
-        <Card title={t('club.budget')}>
-          <div className="kv"><span>{t('club.lastRevenue')}</span><strong>{money(c.lastSeasonRevenue)}</strong></div>
-          <div className="kv"><span>{t('club.payroll')}</span><strong>{money(c.payroll)} / {money(c.wageBudget)}</strong></div>
-        </Card>
       </main>
     </>
   );

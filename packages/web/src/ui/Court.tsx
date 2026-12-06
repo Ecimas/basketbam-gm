@@ -20,7 +20,7 @@ function lastName(name: string): string {
  * The starting five drawn on a half court, each at his slot's spot with the
  * position's plain-language name. Tapping a player selects him (to swap).
  */
-export function Court({ starters, picked, onTap }: { starters: RosterRow[]; picked: string | null; onTap: (p: RosterRow) => void }) {
+export function Court({ starters, picked, onTap, captainId }: { starters: RosterRow[]; picked: string | null; onTap: (p: RosterRow) => void; captainId?: string | null }) {
   const { t } = useI18n();
   return (
     <div className="court" role="group" aria-label={t('ro.court')}>
@@ -47,11 +47,25 @@ export function Court({ starters, picked, onTap }: { starters: RosterRow[]; pick
               <b>{p.ovr}</b>
               <i>{slot}</i>
             </span>
-            <span className="nm">{lastName(p.name)}</span>
-            <span className="role">{t(`ro.posName.${slot}`)}</span>
+            <span className="nm">
+              {lastName(p.name)}
+              {p.id === captainId && <span className="cap">C</span>}
+            </span>
+            <span className="role">{p.injuryGames > 0 ? `🤕 ${t('ro.injured', { n: p.injuryGames })}` : t(`ro.posName.${slot}`)}</span>
+            {p.injuryGames === 0 && <Fresh v={p.fitness} />}
           </button>
         );
       })}
     </div>
+  );
+}
+
+/** Small freshness bar under a player token. */
+export function Fresh({ v }: { v: number }) {
+  const color = v >= 85 ? 'var(--green)' : v >= 70 ? 'var(--blue)' : v >= 55 ? 'var(--amber)' : '#dc2626';
+  return (
+    <span className="fresh" role="img" aria-label={`${v} %`}>
+      <i style={{ width: `${v}%`, background: color }} />
+    </span>
   );
 }
