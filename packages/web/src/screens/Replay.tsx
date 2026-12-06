@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n, type Key } from '../i18n';
 import { useApp } from '../ui/app-context';
 import { Card } from '../ui/components';
@@ -6,6 +6,9 @@ import type { GameReportDto, PlayEvent, TeamRef } from '../game/dto';
 import { COURT_H, COURT_W, ballAt, ballEnd, buildScenes, type Pt, type Scene, type ShotMark } from '../ui/replay';
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
+/** three.js is big: only phones that open the 3D view download it. */
+const Court3D = lazy(() => import('../ui/Court3D'));
+const VIEW_KEY = 'replayView';
 /** Width of the zoomed view in metres: one half plus a little past the centre line. */
 const ZOOM_W = 16.2;
 
@@ -108,6 +111,21 @@ export function Replay({ r, live = false }: { r: GameReportDto; live?: boolean }
   const [playing, setPlaying] = useState(live);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [zoom, setZoom] = useState(true);
+  const [view3d, setView3d] = useState(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) !== '2d';
+    } catch {
+      return true;
+    }
+  });
+  const pickView = (d3: boolean) => {
+    setView3d(d3);
+    try {
+      localStorage.setItem(VIEW_KEY, d3 ? '3d' : '2d');
+    } catch {
+      /* private mode */
+    }
+  };
   const [showShots, setShowShots] = useState(true);
   const state = useRef({ idx, k, speed });
   state.current = { idx, k, speed };
@@ -267,7 +285,32 @@ export function Replay({ r, live = false }: { r: GameReportDto; live?: boolean }
         </div>
       </div>
 
-      <div className={`rp-court${zoom ? ' zoom' : ''}`} role="img" aria-label={t('rp.court')} onClick={toggle}>
+      <div className={`rp-court${view3d ? ' d3' : zoom ? ' zoom' : ''}`} role="img" aria-label={t('rp.court')} onClick={toggle}>
+        {view3d ? (
+          <Suspense fallback={<div className="rp-3d" />}>
+            <Court3D
+              players={players}
+              ball={ball}
+              kits={kit}
+              focus={focus}
+              labels={
+                zoom && attackers !== null
+                  ? players.filter((pl) => pl.side === attackers).map((pl) => ({ id: pl.id, text: lastName(names.get(pl.id)), strong: pl.id === focus }))
+                  : focus
+                    ? [{ id: focus, text: lastName(names.get(focus)), strong: true }]
+                    : []
+              }
+              centerX={viewX + viewW / 2}
+              zoom={zoom}
+              onFail={() => pickView(false)}
+            />
+            {scored && (
+              <div className="rp-pop3" style={{ color: ink(kit[sc.side]) }}>
+                +{sc.points}
+              </div>
+            )}
+          </Suspense>
+        ) : (
         <svg viewBox={`${viewX.toFixed(3)} -0.3 ${viewW} ${COURT_H + 0.6}`}>
           <rect x="0" y="0" width={COURT_W} height={COURT_H} className="rp-floor" />
           <HalfLines />
@@ -313,6 +356,7 @@ export function Replay({ r, live = false }: { r: GameReportDto; live?: boolean }
             </text>
           )}
         </svg>
+        )}
         {!playing && !atEnd && idx === 0 && k === 0 && (
           <div className="rp-big">
             <span>▶</span>
@@ -365,12 +409,17 @@ export function Replay({ r, live = false }: { r: GameReportDto; live?: boolean }
             {p <= 4 ? t('rp.q', { n: p }) : t('rp.otShort', { n: p - 4 })}
           </button>
         ))}
+        <button className="chip" aria-pressed={view3d} onClick={() => pickView(!view3d)}>
+          3D
+        </button>
         <button className="chip" aria-pressed={!zoom} onClick={() => setZoom((v) => !v)}>
           {t('rp.full')}
         </button>
-        <button className="chip" aria-pressed={showShots} onClick={() => setShowShots((v) => !v)}>
-          ◯ {t('rp.shots')}
-        </button>
+        {!view3d && (
+          <button className="chip" aria-pressed={showShots} onClick={() => setShowShots((v) => !v)}>
+            ◯ {t('rp.shots')}
+          </button>
+        )}
       </div>
     </section>
   );

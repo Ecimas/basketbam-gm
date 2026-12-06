@@ -665,3 +665,7 @@ button.plain { background: none; border: 0; padding: 0; color: inherit; cursor: 
 .lb-pending { background: var(--accent-soft); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
 .lb-segs { display: grid; gap: 8px; }
 .lb-segs .lbl { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.rp-court.d3 { aspect-ratio: 4 / 3; max-width: 640px; margin: 0 auto; background: #1b1f27; }
+.rp-3d { position: absolute; inset: 0; }
+.rp-3d canvas { width: 100%; height: 100%; display: block; }
+.rp-pop3 { position: absolute; top: 10px; left: 0; right: 0; text-align: center; font-family: var(--num); font-size: 40px; font-weight: 700; text-shadow: 0 0 6px #fff, 0 0 2px #fff; pointer-events: none; }
